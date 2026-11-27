@@ -46789,6 +46789,46 @@ async function checkCartStockProblems(cart, opts = null) {
   return blocked.length ? blocked : null;
 }
 
+// Productos del carrito de una venta que FALLO por stock, con lo que el TPV sabia de su stock (2026-11-27). Sirve para dos cosas: decirle al cajero CUALES
+// son (antes el aviso era generico) y dejar en el servidor el dato para investigar por que el TPV creia que habia stock (Zoen/Asador, a la hora de la
+// comida: 3 y 3 ventas en 3 semanas). Solo productos con control de stock y sin «venta sin stock»; los que van justos (quedan <= 1 tras la venta) o con
+// stock desconocido salen primero. Nunca lanza.
+function describeCartStockForFailure(cartItems) {
+  try {
+    const wanted = new Map();
+    (Array.isArray(cartItems) ? cartItems : []).forEach((item) => {
+      if (isPackChildLine(item)) return;
+      const id = getProductBaseId(item);
+      if (!id) return;
+      const qty = Number(getCartItemReservedQty(item) || 0);
+      if (qty <= 0) return;
+      const row = wanted.get(id) || { qty: 0, name: "" };
+      row.qty += qty;
+      if (!row.name) row.name = String(item?.name || item?.descripcion || item?.referencia || `Producto ${id}`).trim();
+      wanted.set(id, row);
+    });
+    const out = [];
+    for (const [id, row] of wanted.entries()) {
+      const product = Array.isArray(products) ? products.find((p) => getProductBaseId(p) === id) : null;
+      if (!product || !product.stockManaged || product.allowSellWithoutStock) continue;
+      const visible = getVisibleStockForProduct(product, 0, null);
+      const left = visible === null ? null : visible - row.qty;
+      out.push({
+        id,
+        name: String(product.referencia || product.name || row.name).trim(),
+        qty: row.qty,
+        visible,
+        raw: parseManagedStockValue(product.stockfis),
+        tight: left === null || left <= 1,
+      });
+    }
+    out.sort((a, b) => Number(b.tight) - Number(a.tight));
+    return out.slice(0, 8);
+  } catch {
+    return [];
+  }
+}
+
 // Sin timeout, un fetch colgado por red inestable no resuelve ni rechaza
 // nunca. En la cola de sincronizacion de aparcados eso es especialmente grave:
 // processParkedSyncQueue queda marcado "en marcha" para siempre y el
@@ -50500,22 +50540,29 @@ async function processConfirmedSale(ctx) {
       })),
     });
   } catch (err) {
+    const stockFailure = String(err?.message || err || "").toLowerCase().includes("stock");
+    // Que productos eran y cuanto stock creia el TPV que habia (para el cajero y para investigar la causa).
+    const stockDiag = stockFailure ? describeCartStockForFailure(cartSnapshot) : null;
     logFeatureError("COBRO", "error", err, {
       requestId,
       cartLines: cartSnapshot.length,
       saleCommitted,
       cajaId: getCajaIdSafe(),
       terminalId: currentTerminal?.id || null,
+      ...(stockDiag ? { stockDiag } : {}),
     });
     console.error("Error al cobrar (fase 2, en cola):", err);
 
     let msg = String(err?.message || err || "Error desconocido").trim();
     let errCode = "E_COBRO";
 
-    if (msg.toLowerCase().includes("stock")) {
+    if (stockFailure) {
       errCode = "E_COBRO_STOCK";
       msg =
         "No se puede cobrar porque uno o varios productos no tienen stock disponible.";
+      // La copia local del stock se quedo vieja (tiene hasta ~10 s): se refresca YA para que, al volver a cobrar, el aviso previo de «Cobrar sin stock»
+      // salga con los numeros reales en vez de repetirse el mismo fallo.
+      Promise.resolve(refreshProductsStockOnly?.()).catch(() => {});
     } else if (msg.includes("E_COBRO_RESP_INVALIDA")) {
       errCode = "E_COBRO_RESP_INVALIDA";
       msg = msg.replace(/^E_COBRO_RESP_INVALIDA:\s*/i, "");
@@ -50554,10 +50601,21 @@ async function processConfirmedSale(ctx) {
     }
 
     if (recoveredTicket) {
+      const stockLines =
+        errCode === "E_COBRO_STOCK" && Array.isArray(stockDiag) && stockDiag.length
+          ? "Productos con poco stock: " +
+            stockDiag
+              .filter((d) => d.tight)
+              .slice(0, 5)
+              .map((d) => `${d.name} (a cobrar ${fmtQty(d.qty)}, stock ${d.visible === null ? "desconocido" : fmtQty(d.visible)})`)
+              .join("; ") +
+            ".\nEste cobro NO se ha hecho. Vuelve a cobrarlo: el TPV te avisará de cuáles no tienen stock y podrás elegir «Cobrar sin stock».\n\n"
+          : "";
       showMessageModal(
         "Cobro fallido -- venta recuperada",
         `No se pudo completar un cobro de ${eurES(Number(recoveredTicket.total || 0))} que se estaba procesando en segundo plano.\n\n` +
           `Motivo: [${errCode}] ${msg}\n\n` +
+          stockLines +
           (recoveredTicket.__failedCobroKept
             ? `El pedido sigue abierto ("${recoveredTicket.name}"): no se ha cobrado nada y puedes volver a cobrarlo cuando quieras.`
             : `Se ha guardado como aparcado ("${recoveredTicket.name}") para revisarlo y volver a cobrarlo cuando quieras.`),

@@ -667,6 +667,49 @@ let kill = () => {};
       });
     } catch (e) { out.t17.error = String(e && e.message || e).slice(0, 300); }
 
+    // ---------- 18) un cobro que FALLA por stock (carrera): el aviso explica CUALES son los productos, el servidor recibe el diagnostico y el stock se refresca al instante
+    out.t18 = {};
+    try {
+      await win.evaluate(async () => {
+        const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+        await window.__clean();
+        const base = getProductBaseId(window.__prods[0]);
+        const prod = products.find((x) => getProductBaseId(x) === base);
+        window.__o18 = { prod, m: prod.stockManaged, a: prod.allowSellWithoutStock, s: prod.stockfis, create: window.createTicketInFacturaScripts, msg: window.showMessageModal, refresh: window.refreshProductsStockOnly, logErr: window.logFeatureError };
+        window.__rec18 = { modales: [], refrescos: 0, armed: false, diag: null, avisoPrevio: null };
+        prod.stockManaged = true; prod.allowSellWithoutStock = false; prod.stockfis = 50;
+        window.showMessageModal = function (t, m) { window.__rec18.modales.push([String(t), String(m)]); };
+        window.refreshProductsStockOnly = async function () { if (window.__rec18.armed) window.__rec18.refrescos += 1; return true; };
+        window.logFeatureError = function (f, a, e, d) { if (d && d.stockDiag) window.__rec18.diag = d.stockDiag; return window.__o18.logErr.apply(this, arguments); };
+        window.createTicketInFacturaScripts = async function () { prod.stockfis = 1; throw new Error("No se puede cobrar: probablemente uno de los productos se quedó sin stock justo ahora. Vuelve a intentar el cobro."); };
+        window.__sel("tut-room-1::m1"); await sleep(800);
+        addToCart(window.__prods[0]); await sleep(600); addToCart(window.__prods[0]); await sleep(3500);
+        document.querySelector("#payBtn")?.click(); await sleep(2000);
+        // si el aviso previo de «sin stock» sale (depende de las reservas del producto), se acepta: es el flujo guiado de siempre
+        const mo = document.getElementById("msgOverlay");
+        if (mo && !mo.classList.contains("hidden") && /Sin stock suficiente/.test(mo.innerText)) {
+          window.__rec18.avisoPrevio = mo.innerText.replace(/\s+/g, " ").slice(0, 120);
+          Array.from(mo.querySelectorAll("button")).find((x) => /Cobrar sin stock/i.test(x.textContent))?.click(); await sleep(2500);
+        }
+        document.querySelector('.pay-amount[data-codpago="CONT"]')?.click(); await sleep(400);
+      });
+      await win.click('#payBills [data-k="bill:50"]').catch(() => {});
+      await sleep(500);
+      await win.evaluate(() => { window.__rec18.armed = true; document.getElementById("paySaveBtn")?.click(); });
+      await sleep(10000);
+      out.t18 = await win.evaluate(() => ({ rec: window.__rec18 }));
+    } catch (e) { out.t18.error = String(e && e.message || e).slice(0, 300); }
+    finally {
+      await win.evaluate(async () => {
+        const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+        try {
+          const o = window.__o18; if (o) { o.prod.stockManaged = o.m; o.prod.allowSellWithoutStock = o.a; o.prod.stockfis = o.s; window.createTicketInFacturaScripts = o.create; window.showMessageModal = o.msg; window.refreshProductsStockOnly = o.refresh; window.logFeatureError = o.logErr; }
+          for (let n = 0; n < 10; n++) { const i = parkedTickets.findIndex((t) => !t.paid && (Date.now() - new Date(t.createdAt || 0).getTime()) < 6 * 60 * 1000 && /Cobro fallido|Ticket/.test(String(t.name || ""))); if (i < 0) break; try { await deleteParkedTicketByIndex(i, { confirm: false }); } catch (e) {} await sleep(500); }
+          await window.__clean();
+        } catch (e) {}
+      }).catch(() => {});
+    }
+
     // ---------- limpieza
     await win.evaluate(async () => { await window.__clean(); });
     out.limpio = await win.evaluate(() => __loc());
@@ -677,7 +720,7 @@ let kill = () => {};
     try { await Promise.race([app.evaluate(({ session }) => session.defaultSession.flushStorageData()), sleep(4000)]); } catch {}
     console.log(JSON.stringify(out, null, 1));
     const ok = (name, cond, extra) => [name, !!cond, extra === undefined ? "" : typeof extra === "string" ? extra : JSON.stringify(extra)];
-    const t1 = out.t1 || {}, t2 = out.t2 || {}, t3 = out.t3 || {}, t4 = out.t4 || {}, t5 = out.t5 || {}, t6 = out.t6 || {}, t7 = out.t7 || {}, t8 = out.t8 || {}, t9 = out.t9 || {}, t10 = out.t10 || {}, t11 = out.t11 || {}, t12 = out.t12 || {}, t13 = out.t13 || {}, t14 = out.t14 || {}, t15 = out.t15 || {}, t16 = out.t16 || {}, t17 = out.t17 || {};
+    const t1 = out.t1 || {}, t2 = out.t2 || {}, t3 = out.t3 || {}, t4 = out.t4 || {}, t5 = out.t5 || {}, t6 = out.t6 || {}, t7 = out.t7 || {}, t8 = out.t8 || {}, t9 = out.t9 || {}, t10 = out.t10 || {}, t11 = out.t11 || {}, t12 = out.t12 || {}, t13 = out.t13 || {}, t14 = out.t14 || {}, t15 = out.t15 || {}, t16 = out.t16 || {}, t17 = out.t17 || {}, t18 = out.t18 || {};
     const c5 = t4.c5 || {}, c9 = t4.c9 || {}, c11 = t4.c11 || {};
     const verdict = require("./battery/verdict.js").emitVerdict([
       ok("La prueba terminó sin errores", !out.ERROR, out.ERROR || ""),
@@ -733,6 +776,7 @@ let kill = () => {};
       ok("15) Las cuentas preparadas se llaman con el numero corto de ticket (Ticket #123 (1/3)), no con el id interno larguisimo", !t15.error && (t15.nombres || []).length === 3 && t15.nombres.every((n, i) => /^Ticket #\d{1,4} \([123]\/3\)$/.test(n) && n.endsWith("(" + (i + 1) + "/3)")), t15.nombres),
       ok("16) Iniciar un pedido (1 o varios productos seguidos) con un solo TPV NO enseña «Esta mesa se actualizó desde otro terminal»", !t16.error && t16.cart === 5 && (t16.avisosOtroTerminal || []).length === 0, t16),
       ok("17) Total de caja: si FacturaScripts da «Deadlock» tras los 4 reintentos rápidos, el reintento diferido lo reenvía solo, con el acumulado ACTUAL (no el viejo), y varias llamadas seguidas comparten un solo temporizador", !t17.error && t17.rapidosFallaron === true && t17.llamadasTotal === 5 && t17.ultimoNumtickets === t17.esperadoNumtickets, t17),
+      ok("18) Un cobro que falla por stock (carrera) explica CUALES son los productos y que el cobro NO se hizo, deja el diagnóstico (id, cantidad, stock) para el servidor y refresca el stock al instante", !t18.error && (((t18.rec || {}).modales || []).find((m) => /Cobro fallido/.test(m[0])) || [""])[1].includes("Productos con poco stock") && (((t18.rec || {}).modales || []).find((m) => /Cobro fallido/.test(m[0])) || [0, ""])[1].includes("NO se ha hecho") && Array.isArray((t18.rec || {}).diag) && t18.rec.diag.length >= 1 && t18.rec.diag[0].qty === 2 && t18.rec.diag[0].tight === true && t18.rec.refrescos >= 1, t18),
       ok("Al terminar las mesas de prueba quedan limpias", Array.isArray(out.limpio) && out.limpio.length === 0, out.limpio),
     ]);
     clearTimeout(hard); kill();
