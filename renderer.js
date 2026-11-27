@@ -10237,6 +10237,40 @@ async function apiGetMesasLayoutRemote() {
   return layout;
 }
 
+// Diagnostico (2026-11-27): cuando un guardado del plano choca (412) se pierde el cambio local y se adopta el del servidor. No sabemos CUANTO ni QUE se pierde
+// en la practica (Lumi: ~10 % de los guardados del plano, la mitad contra este mismo TPV). Se anota en el servidor un resumen de en que difieren lo que
+// intentabamos guardar y lo que habia: cuantas mesas distintas en cada mapa (estado, pedido enlazado, metadatos, borradores) y si cambio el diseño de
+// salas. Sin datos personales ni contenido. Como mucho una vez cada 30 s. Nunca lanza ni bloquea.
+let __mesasConflictReportAt = 0;
+function reportMesasLayoutConflict(attempted, winner, ownSave, writer) {
+  try {
+    const now = Date.now();
+    if (now - __mesasConflictReportAt < 30000) return;
+    __mesasConflictReportAt = now;
+    const a = stripMesasLocalOnlyFields(attempted || {});
+    const b = stripMesasLocalOnlyFields(winner || {});
+    const summary = { writer: String(writer || "host"), own: !!ownSave, view: String(MESAS_INLINE_VIEW || "") };
+    for (const k of ["tableStates", "tableTicketMap", "tableMeta", "draftCartByTable"]) {
+      const ma = a?.[k] && typeof a[k] === "object" ? a[k] : {};
+      const mb = b?.[k] && typeof b[k] === "object" ? b[k] : {};
+      const keys = new Set([...Object.keys(ma), ...Object.keys(mb)]);
+      let diff = 0;
+      let onlyLocal = 0;
+      let onlyRemote = 0;
+      keys.forEach((key) => {
+        const ia = key in ma;
+        const ib = key in mb;
+        if (ia && !ib) onlyLocal += 1;
+        else if (!ia && ib) onlyRemote += 1;
+        else if (JSON.stringify(ma[key]) !== JSON.stringify(mb[key])) diff += 1;
+      });
+      summary[k] = { diff, onlyLocal, onlyRemote };
+    }
+    summary.rooms = JSON.stringify(a?.roomList ?? null) === JSON.stringify(b?.roomList ?? null) ? "igual" : "distinto";
+    logFeatureWarn("MESAS", "layout-412", summary);
+  } catch {}
+}
+
 async function apiSaveMesasLayoutRemote(nextState) {
   const slug = String(getCurrentSlugForReservations() || "").trim();
   const syncApiKey = getTpvSyncApiKey();
@@ -10302,6 +10336,7 @@ async function apiSaveMesasLayoutRemote(nextState) {
     try {
       conflictIsOwnSave = !!conflictUpdatedAt && localStorage.getItem("tpv_mesas_layout_own_save_at") === String(conflictUpdatedAt);
     } catch {}
+    reportMesasLayoutConflict(nextState, conflictLayout, conflictIsOwnSave, "host");
     if (MESAS_INLINE_VIEW === "diseno" && !conflictIsOwnSave) {
       toast?.(
         "El diseño de Mesas se actualizó desde otro terminal. Se ha recargado la versión más reciente.",

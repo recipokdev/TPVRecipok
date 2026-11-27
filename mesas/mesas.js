@@ -1586,6 +1586,9 @@ async function apiSaveMesasLayoutRemote(nextState) {
     try {
       conflictIsOwnSave = !!conflictUpdatedAt && localStorage.getItem("tpv_mesas_layout_own_save_at") === String(conflictUpdatedAt);
     } catch {}
+    try {
+      window.parent?.reportMesasLayoutConflict?.(nextState, conflictLayout, conflictIsOwnSave, "plano");
+    } catch {}
     if (state?.activeView === "diseno" && !conflictIsOwnSave) {
       try {
         window.parent?.toast?.(
