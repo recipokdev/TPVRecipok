@@ -50391,6 +50391,7 @@ async function processConfirmedSale(ctx) {
           "No se pudo actualizar el total de caja tras la venta (se autocorrige en la siguiente venta):",
           e?.message || e,
         );
+        if (isDeadlockError(e)) scheduleTpvcajaTotalsDeadlockRetry();
         apiLogCobroFollowupIssue({
           idfactura,
           codigo: codigofactura,
@@ -50735,21 +50736,7 @@ async function apiUpdateCajaAfterSale({ totalVenta, pagos }) {
   persistCashRunningTotalsSnapshot();
 
   // 2) Calcula totalcaja esperado
-  const opening = Number(cashSession.openingTotal || 0);
-  const totalmovi = Number(cashSession.cashMovementsTotal || 0);
-  const ingresos = Number(cashSession.cashSalesTotal || 0);
-  const totalcaja = calcExpectedCash(opening, ingresos, totalmovi);
-
-  const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
-
-  const payload = {
-    ingresos: round2(ingresos),
-    totalmovi: round2(totalmovi),
-    totalcaja: round2(totalcaja),
-    totaltickets: round2(Number(cashSession.totalSales || 0)),
-    numtickets: Number(cashSession.numtickets || 0),
-    nick: getLoginUser(),
-  };
+  const payload = buildTpvcajaTotalsPayload();
 
   try {
     await putTpvcajaTotalsRetryingDeadlock(remoteId, payload);
@@ -50764,6 +50751,23 @@ async function apiUpdateCajaAfterSale({ totalVenta, pagos }) {
     }
     throw e;
   }
+}
+
+// Totales ACUMULADOS de la caja a partir de la sesion en memoria (lo que se manda a FacturaScripts tras cada venta y en los reintentos diferidos).
+function buildTpvcajaTotalsPayload() {
+  const opening = Number(cashSession.openingTotal || 0);
+  const totalmovi = Number(cashSession.cashMovementsTotal || 0);
+  const ingresos = Number(cashSession.cashSalesTotal || 0);
+  const totalcaja = calcExpectedCash(opening, ingresos, totalmovi);
+  const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+  return {
+    ingresos: round2(ingresos),
+    totalmovi: round2(totalmovi),
+    totalcaja: round2(totalcaja),
+    totaltickets: round2(Number(cashSession.totalSales || 0)),
+    numtickets: Number(cashSession.numtickets || 0),
+    nick: getLoginUser(),
+  };
 }
 
 // Guarda los totales de la caja (PUT con el ACUMULADO completo, por eso es idempotente y se puede repetir sin riesgo).
@@ -50781,6 +50785,41 @@ async function putTpvcajaTotalsRetryingDeadlock(remoteId, payload) {
       await sleep(250 * i);
     }
   }
+}
+
+// Reintento DIFERIDO de los totales de caja (2026-11-27): si FacturaScripts sigue dando «Deadlock» tras los reintentos rapidos de arriba (Asador, comida
+// del domingo: 4 ventas el 22-nov y 1 el 15-nov se quedaron sin actualizar el total), el total acumulado se volvia a mandar recien en la siguiente venta.
+// Aqui se vuelve a mandar solo, tras 6, 20 y 60 s (con algo de azar), SIEMPRE con el acumulado ACTUAL (no el de aquel momento), asi que nunca pisa
+// con un total viejo; varias llamadas seguidas comparten un solo temporizador.
+let __cajaTotalsRetryTimer = null;
+let __cajaTotalsRetryStep = 0;
+function scheduleTpvcajaTotalsDeadlockRetry() {
+  if (__cajaTotalsRetryTimer) return;
+  const delays = Array.isArray(window.__cajaTotalsRetryDelaysMs) ? window.__cajaTotalsRetryDelaysMs : [6000, 20000, 60000];
+  if (__cajaTotalsRetryStep >= delays.length) {
+    __cajaTotalsRetryStep = 0;
+    return;
+  }
+  const wait = delays[__cajaTotalsRetryStep] + Math.floor(Math.random() * (window.__cajaTotalsRetryDelaysMs ? 10 : 1500));
+  __cajaTotalsRetryTimer = setTimeout(async () => {
+    __cajaTotalsRetryTimer = null;
+    try {
+      const remoteId = cashSession?.remoteCajaId;
+      if (TPV_STATE.offline || TPV_STATE.locked || !cashSession?.open || !remoteId) {
+        __cajaTotalsRetryStep = 0;
+        return;
+      }
+      await putTpvcajaTotalsRetryingDeadlock(remoteId, buildTpvcajaTotalsPayload());
+      __cajaTotalsRetryStep = 0;
+    } catch (e) {
+      if (isDeadlockError(e)) {
+        __cajaTotalsRetryStep += 1;
+        scheduleTpvcajaTotalsDeadlockRetry();
+      } else {
+        __cajaTotalsRetryStep = 0;
+      }
+    }
+  }, wait);
 }
 
 // Espejo de apiUpdateCajaAfterSale para una devolucion (rectificativa): resta

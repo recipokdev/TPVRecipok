@@ -631,6 +631,42 @@ let kill = () => {};
       });
     } catch (e) { out.t16.error = String(e && e.message || e).slice(0, 300); }
 
+    // ---------- 17) total de caja: si FacturaScripts da «Deadlock» incluso tras los reintentos rapidos, se reintenta solo (diferido) con el acumulado ACTUAL
+    out.t17 = {};
+    try {
+      out.t17 = await win.evaluate(async () => {
+        const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+        const r = { llamadas: 0 };
+        const realWrite = window.apiWrite;
+        let fallos = 0; const cuerpos = [];
+        window.__cajaTotalsRetryDelaysMs = [150, 150, 150];
+        window.apiWrite = async function (res, method, body) {
+          if (/^tpvcajas\//.test(String(res)) && method === "PUT") {
+            r.llamadas += 1; cuerpos.push(body);
+            if (fallos < 4) { fallos += 1; throw new Error("HTTP 400: Ha ocurrido un error mientras se guardaban los datos - Deadlock found when trying to get lock; try restarting transaction"); }
+            return { ok: true };
+          }
+          return realWrite.apply(this, arguments);
+        };
+        try {
+          // se agotan los 4 reintentos rapidos (lo que hace la venta) y luego entra el diferido
+          let err = null; try { await putTpvcajaTotalsRetryingDeadlock(String(cashSession.remoteCajaId || "1"), buildTpvcajaTotalsPayload()); } catch (e) { err = e; }
+          r.rapidosFallaron = !!err && isDeadlockError(err);
+          // mientras tanto el acumulado sube (otra venta): el reintento debe mandar el NUEVO, no el viejo
+          const antes = Number(cashSession.numtickets || 0);
+          cashSession.numtickets = antes + 7;
+          scheduleTpvcajaTotalsDeadlockRetry(); scheduleTpvcajaTotalsDeadlockRetry();
+          for (let i = 0; i < 40 && r.llamadas < 5; i++) await sleep(100);
+          await sleep(300);
+          r.llamadasTotal = r.llamadas;
+          r.ultimoNumtickets = cuerpos.length ? cuerpos[cuerpos.length - 1].numtickets : null;
+          r.esperadoNumtickets = antes + 7;
+          cashSession.numtickets = antes;
+        } finally { window.apiWrite = realWrite; delete window.__cajaTotalsRetryDelaysMs; }
+        return r;
+      });
+    } catch (e) { out.t17.error = String(e && e.message || e).slice(0, 300); }
+
     // ---------- limpieza
     await win.evaluate(async () => { await window.__clean(); });
     out.limpio = await win.evaluate(() => __loc());
@@ -641,7 +677,7 @@ let kill = () => {};
     try { await Promise.race([app.evaluate(({ session }) => session.defaultSession.flushStorageData()), sleep(4000)]); } catch {}
     console.log(JSON.stringify(out, null, 1));
     const ok = (name, cond, extra) => [name, !!cond, extra === undefined ? "" : typeof extra === "string" ? extra : JSON.stringify(extra)];
-    const t1 = out.t1 || {}, t2 = out.t2 || {}, t3 = out.t3 || {}, t4 = out.t4 || {}, t5 = out.t5 || {}, t6 = out.t6 || {}, t7 = out.t7 || {}, t8 = out.t8 || {}, t9 = out.t9 || {}, t10 = out.t10 || {}, t11 = out.t11 || {}, t12 = out.t12 || {}, t13 = out.t13 || {}, t14 = out.t14 || {}, t15 = out.t15 || {}, t16 = out.t16 || {};
+    const t1 = out.t1 || {}, t2 = out.t2 || {}, t3 = out.t3 || {}, t4 = out.t4 || {}, t5 = out.t5 || {}, t6 = out.t6 || {}, t7 = out.t7 || {}, t8 = out.t8 || {}, t9 = out.t9 || {}, t10 = out.t10 || {}, t11 = out.t11 || {}, t12 = out.t12 || {}, t13 = out.t13 || {}, t14 = out.t14 || {}, t15 = out.t15 || {}, t16 = out.t16 || {}, t17 = out.t17 || {};
     const c5 = t4.c5 || {}, c9 = t4.c9 || {}, c11 = t4.c11 || {};
     const verdict = require("./battery/verdict.js").emitVerdict([
       ok("La prueba terminó sin errores", !out.ERROR, out.ERROR || ""),
@@ -696,6 +732,7 @@ let kill = () => {};
       ok("15) Al cobrar la ULTIMA parte la mesa SÍ queda libre y sin enlace", !t15.error && (t15.trasCobrar3 || {}).estado === "libre" && (t15.trasCobrar3 || {}).enlace === "" && (t15.trasCobrar3 || {}).quedan === 0, t15.trasCobrar3),
       ok("15) Las cuentas preparadas se llaman con el numero corto de ticket (Ticket #123 (1/3)), no con el id interno larguisimo", !t15.error && (t15.nombres || []).length === 3 && t15.nombres.every((n, i) => /^Ticket #\d{1,4} \([123]\/3\)$/.test(n) && n.endsWith("(" + (i + 1) + "/3)")), t15.nombres),
       ok("16) Iniciar un pedido (1 o varios productos seguidos) con un solo TPV NO enseña «Esta mesa se actualizó desde otro terminal»", !t16.error && t16.cart === 5 && (t16.avisosOtroTerminal || []).length === 0, t16),
+      ok("17) Total de caja: si FacturaScripts da «Deadlock» tras los 4 reintentos rápidos, el reintento diferido lo reenvía solo, con el acumulado ACTUAL (no el viejo), y varias llamadas seguidas comparten un solo temporizador", !t17.error && t17.rapidosFallaron === true && t17.llamadasTotal === 5 && t17.ultimoNumtickets === t17.esperadoNumtickets, t17),
       ok("Al terminar las mesas de prueba quedan limpias", Array.isArray(out.limpio) && out.limpio.length === 0, out.limpio),
     ]);
     clearTimeout(hard); kill();
