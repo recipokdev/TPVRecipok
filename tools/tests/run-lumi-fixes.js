@@ -832,6 +832,43 @@ let kill = () => {};
       });
     } catch (e) { out.t20.error = String(e && e.message || e).slice(0, 300); }
 
+    // ---------- 21) un pedido que ESTE TPV acaba de borrar no se vuelve a guardar ni se encola (antes un guardado en vuelo lo recreaba en el servidor)
+    out.t21 = {};
+    try {
+      out.t21 = await win.evaluate(async () => {
+        const r = {};
+        const realFetch = window.fetch;
+        const llamadas = [];
+        const queueBefore = JSON.stringify(loadParkedSyncQueue());
+        const tk = { id: String(9990000000000 + Math.floor(Math.random() * 1e6)), name: "T21 prueba", items: [], total: 0, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
+        window.fetch = function (url, init) {
+          if (/parked-reservation/.test(String(url))) { llamadas.push(String(url).replace(/^.*action=/, "")); return Promise.resolve(new Response(JSON.stringify({ ok: true, data: {}, updatedAt: new Date().toISOString() }), { status: 200, headers: { "Content-Type": "application/json" } })); }
+          return realFetch.apply(this, arguments);
+        };
+        try {
+          // control: un pedido normal SI se guarda (no se marca como borrado)
+          try { await apiSaveParkedReservation(tk); } catch (e) { r.controlError = String(e && e.message || e).slice(0, 160); r.controlMarcado = !!(e && e.parkedDeletedLocally); }
+          r.controlLlamadas = llamadas.length;
+          llamadas.length = 0;
+          // borrado: se marca igual que lo hace deleteParkedTicketByIndex
+          markParkedTicketAsDeleted(tk);
+          try { await apiSaveParkedReservation(tk); r.guardoTrasBorrar = true; } catch (e) { r.rechazo = { marcado: !!(e && e.parkedDeletedLocally), mensaje: String(e && e.message || e).slice(0, 120), pareceRed: isParkedSyncTransientError(e) }; }
+          r.llamadasTrasBorrar = llamadas.length;
+          // la cola: un guardado de un borrado no se encola; un borrado si
+          enqueueParkedSyncOperation("upsert", tk);
+          r.colaTrasUpsert = JSON.stringify(loadParkedSyncQueue()) === queueBefore;
+          enqueueParkedSyncOperation("delete", tk);
+          r.colaTrasDelete = JSON.parse(JSON.stringify(loadParkedSyncQueue())).length > JSON.parse(queueBefore).length;
+        } catch (e) { r.error = String(e && e.message || e).slice(0, 200); }
+        finally {
+          window.fetch = realFetch;
+          try { saveParkedSyncQueue(JSON.parse(queueBefore)); } catch (e) {}
+          try { purgeParkedTombstonesByTickets([tk]); } catch (e) {}
+        }
+        return r;
+      });
+    } catch (e) { out.t21.error = String(e && e.message || e).slice(0, 300); }
+
     // ---------- limpieza
     await win.evaluate(async () => { await window.__clean(); });
     out.limpio = await win.evaluate(() => __loc());
@@ -842,7 +879,7 @@ let kill = () => {};
     try { await Promise.race([app.evaluate(({ session }) => session.defaultSession.flushStorageData()), sleep(4000)]); } catch {}
     console.log(JSON.stringify(out, null, 1));
     const ok = (name, cond, extra) => [name, !!cond, extra === undefined ? "" : typeof extra === "string" ? extra : JSON.stringify(extra)];
-    const t1 = out.t1 || {}, t2 = out.t2 || {}, t3 = out.t3 || {}, t4 = out.t4 || {}, t5 = out.t5 || {}, t6 = out.t6 || {}, t7 = out.t7 || {}, t8 = out.t8 || {}, t9 = out.t9 || {}, t10 = out.t10 || {}, t11 = out.t11 || {}, t12 = out.t12 || {}, t13 = out.t13 || {}, t14 = out.t14 || {}, t15 = out.t15 || {}, t16 = out.t16 || {}, t17 = out.t17 || {}, t18 = out.t18 || {}, t19 = out.t19 || {}, t20 = out.t20 || {};
+    const t1 = out.t1 || {}, t2 = out.t2 || {}, t3 = out.t3 || {}, t4 = out.t4 || {}, t5 = out.t5 || {}, t6 = out.t6 || {}, t7 = out.t7 || {}, t8 = out.t8 || {}, t9 = out.t9 || {}, t10 = out.t10 || {}, t11 = out.t11 || {}, t12 = out.t12 || {}, t13 = out.t13 || {}, t14 = out.t14 || {}, t15 = out.t15 || {}, t16 = out.t16 || {}, t17 = out.t17 || {}, t18 = out.t18 || {}, t19 = out.t19 || {}, t20 = out.t20 || {}, t21 = out.t21 || {};
     const c5 = t4.c5 || {}, c9 = t4.c9 || {}, c11 = t4.c11 || {};
     const verdict = require("./battery/verdict.js").emitVerdict([
       ok("La prueba terminó sin errores", !out.ERROR, out.ERROR || ""),
@@ -908,6 +945,8 @@ let kill = () => {};
       ok("20b) Devolucion y cambio de metodo de pago tampoco mandan el PUT de totales", !t20.error && Array.isArray(t20.otros) && t20.otros.every((l) => !/PUT/.test(l)) && t20.otros.length === 0, t20),
       ok("20c) Con el interruptor tpv_send_caja_totals_to_fs=1 vuelve el PUT de totales (volver atras sin publicar)", !t20.error && Array.isArray(t20.conInterruptor) && t20.conInterruptor.length === 1 && /^PUT /.test(t20.conInterruptor[0]) && /ingresos/.test(t20.conInterruptor[0]) && /numtickets/.test(t20.conInterruptor[0]) && /totalcaja/.test(t20.conInterruptor[0]), t20),
       ok("20d) Si cambia el cajero, se manda el nick (PATCH solo con idcaja y nick), que FS no recalcula", !t20.error && Array.isArray(t20.nickCambiado) && t20.nickCambiado.length === 1 && /^PATCH /.test(t20.nickCambiado[0]) && /"idcaja":"777001"/.test(t20.nickCambiado[0]) && /"nick"/.test(t20.nickCambiado[0]) && !/ingresos|numtickets|totalcaja/.test(t20.nickCambiado[0]), t20),
+      ok("21a) Un pedido que este TPV acaba de borrar NO se vuelve a guardar en el servidor (antes un guardado en vuelo lo recreaba y el otro TPV lo veia resucitar): se rechaza sin llamar a la red y sin parecer un fallo de red", !t21.error && !t21.guardoTrasBorrar && t21.rechazo && t21.rechazo.marcado === true && t21.rechazo.pareceRed === false && t21.llamadasTrasBorrar === 0, t21),
+      ok("21b) El control: un pedido normal no se marca como borrado, y un guardado de un pedido borrado no se encola (el borrado si)", !t21.error && t21.controlMarcado !== true && t21.colaTrasUpsert === true && t21.colaTrasDelete === true, t21),
       ok("Al terminar las mesas de prueba quedan limpias", Array.isArray(out.limpio) && out.limpio.length === 0, out.limpio),
     ]);
     clearTimeout(hard); kill();

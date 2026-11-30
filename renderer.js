@@ -45774,6 +45774,8 @@ function snapshotTicketForSync(ticket) {
 // ese guardado concreto consigue reintentarse con exito -- si se abandona,
 // el ajuste de stock se descarta con el, nunca se aplica.
 function enqueueParkedSyncOperation(op, ticket, stockDelta = null) {
+  // Nunca se encola un guardado de un pedido que este TPV ya borro (resucitaria al reintentarse); el borrado SI se encola.
+  if (op !== "delete" && isParkedTicketTombstoned(ticket)) return;
   const ticketSnapshot = snapshotTicketForSync(ticket);
   const key = getParkedTicketSyncKey(ticketSnapshot);
   if (!key) return;
@@ -47724,6 +47726,15 @@ async function apiSaveParkedReservation(ticket) {
     throw new Error(
       "Falta TPV_CONFIG.tpvApiKey para guardar reservas remotas.",
     );
+  }
+
+  // Un pedido que ESTE TPV acaba de borrar no se vuelve a guardar (2026-11-30, prueba de estres con 2 TPV: añadir productos y borrar el pedido en
+  // menos de ~1 s dejaba un guardado en vuelo/en cola que llegaba al servidor DESPUES del borrado y lo recreaba: 4 de 4 rondas «borrar y volver a poner»
+  // dejaron el pedido borrado vivo en el servidor y el otro TPV lo veia). La marca de borrado se pone antes de quitarlo de local (ver deleteParkedTicketByIndex).
+  if (isParkedTicketTombstoned(ticket)) {
+    const deletedErr = new Error("Este pedido se acaba de borrar en este TPV: no se vuelve a guardar.");
+    deletedErr.parkedDeletedLocally = true;
+    throw deletedErr;
   }
 
   const payload = buildParkedSavePayload(ticket, slug, cajaId);
