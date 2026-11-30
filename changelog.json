@@ -5,7 +5,9 @@
       "version": "actual",
       "date": "",
       "title": "",
-      "changes": []
+      "changes": [
+        "MEJORA: nueva opción «Tengo cajón conectado» (Opciones → Caja). Si no tienes cajón, desactívala y el TPV dejará de intentar abrirlo al cobrar. Además, si abre el cajón al cobrar y no hay impresora elegida, ya no te saca el selector de impresora en cada cobro en efectivo: te lo recuerda con un aviso, como mucho una vez cada 6 horas (el botón «Abrir cajón» sigue funcionando y te deja elegir la impresora)."
+      ]
     },
     {
       "version": "0.2.75",

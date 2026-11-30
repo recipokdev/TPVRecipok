@@ -34450,6 +34450,45 @@ const openDrawerAlwaysToggle = document.getElementById(
 function isOpenDrawerAlwaysEnabled() {
   return localStorage.getItem(OPEN_DRAWER_ALWAYS_KEY) === "1";
 }
+
+// «Tengo cajón conectado» (2026-11-30): un cajon no se puede detectar (solo recibe un pulso de la impresora y no contesta), asi que lo dice el cliente. Por
+// defecto SI (los clientes actuales no notan nada). Apagado: el cobro no intenta abrirlo ni avisa de la impresora; el boton manual «Abrir cajón» sigue ahi.
+const HAS_DRAWER_KEY = "tpv_hasDrawer";
+const hasDrawerToggle = document.getElementById("hasDrawerToggle");
+function isHasDrawerEnabled() {
+  try {
+    return localStorage.getItem(HAS_DRAWER_KEY) !== "0";
+  } catch {
+    return true;
+  }
+}
+function setHasDrawerEnabled(v) {
+  try {
+    localStorage.setItem(HAS_DRAWER_KEY, v ? "1" : "0");
+  } catch {}
+}
+
+// Aviso de «no hay impresora» cuando el cajon se intenta abrir SOLO al cobrar: como mucho una vez por sesion y una vez cada 6 horas (avisar en cada cobro es lo
+// que molesta; avisar de vez en cuando sirve a quien cree tener la impresora bien puesta). Nunca abre el selector de impresora: eso queda para el boton manual.
+const DRAWER_NO_PRINTER_HINT_KEY = "tpv_drawerNoPrinterHintAt";
+let __drawerNoPrinterHintShown = false;
+function notifyNoPrinterForAutoDrawer() {
+  if (__drawerNoPrinterHintShown) return;
+  let last = 0;
+  try {
+    last = Number(localStorage.getItem(DRAWER_NO_PRINTER_HINT_KEY) || 0) || 0;
+  } catch {}
+  if (Date.now() - last < 6 * 60 * 60 * 1000) return;
+  __drawerNoPrinterHintShown = true;
+  try {
+    localStorage.setItem(DRAWER_NO_PRINTER_HINT_KEY, String(Date.now()));
+  } catch {}
+  toast(
+    "No hay impresora para abrir el cajón. Elige una en Opciones → Impresión o, si no tienes cajón, desactiva «Tengo cajón conectado» en Opciones → Caja.",
+    "warn",
+    "Cajón",
+  );
+}
 function setOpenDrawerAlwaysEnabled(v) {
   localStorage.setItem(OPEN_DRAWER_ALWAYS_KEY, v ? "1" : "0");
 }
@@ -34898,6 +34937,7 @@ function refreshOptionsUI() {
   groupLinesToggle && (groupLinesToggle.checked = isGroupLinesEnabled());
   openDrawerAlwaysToggle &&
     (openDrawerAlwaysToggle.checked = isOpenDrawerAlwaysEnabled());
+  hasDrawerToggle && (hasDrawerToggle.checked = isHasDrawerEnabled());
 
   const stockToggle = document.getElementById("productStockToggle");
   if (stockToggle) stockToggle.checked = !!showProductStockBadge;
@@ -35059,6 +35099,7 @@ const OPT_PREVIEW_DEFS = {
     OPT_PV.A("Importar opciones", "optionsImportBtn"),
   ],
   caja: [
+    OPT_PV.T("Tengo cajón conectado", "hasDrawerToggle"),
     OPT_PV.T("Abrir cajón con todos los pagos", "openDrawerAlwaysToggle"),
     OPT_PV.A("Abrir cajón ahora", "optionsOpenDrawerBtn"),
   ],
@@ -36595,6 +36636,7 @@ const OPT_STD = {
   updateNoticeEnabledToggle: true, // Avisos de versión nueva
   updateOfferOnCloseToggle: true, // Actualizar solo cuando no hay nada en marcha
   updateNoticeIntervalSelect: "3600000", // Comprobar
+  hasDrawerToggle: true, // Tengo cajón conectado
   openDrawerAlwaysToggle: false, // Abrir cajón con todos los pagos
   thermalLogoToggle: true, // Logo en blanco y negro nítido
   autoPrintToggle: true, // Imprimir al cobrar
@@ -37739,6 +37781,19 @@ productAddonsEnabledToggle?.addEventListener("change", () => {
       "Opciones",
     );
   }
+});
+
+// Toggle «Tengo cajón conectado»
+hasDrawerToggle?.addEventListener("change", () => {
+  const v = !!hasDrawerToggle.checked;
+  setHasDrawerEnabled(v);
+  toast?.(
+    v
+      ? "El cajón se abrirá al cobrar ✅"
+      : "El cajón no se abrirá al cobrar. Puedes abrirlo a mano con «Abrir cajón» ✅",
+    "ok",
+    "Opciones",
+  );
 });
 
 // Toggle abrir cajón siempre
@@ -56224,6 +56279,9 @@ function payResultHasCash(payResult) {
 }
 
 function shouldOpenDrawerForPayResult(payResult) {
+  // sin cajon conectado (Opciones -> Caja) no se intenta abrir nada al cobrar
+  if (!isHasDrawerEnabled()) return false;
+
   // si el toggle está ON -> siempre
   if (isOpenDrawerAlwaysEnabled()) return true;
 
@@ -67109,6 +67167,11 @@ function drawerDiagDetail(res, printerName, source) {
 /*Abrir Cajon*/
 async function openDrawerNow({ source = "MAIN" } = {}) {
   try {
+    // Al cobrar (AUTO) sin impresora guardada no se abre el selector (molestaba en cada cobro en efectivo): un aviso de vez en cuando y listo.
+    if (source === "AUTO" && !TPV_E2E_MODE && !getSavedPrinterReal()) {
+      notifyNoPrinterForAutoDrawer();
+      return false;
+    }
     const printerName = await ensurePrinterSelectedForPrint();
     if (!printerName) {
       toast("No hay impresora seleccionada.", "warn", "Cajón");

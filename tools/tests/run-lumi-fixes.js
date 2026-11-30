@@ -955,6 +955,64 @@ let kill = () => {};
       });
     } catch (e) { out.t22.error = String(e && e.message || e).slice(0, 300); }
 
+    // ---------- 23) cajon: «Tengo cajon conectado» y que al cobrar (AUTO) sin impresora NO se abra el selector de impresora
+    out.t23 = {};
+    try {
+      out.t23 = await win.evaluate(async () => {
+        const r = {};
+        const keys = ["tpv_hasDrawer", "tpv_openDrawerAlways", "tpv_drawerNoPrinterHintAt", "tpv_printerRealName"];
+        const prev = {}; keys.forEach((k) => { try { prev[k] = localStorage.getItem(k); } catch (e) {} });
+        const realGet = window.getSavedPrinterReal, realPicker = window.openPrinterPicker, realToast = window.toast;
+        const hintPrev = __drawerNoPrinterHintShown;
+        const toasts = []; let pickers = 0;
+        try {
+          const cash = { pagos: [{ codpago: "CONT", descripcion: "Al contado", importe: 5, entregado: 5 }] };
+          const card = { pagos: [{ codpago: "TARJETA", descripcion: "Tarjeta de crédito", importe: 5, entregado: 5 }] };
+          // a) por defecto (sin clave): como siempre -> solo con efectivo
+          localStorage.removeItem("tpv_hasDrawer"); localStorage.removeItem("tpv_openDrawerAlways");
+          r.porDefecto = { tiene: isHasDrawerEnabled(), efectivo: shouldOpenDrawerForPayResult(cash), tarjeta: shouldOpenDrawerForPayResult(card) };
+          // b) con «abrir con todos los pagos»
+          localStorage.setItem("tpv_openDrawerAlways", "1");
+          r.todos = { efectivo: shouldOpenDrawerForPayResult(cash), tarjeta: shouldOpenDrawerForPayResult(card) };
+          // c) sin cajon: nunca, ni con todos los pagos
+          localStorage.setItem("tpv_hasDrawer", "0");
+          r.sinCajon = { tiene: isHasDrawerEnabled(), efectivo: shouldOpenDrawerForPayResult(cash), tarjeta: shouldOpenDrawerForPayResult(card) };
+          localStorage.removeItem("tpv_hasDrawer"); localStorage.removeItem("tpv_openDrawerAlways");
+          // d) al cobrar sin impresora: ni selector ni aviso repetido
+          window.getSavedPrinterReal = function () { return ""; };
+          window.openPrinterPicker = async function () { pickers += 1; return ""; };
+          window.toast = function (m) { toasts.push(String(m)); return realToast.apply(this, arguments); };
+          localStorage.removeItem("tpv_drawerNoPrinterHintAt"); __drawerNoPrinterHintShown = false;
+          const a1 = await openDrawerNow({ source: "AUTO" });
+          const a2 = await openDrawerNow({ source: "AUTO" });
+          const a3 = await openDrawerNow({ source: "AUTO" });
+          r.auto = { resultados: [a1, a2, a3], selectores: pickers, avisos: toasts.filter((x) => /No hay impresora para abrir el cajón/.test(x)).length, avisoMencionaOpcion: toasts.some((x) => /Tengo cajón conectado/.test(x)) };
+          // e) el boton manual SI abre el selector (para poder elegir impresora)
+          pickers = 0; toasts.length = 0;
+          await openDrawerNow({ source: "MAIN" });
+          r.manual = { selectores: pickers };
+          // f) con el aviso ya dado hace menos de 6 h no vuelve a salir aunque sea otra sesion
+          __drawerNoPrinterHintShown = false;
+          toasts.length = 0; pickers = 0;
+          await openDrawerNow({ source: "AUTO" });
+          r.otraSesionPronto = { avisos: toasts.filter((x) => /No hay impresora para abrir el cajón/.test(x)).length, selectores: pickers };
+          // g) pasadas 6 h vuelve a avisar una vez
+          localStorage.setItem("tpv_drawerNoPrinterHintAt", String(Date.now() - 7 * 60 * 60 * 1000)); __drawerNoPrinterHintShown = false;
+          toasts.length = 0;
+          await openDrawerNow({ source: "AUTO" });
+          r.tras6h = { avisos: toasts.filter((x) => /No hay impresora para abrir el cajón/.test(x)).length };
+          // h) la opcion existe en Opciones -> Caja y refleja el valor
+          const el = document.getElementById("hasDrawerToggle");
+          r.opcion = { existe: !!el, enCaja: !!el?.closest('[data-sec="caja"]'), marcadaPorDefecto: !!el && (localStorage.removeItem("tpv_hasDrawer"), isHasDrawerEnabled()) };
+        } catch (e) { r.error = String(e && e.message || e).slice(0, 300); }
+        finally {
+          window.getSavedPrinterReal = realGet; window.openPrinterPicker = realPicker; window.toast = realToast; __drawerNoPrinterHintShown = hintPrev;
+          keys.forEach((k) => { try { if (prev[k] === null || prev[k] === undefined) localStorage.removeItem(k); else localStorage.setItem(k, prev[k]); } catch (e) {} });
+        }
+        return r;
+      });
+    } catch (e) { out.t23.error = String(e && e.message || e).slice(0, 300); }
+
     // ---------- limpieza
     await win.evaluate(async () => { await window.__clean(); });
     out.limpio = await win.evaluate(() => __loc());
@@ -965,7 +1023,7 @@ let kill = () => {};
     try { await Promise.race([app.evaluate(({ session }) => session.defaultSession.flushStorageData()), sleep(4000)]); } catch {}
     console.log(JSON.stringify(out, null, 1));
     const ok = (name, cond, extra) => [name, !!cond, extra === undefined ? "" : typeof extra === "string" ? extra : JSON.stringify(extra)];
-    const t1 = out.t1 || {}, t2 = out.t2 || {}, t3 = out.t3 || {}, t4 = out.t4 || {}, t5 = out.t5 || {}, t6 = out.t6 || {}, t7 = out.t7 || {}, t8 = out.t8 || {}, t9 = out.t9 || {}, t10 = out.t10 || {}, t11 = out.t11 || {}, t12 = out.t12 || {}, t13 = out.t13 || {}, t14 = out.t14 || {}, t15 = out.t15 || {}, t16 = out.t16 || {}, t17 = out.t17 || {}, t18 = out.t18 || {}, t19 = out.t19 || {}, t20 = out.t20 || {}, t21 = out.t21 || {}, t22 = out.t22 || {};
+    const t1 = out.t1 || {}, t2 = out.t2 || {}, t3 = out.t3 || {}, t4 = out.t4 || {}, t5 = out.t5 || {}, t6 = out.t6 || {}, t7 = out.t7 || {}, t8 = out.t8 || {}, t9 = out.t9 || {}, t10 = out.t10 || {}, t11 = out.t11 || {}, t12 = out.t12 || {}, t13 = out.t13 || {}, t14 = out.t14 || {}, t15 = out.t15 || {}, t16 = out.t16 || {}, t17 = out.t17 || {}, t18 = out.t18 || {}, t19 = out.t19 || {}, t20 = out.t20 || {}, t21 = out.t21 || {}, t22 = out.t22 || {}, t23 = out.t23 || {};
     const c5 = t4.c5 || {}, c9 = t4.c9 || {}, c11 = t4.c11 || {};
     const verdict = require("./battery/verdict.js").emitVerdict([
       ok("La prueba terminó sin errores", !out.ERROR, out.ERROR || ""),
@@ -1036,6 +1094,10 @@ let kill = () => {};
       ok("22a) Dos pedidos nuevos para la MISMA mesa creados a la vez: el servidor deja entrar a uno (201) y al otro le dice 409 «mesa-ocupada» con el pedido que ya existe", !t22.error && t22.carrera && JSON.stringify(t22.carrera.estados) === JSON.stringify([201, 409]) && t22.carrera.codigo409 === "mesa-ocupada" && t22.carrera.ids.includes(t22.carrera.ganador), t22),
       ok("22b) No afecta a lo demas: partes de una cuenta dividida, peticiones sin la marca (apps viejas) y mesas distintas siguen entrando todas", !t22.error && JSON.stringify(t22.divididas) === JSON.stringify([201, 201]) && JSON.stringify(t22.sinMarca) === JSON.stringify([201, 201]) && JSON.stringify(t22.otraMesa) === JSON.stringify([201, 201]), t22),
       ok("22c) Un pedido nuevo en una mesa que ya tiene uno en el servidor se UNE a el: queda un solo pedido (el que ya existia, con las lineas de los dos), el plano apunta a el y sale el aviso", !t22.error && t22.pedidoPrevio === 201 && t22.guardado === true && t22.union && t22.union.locales.length === 1 && t22.union.locales[0].id === t22.union.esperadoId && t22.union.locales[0].lineas === 2 && t22.union.servidor.length === 1 && t22.union.servidor[0].id === t22.union.esperadoId && t22.union.servidor[0].lineas === 2 && t22.union.enlace === t22.union.esperadoId && t22.union.aviso === 1, t22),
+      ok("23a) Cajon al cobrar: por defecto abre solo con efectivo, con «todos los pagos» abre con cualquiera, y con «Tengo cajon conectado» apagado NUNCA se intenta abrir (ni con todos los pagos)", !t23.error && t23.porDefecto && t23.porDefecto.tiene === true && t23.porDefecto.efectivo === true && t23.porDefecto.tarjeta === false && t23.todos.efectivo === true && t23.todos.tarjeta === true && t23.sinCajon.tiene === false && t23.sinCajon.efectivo === false && t23.sinCajon.tarjeta === false, t23),
+      ok("23b) Al cobrar sin impresora guardada NO se abre el selector de impresora y el aviso sale UNA vez (no en cada cobro) y explica como desactivar el cajon", !t23.error && t23.auto && t23.auto.selectores === 0 && t23.auto.avisos === 1 && t23.auto.avisoMencionaOpcion === true && t23.auto.resultados.every((x) => x === false), t23),
+      ok("23c) El boton manual «Abrir cajon» SI abre el selector (para poder elegir impresora); el aviso no se repite antes de 6 h aunque sea otra sesion y vuelve a salir pasadas 6 h", !t23.error && t23.manual && t23.manual.selectores === 1 && t23.otraSesionPronto.avisos === 0 && t23.otraSesionPronto.selectores === 0 && t23.tras6h.avisos === 1, t23),
+      ok("23d) La opcion «Tengo cajon conectado» esta en Opciones -> Caja y viene marcada por defecto", !t23.error && t23.opcion && t23.opcion.existe === true && t23.opcion.enCaja === true && t23.opcion.marcadaPorDefecto === true, t23),
       ok("Al terminar las mesas de prueba quedan limpias", Array.isArray(out.limpio) && out.limpio.length === 0, out.limpio),
     ]);
     clearTimeout(hard); kill();
