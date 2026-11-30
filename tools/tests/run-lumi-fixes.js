@@ -869,6 +869,92 @@ let kill = () => {};
       });
     } catch (e) { out.t21.error = String(e && e.message || e).slice(0, 300); }
 
+    // ---------- 22) una sola cuenta ABIERTA por mesa: el servidor serializa la creacion y el segundo pedido se une al primero
+    out.t22 = {};
+    try {
+      out.t22 = await win.evaluate(async () => {
+        const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+        await window.__clean();
+        const r = {};
+        const slug = String(getCurrentSlugForReservations());
+        const cajaId = String(getCajaIdSafe?.() || currentTerminal?.id || "");
+        const key = getTpvSyncApiKey();
+        const pid = getProductBaseId(window.__prods[0]);
+        const uid = "tut-room-1::m3";
+        const mk = (id, opts = {}) => ({
+          slug, cajaId, ticketId: String(id), codalmacen: getCurrentWarehouseCode(), ticketName: "T22 " + String(id).slice(-4), total: 1, terminalId: String(currentTerminal?.id || ""),
+          sessionId: ensureTerminalPresenceSessionId(), parkingMode: "mesas", modoMesas: 1, modeMesas: 1, mesaUid: uid, mesaRoomId: "tut-room-1", mesaTableId: "m3", mesaTableName: "M3",
+          items: [{ _lineId: "L22" + String(id).slice(-6), id: pid, baseProductId: pid, idproducto: pid, qty: 1, cantidad: 1, name: "T22", descripcion: "T22", price: 1, grossPrice: 1 }],
+          ...opts,
+        });
+        const post = async (payload) => {
+          const res = await fetch(`${TPV_SYNC_API_URL}?action=create-parked-reservation`, { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json", "X-TPV-API-KEY": key }, body: JSON.stringify(payload) });
+          const body = await res.json().catch(() => null);
+          return { status: res.status, code: body?.code || null, ticketId: String(body?.data?.ticketId || "") };
+        };
+        const del = (id) => apiDeleteParkedReservation({ id: String(id), slug, cajaId }).catch(() => {});
+        const base = Date.now();
+        const created = [];
+        try {
+          // a) dos creaciones a la vez para la misma mesa: una entra (201) y la otra recibe 409 mesa-ocupada con el pedido que ya existe
+          const idA = base + 1, idB = base + 2;
+          const [pa, pb] = await Promise.all([post(mk(idA, { mesaGuard: true })), post(mk(idB, { mesaGuard: true }))]);
+          created.push(idA, idB);
+          r.carrera = { estados: [pa.status, pb.status].sort(), codigo409: [pa, pb].find((x) => x.status === 409)?.code || null, ganador: [pa, pb].find((x) => x.status === 409)?.ticketId || null, ids: [String(idA), String(idB)] };
+          await del(idA); await del(idB); await sleep(600);
+          // b) cuentas divididas: no cuentan (las dos entran)
+          const idS1 = base + 3, idS2 = base + 4;
+          const ps = [await post(mk(idS1, { mesaGuard: true, splitGroupId: "g22", splitPart: 1, splitTotal: 2 })), await post(mk(idS2, { mesaGuard: true, splitGroupId: "g22", splitPart: 2, splitTotal: 2 }))];
+          created.push(idS1, idS2);
+          r.divididas = ps.map((x) => x.status);
+          await del(idS1); await del(idS2); await sleep(600);
+          // c) sin la marca (apps viejas, app de camareros): como siempre, las dos entran
+          const idN1 = base + 5, idN2 = base + 6;
+          const pn = [await post(mk(idN1)), await post(mk(idN2))];
+          created.push(idN1, idN2);
+          r.sinMarca = pn.map((x) => x.status);
+          await del(idN1); await del(idN2); await sleep(600);
+          // d) otra mesa: no choca
+          const idO1 = base + 7, idO2 = base + 8;
+          const po = [await post(mk(idO1, { mesaGuard: true })), await post(mk(idO2, { mesaGuard: true, mesaUid: "tut-room-1::m2", mesaTableId: "m2", mesaTableName: "M2" }))];
+          created.push(idO1, idO2);
+          r.otraMesa = po.map((x) => x.status);
+          await del(idO1); await del(idO2); await sleep(600);
+
+          // e) cliente: otro TPV ya creo el pedido de la mesa (el servidor lo tiene) y este TPV guarda UN PEDIDO NUEVO para la misma mesa sin saberlo -> se une al existente
+          const idY = base + 9, idX = base + 10;
+          const py = await post(mk(idY, { mesaGuard: true }));
+          created.push(idY);
+          r.pedidoPrevio = py.status;
+          const toasts = []; const ot = window.toast; window.toast = function (m) { toasts.push(String(m)); return ot.apply(this, arguments); };
+          try {
+            const nowIso = new Date().toISOString();
+            const nuevo = normalizeRemoteParkedTicket({ ...mk(idX), createdAt: nowIso, updatedAt: nowIso });
+            nuevo._serverUpdatedAtIso = null;
+            parkedTickets.push(nuevo);
+            created.push(idX);
+            try { await apiSaveParkedReservation(nuevo); r.guardado = true; } catch (e) { r.guardadoError = String(e && e.message || e).slice(0, 160); }
+            await sleep(800);
+          } finally { window.toast = ot; }
+          const locales = parkedTickets.filter((tk) => !tk.paid && String(tk.mesaUid || "") === uid);
+          const lista = await apiListParkedReservations();
+          const enServidor = lista.filter((e) => !e.paid && String(e.mesaUid || "") === uid);
+          r.union = {
+            locales: locales.map((tk) => ({ id: String(tk.id), lineas: (tk.items || []).length })),
+            servidor: enServidor.map((e) => ({ id: String(e.ticketId), lineas: (e.items || []).length })),
+            esperadoId: String(idY),
+            aviso: toasts.filter((x) => /se han juntado los dos/.test(x)).length,
+            enlace: String(loadMesasTablesStateForInline()?.tableTicketMap?.[uid] || ""),
+          };
+        } catch (e) { r.error = String(e && e.message || e).slice(0, 300); }
+        finally {
+          for (const id of created) { await del(id); }
+          try { await window.__clean(); } catch (e) {}
+        }
+        return r;
+      });
+    } catch (e) { out.t22.error = String(e && e.message || e).slice(0, 300); }
+
     // ---------- limpieza
     await win.evaluate(async () => { await window.__clean(); });
     out.limpio = await win.evaluate(() => __loc());
@@ -879,7 +965,7 @@ let kill = () => {};
     try { await Promise.race([app.evaluate(({ session }) => session.defaultSession.flushStorageData()), sleep(4000)]); } catch {}
     console.log(JSON.stringify(out, null, 1));
     const ok = (name, cond, extra) => [name, !!cond, extra === undefined ? "" : typeof extra === "string" ? extra : JSON.stringify(extra)];
-    const t1 = out.t1 || {}, t2 = out.t2 || {}, t3 = out.t3 || {}, t4 = out.t4 || {}, t5 = out.t5 || {}, t6 = out.t6 || {}, t7 = out.t7 || {}, t8 = out.t8 || {}, t9 = out.t9 || {}, t10 = out.t10 || {}, t11 = out.t11 || {}, t12 = out.t12 || {}, t13 = out.t13 || {}, t14 = out.t14 || {}, t15 = out.t15 || {}, t16 = out.t16 || {}, t17 = out.t17 || {}, t18 = out.t18 || {}, t19 = out.t19 || {}, t20 = out.t20 || {}, t21 = out.t21 || {};
+    const t1 = out.t1 || {}, t2 = out.t2 || {}, t3 = out.t3 || {}, t4 = out.t4 || {}, t5 = out.t5 || {}, t6 = out.t6 || {}, t7 = out.t7 || {}, t8 = out.t8 || {}, t9 = out.t9 || {}, t10 = out.t10 || {}, t11 = out.t11 || {}, t12 = out.t12 || {}, t13 = out.t13 || {}, t14 = out.t14 || {}, t15 = out.t15 || {}, t16 = out.t16 || {}, t17 = out.t17 || {}, t18 = out.t18 || {}, t19 = out.t19 || {}, t20 = out.t20 || {}, t21 = out.t21 || {}, t22 = out.t22 || {};
     const c5 = t4.c5 || {}, c9 = t4.c9 || {}, c11 = t4.c11 || {};
     const verdict = require("./battery/verdict.js").emitVerdict([
       ok("La prueba terminó sin errores", !out.ERROR, out.ERROR || ""),
@@ -947,6 +1033,9 @@ let kill = () => {};
       ok("20d) Si cambia el cajero, se manda el nick (PATCH solo con idcaja y nick), que FS no recalcula", !t20.error && Array.isArray(t20.nickCambiado) && t20.nickCambiado.length === 1 && /^PATCH /.test(t20.nickCambiado[0]) && /"idcaja":"777001"/.test(t20.nickCambiado[0]) && /"nick"/.test(t20.nickCambiado[0]) && !/ingresos|numtickets|totalcaja/.test(t20.nickCambiado[0]), t20),
       ok("21a) Un pedido que este TPV acaba de borrar NO se vuelve a guardar en el servidor (antes un guardado en vuelo lo recreaba y el otro TPV lo veia resucitar): se rechaza sin llamar a la red y sin parecer un fallo de red", !t21.error && !t21.guardoTrasBorrar && t21.rechazo && t21.rechazo.marcado === true && t21.rechazo.pareceRed === false && t21.llamadasTrasBorrar === 0, t21),
       ok("21b) El control: un pedido normal no se marca como borrado, y un guardado de un pedido borrado no se encola (el borrado si)", !t21.error && t21.controlMarcado !== true && t21.colaTrasUpsert === true && t21.colaTrasDelete === true, t21),
+      ok("22a) Dos pedidos nuevos para la MISMA mesa creados a la vez: el servidor deja entrar a uno (201) y al otro le dice 409 «mesa-ocupada» con el pedido que ya existe", !t22.error && t22.carrera && JSON.stringify(t22.carrera.estados) === JSON.stringify([201, 409]) && t22.carrera.codigo409 === "mesa-ocupada" && t22.carrera.ids.includes(t22.carrera.ganador), t22),
+      ok("22b) No afecta a lo demas: partes de una cuenta dividida, peticiones sin la marca (apps viejas) y mesas distintas siguen entrando todas", !t22.error && JSON.stringify(t22.divididas) === JSON.stringify([201, 201]) && JSON.stringify(t22.sinMarca) === JSON.stringify([201, 201]) && JSON.stringify(t22.otraMesa) === JSON.stringify([201, 201]), t22),
+      ok("22c) Un pedido nuevo en una mesa que ya tiene uno en el servidor se UNE a el: queda un solo pedido (el que ya existia, con las lineas de los dos), el plano apunta a el y sale el aviso", !t22.error && t22.pedidoPrevio === 201 && t22.guardado === true && t22.union && t22.union.locales.length === 1 && t22.union.locales[0].id === t22.union.esperadoId && t22.union.locales[0].lineas === 2 && t22.union.servidor.length === 1 && t22.union.servidor[0].id === t22.union.esperadoId && t22.union.servidor[0].lineas === 2 && t22.union.enlace === t22.union.esperadoId && t22.union.aviso === 1, t22),
       ok("Al terminar las mesas de prueba quedan limpias", Array.isArray(out.limpio) && out.limpio.length === 0, out.limpio),
     ]);
     clearTimeout(hard); kill();

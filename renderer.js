@@ -47698,6 +47698,10 @@ function buildParkedSavePayload(ticket, slug, cajaId) {
     mesaTableId: ticket?.mesaTableId || null,
     mesaTableName: ticket?.mesaTableName || null,
     mesaAlerts: normalizeMesaTicketAlerts(ticket?.mesaAlerts),
+    // Una sola cuenta abierta por mesa (2026-11-30): el servidor, al CREAR un pedido nuevo de esta mesa, mira si ya hay otro abierto (otro TPV lo creo a la vez)
+    // y en ese caso devuelve 409 «mesa-ocupada» con el que existe, para unirse a el (ver adoptExistingMesaTicketAndResave). Las partes de una cuenta dividida
+    // y lo ya cobrado quedan fuera.
+    mesaGuard: !!(ticket?.mesaUid && isMesasModeTicket(ticket) && !ticket?.splitGroupId && !ticket?.paid),
     fs: ticket?.fs || null,
     items: Array.isArray(ticket.items)
       ? ticket.items.map((it) => serializeParkedItemForSave(it))
@@ -47710,6 +47714,90 @@ function buildParkedSavePayload(ticket, slug, cajaId) {
     expectedUpdatedAt: ticket?._serverUpdatedAtIso || null,
   };
   return payload;
+}
+
+// Este pedido NUEVO de una mesa choco con otro que ya existia en el servidor (dos TPV abrieron la misma mesa libre a la vez). El pedido nuevo nunca llego a
+// existir alli, asi que no hay nada que borrar ni que liberar de stock: este mismo objeto PASA A SER el pedido que ya habia (mismo id, nombre y numero) con
+// las lineas de los dos juntas (las del servidor primero y despues las mias que no estaban; las lineas tienen id propio, asi que no se duplica nada), se
+// guarda de nuevo ya como una edicion normal (con el bloqueo optimista de siempre) y el carrito, si lo tenia cargado, pasa a ver las dos. Si el pedido que
+// habia es uno que ESTE TPV acaba de borrar (el borrado remoto va por detras), no se adopta: se espera un momento y se reintenta crear, para no resucitarlo.
+async function adoptExistingMesaTicketAndResave(ticket, existingRaw) {
+  const existing = normalizeRemoteParkedTicket(existingRaw);
+  const existingId = String(existing?.id || "").trim();
+  const myId = String(ticket?.id || "").trim();
+  if (!existingId || existingId === myId) {
+    throw new Error("La mesa ya tiene un pedido en el servidor: se reintentara.");
+  }
+
+  if (isParkedTicketTombstoned(existing)) {
+    ticket.__mesaAdoptRetries = (Number(ticket.__mesaAdoptRetries) || 0) + 1;
+    if (ticket.__mesaAdoptRetries <= 4) {
+      await sleep(600);
+      return await apiSaveParkedReservation(ticket);
+    }
+    throw new Error("La mesa todavia tiene el pedido anterior en el servidor: se reintentara.");
+  }
+
+  const mineBefore = Array.isArray(ticket.items) ? ticket.items : [];
+  const theirs = Array.isArray(existing.items) ? existing.items.map((it) => ({ ...it })) : [];
+  const theirIds = new Set(theirs.map((it) => String(it?._lineId || "")).filter(Boolean));
+  const mineExtra = mineBefore.filter((it) => !it?._lineId || !theirIds.has(String(it._lineId)));
+
+  const wasLoaded = Array.isArray(parkedTickets) && currentParkedTicketIndex !== null && parkedTickets[currentParkedTicketIndex] === ticket;
+  const loadedObj = Array.isArray(parkedTickets) && currentParkedTicketIndex !== null ? parkedTickets[currentParkedTicketIndex] : null;
+
+  ticket.id = existing.id;
+  ticket.name = existing.name || ticket.name;
+  ticket.displayNo = existing.displayNo ?? ticket.displayNo;
+  ticket.createdAt = existing.createdAt || ticket.createdAt;
+  ticket._serverUpdatedAtIso = existing._serverUpdatedAtIso || null;
+  if (!String(ticket.obs || "").trim() && String(existing.obs || "").trim()) ticket.obs = existing.obs;
+  if (existing.comandaState && !ticket.comandaState) ticket.comandaState = existing.comandaState;
+  ticket.items = [...theirs, ...mineExtra];
+  ticket.total = getCartTotal(ticket.items);
+  ticket.localRevisionAt = Date.now();
+  ticket.updatedAt = new Date();
+
+  // Si ya tenia ESE pedido en la lista local (se sincronizo antes que este guardado), se quita la copia vieja: ahora el unico es este objeto.
+  if (Array.isArray(parkedTickets)) {
+    for (let i = parkedTickets.length - 1; i >= 0; i--) {
+      const t = parkedTickets[i];
+      if (t !== ticket && String(t?.id || "") === existingId) parkedTickets.splice(i, 1);
+    }
+    if (loadedObj) {
+      const ni = parkedTickets.indexOf(loadedObj === ticket || parkedTickets.includes(loadedObj) ? loadedObj : ticket);
+      setCurrentParkedTicketIndex(ni >= 0 ? ni : null);
+    }
+  }
+
+  // El plano apunta a este pedido para la mesa.
+  try {
+    const uid = String(ticket?.mesaUid || "").trim();
+    if (uid) {
+      const st = loadMesasTablesStateForInline();
+      if (st && String(st.tableTicketMap?.[uid] || "") !== existingId) {
+        st.tableTicketMap = st.tableTicketMap && typeof st.tableTicketMap === "object" ? st.tableTicketMap : {};
+        st.tableTicketMap[uid] = existingId;
+        saveMesasTablesStateForInline(st);
+      }
+    }
+  } catch (_) {}
+
+  saveParkedTicketsCache();
+
+  // El carrito, si lo tenia cargado, pasa a ver las dos cosas juntas (y conserva lo que se haya añadido mientras tanto).
+  if (wasLoaded && Array.isArray(parkedTickets) && parkedTickets.includes(ticket)) {
+    try {
+      const have = new Set(ticket.items.map((it) => String(it?._lineId || "")).filter(Boolean));
+      const addedSince = (Array.isArray(cart) ? cart : []).filter((it) => !it?._lineId || !have.has(String(it._lineId)));
+      cart = [...hydrateParkedItemsForCart(ticket.items), ...addedSince];
+      renderCart();
+    } catch (_) {}
+  }
+  toast("Esta mesa ya tenía un pedido abierto en otro terminal: se han juntado los dos.", "info", "Mesas");
+  logFeatureWarn("MESAS", "mesa-ocupada-unida", { reason: "create-conflict", mine: mineExtra.length, theirs: theirs.length });
+
+  return await apiSaveParkedReservation(ticket);
 }
 
 async function apiSaveParkedReservation(ticket) {
@@ -47762,6 +47850,14 @@ async function apiSaveParkedReservation(ticket) {
     const saved = await res.json().catch(() => ({}));
     parkedOpsRememberAfterFullSave(payload, saved, ticket);
     return saved;
+  }
+
+  // La mesa ya tiene un pedido abierto (otro TPV lo creo a la vez): este pedido nuevo se une a ese en vez de existir dos (2026-11-30).
+  if (res.status === 409) {
+    const takenBody = await res.clone().json().catch(() => null);
+    if (takenBody?.code === "mesa-ocupada" && takenBody?.data) {
+      return await adoptExistingMesaTicketAndResave(ticket, takenBody.data);
+    }
   }
 
   // Bloqueo optimista (ver expectedUpdatedAt arriba): el servidor rechazo el
