@@ -36765,6 +36765,7 @@ function setOptionsChangedOnly(on) {
 // manual (docs/manual/10-opciones.md): si se cambia el comportamiento de una opcion, cambiar aqui su frase. Al añadir una opcion nueva que pueda
 // confundir, añadir su ayuda aqui (una prueba comprueba que cada id existe en el catalogo y que los textos son frases cortas).
 const OPT_HELP = {
+  hasDrawerToggle: "Desactívala si tu equipo no tiene cajón de monedas conectado a la impresora: al cobrar no se intentará abrir y no saldrá el aviso de la impresora. El TPV no puede detectar el cajón (solo recibe una señal de la impresora y no contesta), por eso hay que decírselo aquí. El botón «Abrir cajón» sigue disponible.",
   groupLinesToggle: "Activada: cada toque sobre un producto crea una línea nueva en el carrito, aunque ya lo tengas (verás el producto repetido). Desactivada: las unidades se suman en una sola línea (por ejemplo, 3 × Café).",
   cartDiscountToolsToggle: "Muestra los botones de descuento en el carrito: uno para una línea y otro para todo el carrito. Si pones los dos, el de la línea manda sobre el general.",
   terminalDefaultCustomerSelect: "El cliente que se usa en las ventas si no eliges otro.",
@@ -36818,6 +36819,7 @@ function toggleOptionHelp(id) {
 // Sale en la propia fila, en la cabecera del grupo (los grupos arrancan cerrados: asi se sabe donde mirar) y como un puntito en su etiqueta de
 // resumen. Estado por terminal: { lastVersion, seen: { id: instante | 0 (descartada) } }.
 const OPT_SINCE = {
+  hasDrawerToggle: "0.2.77",
   optionsSendDiagBtn: "0.2.69",
   optionsExportBtn: "0.2.69",
   optionsImportBtn: "0.2.69",
