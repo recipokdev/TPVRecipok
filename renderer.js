@@ -11298,6 +11298,12 @@ async function checkTerminalPresenceOnce({ notify = true } = {}) {
             visibleCount,
             position,
             own: ownSessionId.slice(0, 8),
+            // Texto compacto: la lista «entries» de abajo la descarta el filtro del diagnostico y nunca llegaba al servidor (30-nov-2026).
+            // sesion/usuario/version/equipo/terminal/segundos desde su ultimo latido.
+            diag: visibleEntries
+              .slice(0, 4)
+              .map((e) => `${String(e?.sessionId || "").slice(0, 8)}/${String(e?.userName || "").slice(0, 10)}/v${String(e?.appVersion || "")}/${String(e?.host || "").slice(0, 8)}/t${String(e?.terminalId ?? e?.tpvId ?? "")}/${Math.max(0, Math.round((Date.now() - Date.parse(String(e?.heartbeatAt || ""))) / 1000)) || 0}s`)
+              .join(" | "),
             entries: visibleEntries.slice(0, 4).map((e) => ({
               s: String(e?.sessionId || "").slice(0, 8),
               u: String(e?.userName || "").slice(0, 12),
