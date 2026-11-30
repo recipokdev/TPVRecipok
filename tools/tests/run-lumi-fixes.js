@@ -710,6 +710,80 @@ let kill = () => {};
       }).catch(() => {});
     }
 
+    // ---------- 19) puerta caja/facturas + filtros de diagnostico (30-nov)
+    out.t19 = {};
+    try {
+      out.t19 = await win.evaluate(async () => {
+        const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+        const r = {};
+        window.__fsCajaGateInvoiceCapMs = 1500; window.__fsCajaGateWriterCapMs = 1500;
+        try {
+          // a) una escritura de caja espera a la factura en curso, y una factura que llega con la escritura esperando va DETRAS de ella
+          const log = [];
+          const inv = withFsInvoiceGate(async () => { log.push("inv-start"); await sleep(400); log.push("inv-end"); });
+          await sleep(60);
+          const wr = withFsCajaWriteGate(async () => { log.push("wr-start"); await sleep(200); log.push("wr-end"); });
+          await sleep(60);
+          const inv2 = withFsInvoiceGate(async () => { log.push("inv2-start"); await sleep(30); log.push("inv2-end"); });
+          await Promise.all([inv, wr, inv2]);
+          r.orden = log.join(",");
+          // b) dos facturas a la vez NO se frenan entre si
+          const log2 = [];
+          const a = withFsInvoiceGate(async () => { log2.push("a-start"); await sleep(250); log2.push("a-end"); });
+          const b = withFsInvoiceGate(async () => { log2.push("b-start"); await sleep(250); log2.push("b-end"); });
+          await Promise.all([a, b]);
+          r.paralelo = log2.join(",");
+          // c) dos escrituras de caja van de una en una
+          const log3 = [];
+          const w1 = withFsCajaWriteGate(async () => { log3.push("w1-start"); await sleep(150); log3.push("w1-end"); });
+          const w2 = withFsCajaWriteGate(async () => { log3.push("w2-start"); await sleep(50); log3.push("w2-end"); });
+          await Promise.all([w1, w2]);
+          r.escrituras = log3.join(",");
+          // d) tope: una factura eterna no atasca la caja para siempre
+          const t0 = Date.now();
+          const hang = withFsInvoiceGate(() => sleep(3000));
+          await sleep(30);
+          await withFsCajaWriteGate(async () => {});
+          r.esperaTope = Date.now() - t0;
+          await hang;
+          // e) apiWrite de tpvcajas pasa por la puerta (fetch simulado: no sale nada a la red)
+          const realFetch = window.fetch;
+          const seen = [];
+          window.fetch = function (url, init) {
+            if (/\/tpvcajas\//.test(String(url))) {
+              const g = window.__fsCajaGate;
+              seen.push({ metodo: init && init.method, facturasEnCurso: g.invoices, escritores: g.writers });
+              return Promise.resolve(new Response("{}", { status: 200, headers: { "Content-Type": "application/json" } }));
+            }
+            return realFetch.apply(this, arguments);
+          };
+          try {
+            const holder = withFsInvoiceGate(async () => { await sleep(350); });
+            await sleep(40);
+            const t1 = Date.now();
+            await apiWrite("tpvcajas/999999", "PUT", { numtickets: 0 });
+            r.apiWriteEspero = Date.now() - t1;
+            await holder;
+            r.apiWriteVio = seen.slice();
+            seen.length = 0;
+            await apiWrite("tpvcajas/999999", "PATCH", { nick: "x" }, { timeoutMs: 5000 });
+            r.patchVio = seen.slice();
+          } finally { window.fetch = realFetch; }
+          const g2 = window.__fsCajaGate; r.final = { invoices: g2.invoices, writers: g2.writers, writersWaiting: g2.writersWaiting };
+        } catch (e) { r.error = String(e && e.message || e).slice(0, 300); }
+        finally { delete window.__fsCajaGateInvoiceCapMs; delete window.__fsCajaGateWriterCapMs; }
+        try {
+          const longTxt = "x".repeat(300);
+          const a = safeLogDetailForReport({ error: "boom", writer: "plano", view: "mesas", rooms: "igual", diag: longTxt, arr: [1, 2], obj: { a: 1 }, secreto: "no-debe-pasar", n: 3, ok: true });
+          const b = sanitizeClientEventDetail({ error: "boom", diag: longTxt, otro: longTxt });
+          r.filtroA = { error: a.error, writer: a.writer, view: a.view, rooms: a.rooms, diagLen: (a.diag || "").length, arr: "arr" in a, obj: "obj" in a, secreto: "secreto" in a, n: a.n, ok: a.ok };
+          r.filtroB = { error: b.error, diagLen: (b.diag || "").length, otroLen: (b.otro || "").length };
+          r.stockTxt = stockDiagToText([{ id: "12", name: "Pollo asado entero grande", qty: 2, visible: 1, raw: 1, tight: true }, { id: "7", name: "Agua", qty: 1, visible: null, raw: null, tight: false }]);
+        } catch (e) { r.errorFiltros = String(e && e.message || e).slice(0, 200); }
+        return r;
+      });
+    } catch (e) { out.t19.error = String(e && e.message || e).slice(0, 300); }
+
     // ---------- limpieza
     await win.evaluate(async () => { await window.__clean(); });
     out.limpio = await win.evaluate(() => __loc());
@@ -720,7 +794,7 @@ let kill = () => {};
     try { await Promise.race([app.evaluate(({ session }) => session.defaultSession.flushStorageData()), sleep(4000)]); } catch {}
     console.log(JSON.stringify(out, null, 1));
     const ok = (name, cond, extra) => [name, !!cond, extra === undefined ? "" : typeof extra === "string" ? extra : JSON.stringify(extra)];
-    const t1 = out.t1 || {}, t2 = out.t2 || {}, t3 = out.t3 || {}, t4 = out.t4 || {}, t5 = out.t5 || {}, t6 = out.t6 || {}, t7 = out.t7 || {}, t8 = out.t8 || {}, t9 = out.t9 || {}, t10 = out.t10 || {}, t11 = out.t11 || {}, t12 = out.t12 || {}, t13 = out.t13 || {}, t14 = out.t14 || {}, t15 = out.t15 || {}, t16 = out.t16 || {}, t17 = out.t17 || {}, t18 = out.t18 || {};
+    const t1 = out.t1 || {}, t2 = out.t2 || {}, t3 = out.t3 || {}, t4 = out.t4 || {}, t5 = out.t5 || {}, t6 = out.t6 || {}, t7 = out.t7 || {}, t8 = out.t8 || {}, t9 = out.t9 || {}, t10 = out.t10 || {}, t11 = out.t11 || {}, t12 = out.t12 || {}, t13 = out.t13 || {}, t14 = out.t14 || {}, t15 = out.t15 || {}, t16 = out.t16 || {}, t17 = out.t17 || {}, t18 = out.t18 || {}, t19 = out.t19 || {};
     const c5 = t4.c5 || {}, c9 = t4.c9 || {}, c11 = t4.c11 || {};
     const verdict = require("./battery/verdict.js").emitVerdict([
       ok("La prueba terminó sin errores", !out.ERROR, out.ERROR || ""),
@@ -777,6 +851,11 @@ let kill = () => {};
       ok("16) Iniciar un pedido (1 o varios productos seguidos) con un solo TPV NO enseña «Esta mesa se actualizó desde otro terminal»", !t16.error && t16.cart === 5 && (t16.avisosOtroTerminal || []).length === 0, t16),
       ok("17) Total de caja: si FacturaScripts da «Deadlock» tras los 4 reintentos rápidos, el reintento diferido lo reenvía solo, con el acumulado ACTUAL (no el viejo), y varias llamadas seguidas comparten un solo temporizador", !t17.error && t17.rapidosFallaron === true && t17.llamadasTotal === 5 && t17.ultimoNumtickets === t17.esperadoNumtickets, t17),
       ok("18) Un cobro que falla por stock (carrera) explica CUALES son los productos y que el cobro NO se hizo, deja el diagnóstico (id, cantidad, stock) para el servidor y refresca el stock al instante", !t18.error && (((t18.rec || {}).modales || []).find((m) => /Cobro fallido/.test(m[0])) || [""])[1].includes("Productos con poco stock") && (((t18.rec || {}).modales || []).find((m) => /Cobro fallido/.test(m[0])) || [0, ""])[1].includes("NO se ha hecho") && Array.isArray((t18.rec || {}).diag) && t18.rec.diag.length >= 1 && t18.rec.diag[0].qty === 2 && t18.rec.diag[0].tight === true && t18.rec.refrescos >= 1, t18),
+      ok("19a) Puerta caja/facturas: la escritura de caja espera a la factura en curso y una factura que llega con la escritura esperando va detras", !t19.error && t19.orden === "inv-start,inv-end,wr-start,wr-end,inv2-start,inv2-end", t19),
+      ok("19b) Dos facturas a la vez no se frenan entre si; dos escrituras de caja van de una en una", !t19.error && t19.paralelo === "a-start,b-start,a-end,b-end" && t19.escrituras === "w1-start,w1-end,w2-start,w2-end", t19),
+      ok("19c) El tope evita el atasco: una factura que no termina no bloquea la caja mas de ~1,5 s (tope de prueba)", !t19.error && t19.esperaTope >= 1300 && t19.esperaTope < 2600, t19),
+      ok("19d) apiWrite de tpvcajas (PUT y PATCH) pasa por la puerta: no sale a la red mientras hay una factura en curso, y la puerta queda libre", !t19.error && (t19.apiWriteVio || []).length === 1 && t19.apiWriteVio[0].facturasEnCurso === 0 && t19.apiWriteVio[0].escritores === 1 && t19.apiWriteEspero >= 250 && (t19.patchVio || []).length === 1 && t19.patchVio[0].metodo === "PATCH" && t19.final && t19.final.invoices === 0 && t19.final.writers === 0 && t19.final.writersWaiting === 0, t19),
+      ok("19e) Los filtros del diagnostico dejan pasar «error», los textos del plano y «diag» (hasta 380) y siguen descartando listas, objetos y claves ajenas; el diagnostico de stock viaja como texto compacto", !t19.errorFiltros && t19.filtroA && t19.filtroA.error === "boom" && t19.filtroA.writer === "plano" && t19.filtroA.view === "mesas" && t19.filtroA.rooms === "igual" && t19.filtroA.diagLen === 300 && !t19.filtroA.arr && !t19.filtroA.obj && !t19.filtroA.secreto && t19.filtroA.n === 3 && t19.filtroA.ok === true && t19.filtroB.error === "boom" && t19.filtroB.diagLen === 300 && t19.filtroB.otroLen === 120 && /^12:Pollo asado ente q2 v1 r1!; 7:Agua q1 v\? r\?$/.test(t19.stockTxt || ""), t19),
       ok("Al terminar las mesas de prueba quedan limpias", Array.isArray(out.limpio) && out.limpio.length === 0, out.limpio),
     ]);
     clearTimeout(hard); kill();

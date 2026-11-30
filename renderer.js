@@ -1133,10 +1133,10 @@ let __clientEventWindow = { start: 0, n: 0 };
 function sanitizeClientEventDetail(detail) {
   const out = {};
   if (!detail || typeof detail !== "object") return out;
-  for (const k of Object.keys(detail).slice(0, 8)) {
+  for (const k of Object.keys(detail).slice(0, 10)) {
     const v = detail[k];
     if (typeof v === "number" || typeof v === "boolean") out[k] = v;
-    else if (typeof v === "string") out[k] = v.slice(0, 120);
+    else if (typeof v === "string") out[k] = v.slice(0, k === "diag" ? 380 : 120); // «diag» = resumen ya compacto de un diagnostico (el servidor corta el conjunto a 800)
   }
   return out;
 }
@@ -1287,10 +1287,13 @@ function reportAccessState(reason) {
 function safeLogDetailForReport(details) {
   const out = {};
   if (!details || typeof details !== "object") return out;
-  const textKeys = ["reason", "step", "mode", "status", "code", "kind", "type", "detail"];
-  for (const k of Object.keys(details).slice(0, 12)) {
+  // 2026-11-30: «error» no estaba en la lista, asi que el motivo que se anotaba con el aviso de «copia local restaurada» (Lumi) se tiraba en silencio y
+  // nunca llego al servidor; igual «writer»/«view»/«rooms» del diagnostico del choque del plano. Y «diag» (texto compacto) lleva los diagnosticos largos.
+  const textKeys = ["reason", "step", "mode", "status", "code", "kind", "type", "detail", "error", "writer", "view", "rooms"];
+  for (const k of Object.keys(details).slice(0, 14)) {
     const v = details[k];
     if (typeof v === "number" || typeof v === "boolean") out[k] = v;
+    else if (typeof v === "string" && k === "diag") out[k] = v.slice(0, 380);
     else if (typeof v === "string" && textKeys.includes(k)) out[k] = v.slice(0, 120);
   }
   return out;
@@ -10250,6 +10253,7 @@ function reportMesasLayoutConflict(attempted, winner, ownSave, writer) {
     const a = stripMesasLocalOnlyFields(attempted || {});
     const b = stripMesasLocalOnlyFields(winner || {});
     const summary = { writer: String(writer || "host"), own: !!ownSave, view: String(MESAS_INLINE_VIEW || "") };
+    const diagParts = [];
     for (const k of ["tableStates", "tableTicketMap", "tableMeta", "draftCartByTable"]) {
       const ma = a?.[k] && typeof a[k] === "object" ? a[k] : {};
       const mb = b?.[k] && typeof b[k] === "object" ? b[k] : {};
@@ -10264,8 +10268,10 @@ function reportMesasLayoutConflict(attempted, winner, ownSave, writer) {
         else if (!ia && ib) onlyRemote += 1;
         else if (JSON.stringify(ma[key]) !== JSON.stringify(mb[key])) diff += 1;
       });
-      summary[k] = { diff, onlyLocal, onlyRemote };
+      // d = mesas con contenido distinto, l = solo en lo que intentabamos guardar, r = solo en lo que habia en el servidor
+      diagParts.push(`${{ tableStates: "estado", tableTicketMap: "pedido", tableMeta: "meta", draftCartByTable: "borrador" }[k]} d${diff} l${onlyLocal} r${onlyRemote}`);
     }
+    summary.diag = diagParts.join(" | ");
     summary.rooms = JSON.stringify(a?.roomList ?? null) === JSON.stringify(b?.roomList ?? null) ? "igual" : "distinto";
     logFeatureWarn("MESAS", "layout-412", summary);
   } catch {}
@@ -27602,6 +27608,56 @@ function isDeadlockError(e) {
   return msg.includes("deadlock");
 }
 
+// Puerta entre «crear factura» y «escribir en la caja» de ESTE TPV (2026-11-30). En FacturaScripts (plugin TPVneo) cada factura que se guarda
+// vuelve a guardar la fila de su caja y recalcula sus totales dentro de la misma transaccion. Si a la vez llega nuestro PUT/PATCH de esa caja
+// (totales, observaciones, nick), las dos transacciones se bloquean la una a la otra y MySQL mata una: «Deadlock found». En Asador (comida,
+// ventas seguidas) los 10 casos de 30 dias empezaron justo al arrancar un crearFacturaCliente mientras acababa de salir el PUT de la venta
+// anterior. Reglas: varias facturas a la vez SI (no se frena el cobro), pero ninguna mientras se escribe la caja, y las escrituras de caja de
+// una en una, esperando a que acaben las facturas en curso. Con prioridad para la escritura (es corta). Nunca atasca: cada espera tiene tope
+// (6 s facturas / 8 s caja) y pasado el tope sigue como antes. No coordina con OTRO TPV: para eso queda el reintento diferido.
+function getFsCajaGate() {
+  return (window.__fsCajaGate = window.__fsCajaGate || { invoices: 0, writers: 0, writersWaiting: 0 });
+}
+async function fsCajaGateWait(blocked, maxMs) {
+  const t0 = Date.now();
+  while (blocked() && Date.now() - t0 < maxMs) await new Promise((r) => setTimeout(r, 40));
+  return Date.now() - t0;
+}
+async function withFsInvoiceGate(fn) {
+  const g = getFsCajaGate();
+  await fsCajaGateWait(() => g.writers > 0 || g.writersWaiting > 0, Number(window.__fsCajaGateInvoiceCapMs) || 6000);
+  g.invoices += 1;
+  try {
+    return await fn();
+  } finally {
+    g.invoices = Math.max(0, g.invoices - 1);
+  }
+}
+async function withFsCajaWriteGate(fn) {
+  const g = getFsCajaGate();
+  const cap = Number(window.__fsCajaGateWriterCapMs) || 8000;
+  // Cola en orden: cada escritura espera a que acabe la anterior (si no, dos que esperaban a la vez entraban juntas al quedar libre la puerta).
+  const prev = g.writerTail || Promise.resolve();
+  let release = () => {};
+  g.writerTail = new Promise((resolve) => {
+    release = resolve;
+  });
+  g.writersWaiting += 1;
+  try {
+    await Promise.race([prev, new Promise((r) => setTimeout(r, cap))]);
+    await fsCajaGateWait(() => g.invoices > 0, cap);
+  } finally {
+    g.writersWaiting = Math.max(0, g.writersWaiting - 1);
+  }
+  g.writers += 1;
+  try {
+    return await fn();
+  } finally {
+    g.writers = Math.max(0, g.writers - 1);
+    release();
+  }
+}
+
 // Leer caja por id (sin depender de cashSession)
 async function apiReadCajaById(idcaja) {
   if (!idcaja) return null;
@@ -31865,6 +31921,10 @@ if (cashOpenOkBtn) {
 
 // 1) Request genérico (form-urlencoded) para POST/PUT/DELETE
 async function apiWrite(resource, method = "POST", fields = {}, opts = {}) {
+  // Escrituras de la caja (tpvcajas): de una en una y sin solaparse con una factura que se esta creando (ver withFsCajaWriteGate).
+  if (!opts?.__inCajaGate && /^\/*tpvcajas\//i.test(String(resource)) && String(method).toUpperCase() !== "GET") {
+    return withFsCajaWriteGate(() => apiWrite(resource, method, fields, { ...(opts || {}), __inCajaGate: true }));
+  }
   const cfg = window.RECIPOK_API || {};
   if (!cfg.baseUrl || !cfg.apiKey) throw new Error("Config API no definida");
 
@@ -39925,7 +39985,7 @@ async function createTicketInFacturaScripts(ticketPayload) {
 
   console.log(">>> Enviando a crearFacturaCliente:", bodyParams.toString());
 
-  const doPost = async (params) => {
+  const doPostRaw = async (params) => {
     // Sin timeout, una red inestable deja este fetch colgado para siempre
     // (ni resuelve ni rechaza) y el botón de cobrar se queda bloqueado sin
     // ningún error visible. Ver mismo fix en apiWrite().
@@ -39969,6 +40029,8 @@ async function createTicketInFacturaScripts(ticketPayload) {
 
     return { res, data, rawText };
   };
+  // La creacion de la factura no se solapa con una escritura de la caja de este TPV (ver withFsInvoiceGate).
+  const doPost = (params) => withFsInvoiceGate(() => doPostRaw(params));
 
   // Si la respuesta es ambigua (5xx, cuerpo vacío/no-JSON con status ok, o el
   // fetch ni siquiera llega a responder -- timeout), no sabemos si
@@ -46828,6 +46890,17 @@ async function checkCartStockProblems(cart, opts = null) {
 // son (antes el aviso era generico) y dejar en el servidor el dato para investigar por que el TPV creia que habia stock (Zoen/Asador, a la hora de la
 // comida: 3 y 3 ventas en 3 semanas). Solo productos con control de stock y sin «venta sin stock»; los que van justos (quedan <= 1 tras la venta) o con
 // stock desconocido salen primero. Nunca lanza.
+function stockDiagToText(list) {
+  try {
+    return (Array.isArray(list) ? list : [])
+      .map((d) => `${d.id}:${String(d.name || "").slice(0, 16)} q${d.qty} v${d.visible === null || d.visible === undefined ? "?" : d.visible} r${d.raw === null || d.raw === undefined ? "?" : d.raw}${d.tight ? "!" : ""}`)
+      .join("; ")
+      .slice(0, 380);
+  } catch {
+    return "";
+  }
+}
+
 function describeCartStockForFailure(cartItems) {
   try {
     const wanted = new Map();
@@ -50584,7 +50657,7 @@ async function processConfirmedSale(ctx) {
       saleCommitted,
       cajaId: getCajaIdSafe(),
       terminalId: currentTerminal?.id || null,
-      ...(stockDiag ? { stockDiag } : {}),
+      ...(stockDiag ? { stockDiag, diag: stockDiagToText(stockDiag) } : {}),
     });
     console.error("Error al cobrar (fase 2, en cola):", err);
 
