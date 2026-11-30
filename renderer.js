@@ -34281,7 +34281,19 @@ function openPostPayModal({ docCode, total, cambio }) {
 
   if (postPayCloseX) postPayCloseX.onclick = closePostPayModal;
   postPayOverlay.onclick = (e) => {
-    if (e.target === postPayOverlay) closePostPayModal();
+    if (e.target !== postPayOverlay) return;
+    const x = e.clientX;
+    const y = e.clientY;
+    closePostPayModal();
+    // El toque que cierra este panel NO se pierde (2026-11-30, prueba de «jornada rapida»: tras cada cobro el primer toque en un producto solo cerraba el panel
+    // y hacia falta tocar otra vez; el cajero con prisa creia que el TPV no habia hecho caso). En tiendas (no Mesas, donde cerrar ademas lleva al plano) el producto
+    // que hubiera debajo se anade en el acto. SOLO productos: un toque que cae sobre cualquier otro boton (Cobrar, Vaciar...) nunca se reenvia.
+    if (!MESAS_INLINE_ACTIVE) {
+      try {
+        const tile = document.elementFromPoint(x, y)?.closest?.(".product-tile");
+        if (tile) tile.click();
+      } catch (_) {}
+    }
   };
 
   // autocierre SOLO al abrir por primera vez

@@ -1013,6 +1013,53 @@ let kill = () => {};
       });
     } catch (e) { out.t23.error = String(e && e.message || e).slice(0, 300); }
 
+    // ---------- 24) tras cobrar, el toque que cierra el panel «Opciones del ticket» no se pierde (si cae sobre un producto, lo anade); sobre otros botones NO se reenvia
+    out.t24 = {};
+    try {
+      out.t24 = await win.evaluate(async () => {
+        const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+        const r = {};
+        try {
+          await window.__clean();
+          // el comportamiento nuevo es de tiendas (en Mesas cerrar el panel lleva al plano): se pasa un momento al modo tienda, donde se ve la rejilla de productos
+          await setMesasInlineModeEnabled(false, { persist: false });
+          await sleep(900);
+          const visible = (e) => !!e && e.getClientRects().length > 0 && e.getBoundingClientRect().width > 0;
+          const tile = Array.from(document.querySelectorAll(".product-tile")).find(visible);
+          r.hayProducto = !!tile;
+          if (!tile) return r;
+          const rc = tile.getBoundingClientRect();
+          const toque = (x, y) => postPayOverlay.dispatchEvent(new MouseEvent("click", { clientX: x, clientY: y, bubbles: true }));
+          // a) un toque sobre un producto con el panel abierto: cierra el panel Y anade el producto
+          cart = []; renderCart();
+          openPostPayModal({ docCode: "T24", total: 1, cambio: 0 });
+          r.abierto = isPostPayOpen();
+          toque(rc.left + rc.width / 2, rc.top + rc.height / 2);
+          await sleep(500);
+          r.sobreProducto = { abierto: isPostPayOpen(), lineas: cart.length };
+          // b) un toque sobre otro boton (Vaciar carrito) cierra el panel pero NO lo reenvia: el carrito se queda como estaba
+          const clear = document.getElementById("clearCartBtn");
+          const cr = clear.getBoundingClientRect();
+          openPostPayModal({ docCode: "T24b", total: 1, cambio: 0 });
+          toque(cr.left + cr.width / 2, cr.top + cr.height / 2);
+          await sleep(400);
+          r.sobreVaciar = { abierto: isPostPayOpen(), lineas: cart.length, modalVaciar: !!document.querySelector("#msgOverlay:not(.hidden), #confirmOverlay:not(.hidden)") };
+          // c) un toque sobre el propio panel (su cuadro) no lo cierra
+          openPostPayModal({ docCode: "T24c", total: 1, cambio: 0 });
+          document.querySelector("#postPayOverlay .postpay-dialog").dispatchEvent(new MouseEvent("click", { bubbles: true }));
+          r.sobrePanel = { abierto: isPostPayOpen() };
+        } catch (e) { r.error = String(e && e.message || e).slice(0, 300); }
+        finally {
+          try { closePostPayModal(); } catch (e) {}
+          try { document.querySelectorAll("#msgOverlay, #confirmOverlay").forEach((e) => e.classList.add("hidden")); } catch (e) {}
+          try { cart = []; renderCart(); } catch (e) {}
+          try { await setMesasInlineModeEnabled(true, { persist: false }); setMesasInlineView("transacciones", { persist: false }); await sleep(600); } catch (e) {}
+          try { await window.__clean(); } catch (e) {}
+        }
+        return r;
+      });
+    } catch (e) { out.t24.error = String(e && e.message || e).slice(0, 300); }
+
     // ---------- limpieza
     await win.evaluate(async () => { await window.__clean(); });
     out.limpio = await win.evaluate(() => __loc());
@@ -1023,7 +1070,7 @@ let kill = () => {};
     try { await Promise.race([app.evaluate(({ session }) => session.defaultSession.flushStorageData()), sleep(4000)]); } catch {}
     console.log(JSON.stringify(out, null, 1));
     const ok = (name, cond, extra) => [name, !!cond, extra === undefined ? "" : typeof extra === "string" ? extra : JSON.stringify(extra)];
-    const t1 = out.t1 || {}, t2 = out.t2 || {}, t3 = out.t3 || {}, t4 = out.t4 || {}, t5 = out.t5 || {}, t6 = out.t6 || {}, t7 = out.t7 || {}, t8 = out.t8 || {}, t9 = out.t9 || {}, t10 = out.t10 || {}, t11 = out.t11 || {}, t12 = out.t12 || {}, t13 = out.t13 || {}, t14 = out.t14 || {}, t15 = out.t15 || {}, t16 = out.t16 || {}, t17 = out.t17 || {}, t18 = out.t18 || {}, t19 = out.t19 || {}, t20 = out.t20 || {}, t21 = out.t21 || {}, t22 = out.t22 || {}, t23 = out.t23 || {};
+    const t1 = out.t1 || {}, t2 = out.t2 || {}, t3 = out.t3 || {}, t4 = out.t4 || {}, t5 = out.t5 || {}, t6 = out.t6 || {}, t7 = out.t7 || {}, t8 = out.t8 || {}, t9 = out.t9 || {}, t10 = out.t10 || {}, t11 = out.t11 || {}, t12 = out.t12 || {}, t13 = out.t13 || {}, t14 = out.t14 || {}, t15 = out.t15 || {}, t16 = out.t16 || {}, t17 = out.t17 || {}, t18 = out.t18 || {}, t19 = out.t19 || {}, t20 = out.t20 || {}, t21 = out.t21 || {}, t22 = out.t22 || {}, t23 = out.t23 || {}, t24 = out.t24 || {};
     const c5 = t4.c5 || {}, c9 = t4.c9 || {}, c11 = t4.c11 || {};
     const verdict = require("./battery/verdict.js").emitVerdict([
       ok("La prueba terminó sin errores", !out.ERROR, out.ERROR || ""),
@@ -1098,6 +1145,8 @@ let kill = () => {};
       ok("23b) Al cobrar sin impresora guardada NO se abre el selector de impresora y el aviso sale UNA vez (no en cada cobro) y explica como desactivar el cajon", !t23.error && t23.auto && t23.auto.selectores === 0 && t23.auto.avisos === 1 && t23.auto.avisoMencionaOpcion === true && t23.auto.resultados.every((x) => x === false), t23),
       ok("23c) El boton manual «Abrir cajon» SI abre el selector (para poder elegir impresora); el aviso no se repite antes de 6 h aunque sea otra sesion y vuelve a salir pasadas 6 h", !t23.error && t23.manual && t23.manual.selectores === 1 && t23.otraSesionPronto.avisos === 0 && t23.otraSesionPronto.selectores === 0 && t23.tras6h.avisos === 1, t23),
       ok("23d) La opcion «Tengo cajon conectado» esta en Opciones -> Caja y viene marcada por defecto", !t23.error && t23.opcion && t23.opcion.existe === true && t23.opcion.enCaja === true && t23.opcion.marcadaPorDefecto === true, t23),
+      ok("24a) Tras cobrar, el toque que cierra el panel «Opciones del ticket» sobre un PRODUCTO cierra el panel y anade el producto a la vez (antes el primer toque se perdia y habia que repetirlo)", !t24.error && t24.hayProducto === true && t24.abierto === true && t24.sobreProducto && t24.sobreProducto.abierto === false && t24.sobreProducto.lineas === 1, t24),
+      ok("24b) Un toque sobre otro boton (Vaciar) cierra el panel pero NUNCA se reenvia (no se vacia nada ni se abre ningun aviso); un toque sobre el propio panel no lo cierra", !t24.error && t24.sobreVaciar && t24.sobreVaciar.abierto === false && t24.sobreVaciar.lineas === 1 && t24.sobreVaciar.modalVaciar === false && t24.sobrePanel && t24.sobrePanel.abierto === true, t24),
       ok("Al terminar las mesas de prueba quedan limpias", Array.isArray(out.limpio) && out.limpio.length === 0, out.limpio),
     ]);
     clearTimeout(hard); kill();

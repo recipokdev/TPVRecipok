@@ -6,7 +6,8 @@
       "date": "",
       "title": "",
       "changes": [
-        "MEJORA: nueva opción «Tengo cajón conectado» (Opciones → Caja). Si no tienes cajón, desactívala y el TPV dejará de intentar abrirlo al cobrar. Además, si abre el cajón al cobrar y no hay impresora elegida, ya no te saca el selector de impresora en cada cobro en efectivo: te lo recuerda con un aviso, como mucho una vez cada 6 horas (el botón «Abrir cajón» sigue funcionando y te deja elegir la impresora)."
+        "MEJORA: nueva opción «Tengo cajón conectado» (Opciones → Caja). Si no tienes cajón, desactívala y el TPV dejará de intentar abrirlo al cobrar. Además, si abre el cajón al cobrar y no hay impresora elegida, ya no te saca el selector de impresora en cada cobro en efectivo: te lo recuerda con un aviso, como mucho una vez cada 6 horas (el botón «Abrir cajón» sigue funcionando y te deja elegir la impresora).",
+        "ARREGLO: después de cobrar, el primer toque en un producto ya no se pierde. Antes, mientras estaba el panel «Opciones del ticket» (con el cambio) en pantalla, ese primer toque solo cerraba el panel y había que volver a tocar el producto; ahora cierra el panel y añade el producto a la vez (en las tiendas; en Mesas sigue como antes)."
       ]
     },
     {
