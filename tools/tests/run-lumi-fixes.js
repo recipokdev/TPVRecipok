@@ -784,6 +784,54 @@ let kill = () => {};
       });
     } catch (e) { out.t19.error = String(e && e.message || e).slice(0, 300); }
 
+    // ---------- 20) la caja ya no recibe los totales tras cada venta (FS los recalcula); el nick se manda aparte y solo si cambia; el interruptor lo devuelve
+    out.t20 = {};
+    try {
+      out.t20 = await win.evaluate(async () => {
+        const r = {};
+        const realWrite = window.apiWrite;
+        const calls = [];
+        const snap = { open: cashSession.open, id: cashSession.remoteCajaId, nt: cashSession.numtickets, ts: cashSession.totalSales, cs: cashSession.cashSalesTotal };
+        const lsPrev = (() => { try { return localStorage.getItem("tpv_send_caja_totals_to_fs"); } catch (e) { return null; } })();
+        window.apiWrite = async function (res, method, body) {
+          if (/^\/*tpvcajas\//.test(String(res))) { calls.push({ res: String(res), method, body: { ...(body || {}) } }); return { ok: true }; }
+          return realWrite.apply(this, arguments);
+        };
+        try {
+          localStorage.removeItem("tpv_send_caja_totals_to_fs");
+          cashSession.open = true; cashSession.remoteCajaId = "777001";
+          __cajaNickSent = { id: "", nick: "" };
+          const pagos = [{ codpago: "CONT", importe: 5, descripcion: "Efectivo" }];
+          const nt0 = Number(cashSession.numtickets || 0), ts0 = Number(cashSession.totalSales || 0), cs0 = Number(cashSession.cashSalesTotal || 0);
+          await apiUpdateCajaAfterSale({ totalVenta: 5, pagos });
+          await apiUpdateCajaAfterSale({ totalVenta: 5, pagos });
+          r.venta = { llamadas: calls.map((c) => c.method + " " + Object.keys(c.body).sort().join(",")), numtickets: Number(cashSession.numtickets) - nt0, total: Math.round((Number(cashSession.totalSales) - ts0) * 100) / 100, efectivo: Math.round((Number(cashSession.cashSalesTotal) - cs0) * 100) / 100 };
+          calls.length = 0;
+          await apiUpdateCajaAfterRefund({ totalRefundAbs: 5, cashRefundAbs: 5 });
+          await apiUpdateCajaAfterPaymentMethodChange({ cashDelta: -5 });
+          r.otros = calls.map((c) => c.method + " " + Object.keys(c.body).sort().join(","));
+          // con el interruptor activo vuelve el PUT de totales
+          calls.length = 0;
+          localStorage.setItem("tpv_send_caja_totals_to_fs", "1");
+          await apiUpdateCajaAfterSale({ totalVenta: 5, pagos });
+          r.conInterruptor = calls.map((c) => c.method + " " + Object.keys(c.body).sort().join(","));
+          // un cambio de cajero SI manda el nick
+          localStorage.removeItem("tpv_send_caja_totals_to_fs");
+          calls.length = 0;
+          __cajaNickSent = { id: "777001", nick: "otro-cajero-antiguo" };
+          await apiUpdateCajaAfterSale({ totalVenta: 1, pagos });
+          r.nickCambiado = calls.map((c) => c.method + " " + JSON.stringify(c.body));
+        } catch (e) { r.error = String(e && e.message || e).slice(0, 300); }
+        finally {
+          window.apiWrite = realWrite;
+          try { if (lsPrev === null) localStorage.removeItem("tpv_send_caja_totals_to_fs"); else localStorage.setItem("tpv_send_caja_totals_to_fs", lsPrev); } catch (e) {}
+          cashSession.open = snap.open; cashSession.remoteCajaId = snap.id; cashSession.numtickets = snap.nt; cashSession.totalSales = snap.ts; cashSession.cashSalesTotal = snap.cs;
+          try { persistCashRunningTotalsSnapshot(); } catch (e) {}
+        }
+        return r;
+      });
+    } catch (e) { out.t20.error = String(e && e.message || e).slice(0, 300); }
+
     // ---------- limpieza
     await win.evaluate(async () => { await window.__clean(); });
     out.limpio = await win.evaluate(() => __loc());
@@ -794,7 +842,7 @@ let kill = () => {};
     try { await Promise.race([app.evaluate(({ session }) => session.defaultSession.flushStorageData()), sleep(4000)]); } catch {}
     console.log(JSON.stringify(out, null, 1));
     const ok = (name, cond, extra) => [name, !!cond, extra === undefined ? "" : typeof extra === "string" ? extra : JSON.stringify(extra)];
-    const t1 = out.t1 || {}, t2 = out.t2 || {}, t3 = out.t3 || {}, t4 = out.t4 || {}, t5 = out.t5 || {}, t6 = out.t6 || {}, t7 = out.t7 || {}, t8 = out.t8 || {}, t9 = out.t9 || {}, t10 = out.t10 || {}, t11 = out.t11 || {}, t12 = out.t12 || {}, t13 = out.t13 || {}, t14 = out.t14 || {}, t15 = out.t15 || {}, t16 = out.t16 || {}, t17 = out.t17 || {}, t18 = out.t18 || {}, t19 = out.t19 || {};
+    const t1 = out.t1 || {}, t2 = out.t2 || {}, t3 = out.t3 || {}, t4 = out.t4 || {}, t5 = out.t5 || {}, t6 = out.t6 || {}, t7 = out.t7 || {}, t8 = out.t8 || {}, t9 = out.t9 || {}, t10 = out.t10 || {}, t11 = out.t11 || {}, t12 = out.t12 || {}, t13 = out.t13 || {}, t14 = out.t14 || {}, t15 = out.t15 || {}, t16 = out.t16 || {}, t17 = out.t17 || {}, t18 = out.t18 || {}, t19 = out.t19 || {}, t20 = out.t20 || {};
     const c5 = t4.c5 || {}, c9 = t4.c9 || {}, c11 = t4.c11 || {};
     const verdict = require("./battery/verdict.js").emitVerdict([
       ok("La prueba terminó sin errores", !out.ERROR, out.ERROR || ""),
@@ -856,6 +904,10 @@ let kill = () => {};
       ok("19c) El tope evita el atasco: una factura que no termina no bloquea la caja mas de ~1,5 s (tope de prueba)", !t19.error && t19.esperaTope >= 1300 && t19.esperaTope < 2600, t19),
       ok("19d) apiWrite de tpvcajas (PUT y PATCH) pasa por la puerta: no sale a la red mientras hay una factura en curso, y la puerta queda libre", !t19.error && (t19.apiWriteVio || []).length === 1 && t19.apiWriteVio[0].facturasEnCurso === 0 && t19.apiWriteVio[0].escritores === 1 && t19.apiWriteEspero >= 250 && (t19.patchVio || []).length === 1 && t19.patchVio[0].metodo === "PATCH" && t19.final && t19.final.invoices === 0 && t19.final.writers === 0 && t19.final.writersWaiting === 0, t19),
       ok("19e) Los filtros del diagnostico dejan pasar «error», los textos del plano y «diag» (hasta 380) y siguen descartando listas, objetos y claves ajenas; el diagnostico de stock viaja como texto compacto", !t19.errorFiltros && t19.filtroA && t19.filtroA.error === "boom" && t19.filtroA.writer === "plano" && t19.filtroA.view === "mesas" && t19.filtroA.rooms === "igual" && t19.filtroA.diagLen === 300 && !t19.filtroA.arr && !t19.filtroA.obj && !t19.filtroA.secreto && t19.filtroA.n === 3 && t19.filtroA.ok === true && t19.filtroB.error === "boom" && t19.filtroB.diagLen === 300 && t19.filtroB.otroLen === 120 && /^12:Pollo asado ente q2 v1 r1!; 7:Agua q1 v\? r\?$/.test(t19.stockTxt || ""), t19),
+      ok("20a) Sin el interruptor, una venta NO manda el PUT de totales a la caja de FS: solo, como mucho, un PATCH con el nick (una vez, no en cada venta); el acumulado local sigue subiendo", !t20.error && t20.venta && t20.venta.llamadas.every((l) => !/PUT/.test(l)) && t20.venta.llamadas.length <= 1 && t20.venta.numtickets === 2 && t20.venta.total === 10 && t20.venta.efectivo === 10, t20),
+      ok("20b) Devolucion y cambio de metodo de pago tampoco mandan el PUT de totales", !t20.error && Array.isArray(t20.otros) && t20.otros.every((l) => !/PUT/.test(l)) && t20.otros.length === 0, t20),
+      ok("20c) Con el interruptor tpv_send_caja_totals_to_fs=1 vuelve el PUT de totales (volver atras sin publicar)", !t20.error && Array.isArray(t20.conInterruptor) && t20.conInterruptor.length === 1 && /^PUT /.test(t20.conInterruptor[0]) && /ingresos/.test(t20.conInterruptor[0]) && /numtickets/.test(t20.conInterruptor[0]) && /totalcaja/.test(t20.conInterruptor[0]), t20),
+      ok("20d) Si cambia el cajero, se manda el nick (PATCH solo con idcaja y nick), que FS no recalcula", !t20.error && Array.isArray(t20.nickCambiado) && t20.nickCambiado.length === 1 && /^PATCH /.test(t20.nickCambiado[0]) && /"idcaja":"777001"/.test(t20.nickCambiado[0]) && /"nick"/.test(t20.nickCambiado[0]) && !/ingresos|numtickets|totalcaja/.test(t20.nickCambiado[0]), t20),
       ok("Al terminar las mesas de prueba quedan limpias", Array.isArray(out.limpio) && out.limpio.length === 0, out.limpio),
     ]);
     clearTimeout(hard); kill();

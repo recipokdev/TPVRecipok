@@ -18911,6 +18911,7 @@ async function openLoginModal() {
 
           try {
             await apiWrite(`tpvcajas/${idcaja}`, "PATCH", nickPayload);
+            __cajaNickSent = { id: String(idcaja), nick: String(nickPayload.nick || "") };
           } catch (e) {
             if (isNetworkError(e) || isProbablyNetworkError(e)) {
               await enqueueTpvcajaNickSync(idcaja, nickPayload, {
@@ -50907,6 +50908,11 @@ async function apiUpdateCajaAfterSale({ totalVenta, pagos }) {
   // cierra justo aqui, este acumulado ya queda a salvo.
   persistCashRunningTotalsSnapshot();
 
+  if (!shouldSendCajaTotalsToFS()) {
+    await skipCajaTotalsToFSButKeepNick(remoteId);
+    return;
+  }
+
   // 2) Calcula totalcaja esperado
   const payload = buildTpvcajaTotalsPayload();
 
@@ -50922,6 +50928,39 @@ async function apiUpdateCajaAfterSale({ totalVenta, pagos }) {
       throw wrapped;
     }
     throw e;
+  }
+}
+
+// Dejar de mandar los totales de la caja a FacturaScripts tras cada venta (2026-11-30). Comprobado (tienda de pruebas, caja real de pruebas): al guardar una
+// caja, el plugin TPVneo RECALCULA ingresos, numtickets, totalcaja, totaltickets y totalmovi a partir de las facturas y descarta lo que le mandamos (un PUT
+// con 999 tickets y 5.555,55 EUR falsos no cambio nada). O sea, ese PUT no aportaba nada y en cambio bloqueaba la fila de la caja justo cuando FS crea la
+// factura de la venta siguiente: causa de los «Deadlock found» de Asador. El acumulado LOCAL (cashSession) y su espejo en disco se siguen llevando igual, y
+// el cierre de caja lee las facturas reales de FS. Interruptor para volver al comportamiento anterior sin publicar: localStorage tpv_send_caja_totals_to_fs = "1".
+const TPV_SEND_CAJA_TOTALS_TO_FS_DEFAULT = false;
+function shouldSendCajaTotalsToFS() {
+  try {
+    const v = localStorage.getItem("tpv_send_caja_totals_to_fs");
+    if (v === "1") return true;
+    if (v === "0") return false;
+  } catch {}
+  return TPV_SEND_CAJA_TOTALS_TO_FS_DEFAULT;
+}
+// Lo unico que el PUT de totales llevaba y FS NO recalcula es el nick del cajero: se manda aparte, solo si cambio desde la ultima vez (y se da por mandado
+// al iniciar sesion, que ya lo escribe). Fallos de red o de bloqueo: se ignoran y se reintenta en la siguiente venta (no se marca como enviado).
+let __cajaNickSent = { id: "", nick: "" };
+async function syncCajaNickAfterSaleIfChanged(remoteId) {
+  const id = String(remoteId || "").trim();
+  const nick = String(getLoginUser() || "").trim();
+  if (!id || !nick) return;
+  if (__cajaNickSent.id === id && __cajaNickSent.nick === nick) return;
+  await apiWrite(`tpvcajas/${id}`, "PATCH", { idcaja: id, nick });
+  __cajaNickSent = { id, nick };
+}
+async function skipCajaTotalsToFSButKeepNick(remoteId) {
+  try {
+    await syncCajaNickAfterSaleIfChanged(remoteId);
+  } catch (e) {
+    console.warn("[CAJA] No se pudo actualizar el nick de la caja (se reintenta en la siguiente venta):", e?.message || e);
   }
 }
 
@@ -51017,6 +51056,11 @@ async function apiUpdateCajaAfterRefund({ totalRefundAbs, cashRefundAbs }) {
   // Espejo local ANTES de cualquier intento de red, igual que en la venta.
   persistCashRunningTotalsSnapshot();
 
+  if (!shouldSendCajaTotalsToFS()) {
+    await skipCajaTotalsToFSButKeepNick(remoteId);
+    return;
+  }
+
   // 2) Calcula totalcaja esperado (mismo calculo que apiUpdateCajaAfterSale)
   const opening = Number(cashSession.openingTotal || 0);
   const totalmovi = Number(cashSession.cashMovementsTotal || 0);
@@ -51068,6 +51112,11 @@ async function apiUpdateCajaAfterPaymentMethodChange({ cashDelta }) {
   cashSession.numtickets = (Number(cashSession.numtickets) || 0) + 2;
 
   persistCashRunningTotalsSnapshot();
+
+  if (!shouldSendCajaTotalsToFS()) {
+    await skipCajaTotalsToFSButKeepNick(remoteId);
+    return;
+  }
 
   const opening = Number(cashSession.openingTotal || 0);
   const totalmovi = Number(cashSession.cashMovementsTotal || 0);
