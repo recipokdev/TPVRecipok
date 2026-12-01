@@ -19537,12 +19537,20 @@ function shouldSilenceToast(message, type, title) {
   return false;
 }
 
+// Duracion del aviso segun lo que hay que leer (1-dic-2026, Sergi: el aviso de la impresora, largo, desaparecia antes de poder leerlo): un minimo segun el tipo
+// (los errores y avisos duran mas) y, para textos largos, ~60 ms por caracter hasta un maximo de 14 s. 30 letras = lo de siempre; 60 = ~5 s; 150 = ~11 s.
+function computeToastTtl(message, type = "info", title = "") {
+  const plain = (String(title || "") + " " + String(message || "")).replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+  const base = type === "err" ? 4500 : type === "warn" ? 4000 : 2800;
+  return Math.max(base, Math.min(14000, Math.round(1500 + plain.length * 62)));
+}
+
 function toast(message, type = "info", title = "") {
   const container = document.getElementById("toastContainer");
   if (!container) return;
   if (shouldSilenceToast(message, type, title)) return;
 
-  const ttl = type === "err" ? 4500 : 2800;
+  const ttl = computeToastTtl(message, type, title);
   const key = `${type}|${title}|${message}`;
 
   const prevLive = __toastLive.get(key);

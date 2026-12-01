@@ -1241,6 +1241,27 @@ let kill = () => {};
       });
     } catch (e) { out.t27.error = String(e && e.message || e).slice(0, 300); }
 
+    // ---------- 28) avisos (toast): la duracion depende de lo largo que sea el texto
+    out.t28 = {};
+    try {
+      out.t28 = await win.evaluate(async () => {
+        const r = {};
+        try {
+          const corto = computeToastTtl("Impresora lista", "warn", "Impresión");
+          const largo = computeToastTtl("No hay impresora para abrir el cajón. Elige una en Opciones → Impresión o, si no tienes cajón, desactiva «Tengo cajón conectado» en Opciones → Caja.", "warn", "Cajón");
+          r.valores = { cortoOk: computeToastTtl("Hecho", "ok", ""), cortoErr: computeToastTtl("Error", "err", ""), corto, largo, enorme: computeToastTtl("x".repeat(500), "info", ""), conHtml: computeToastTtl("<b>Hecho</b>", "ok", "") };
+          // el aviso real lleva esa duracion (y su barra de tiempo, que la lee de --toast-ttl)
+          const cont = document.getElementById("toastContainer");
+          cont.innerHTML = "";
+          toast("No hay impresora para abrir el cajón. Elige una en Opciones → Impresión o, si no tienes cajón, desactiva «Tengo cajón conectado» en Opciones → Caja.", "warn", "Cajón");
+          const el = cont.lastElementChild;
+          r.enPantalla = el ? el.style.getPropertyValue("--toast-ttl") : "sin aviso";
+          cont.innerHTML = "";
+        } catch (e) { r.error = String(e && e.message || e).slice(0, 300); }
+        return r;
+      });
+    } catch (e) { out.t28.error = String(e && e.message || e).slice(0, 300); }
+
     // ---------- limpieza
     await win.evaluate(async () => { await window.__clean(); });
     out.limpio = await win.evaluate(() => __loc());
@@ -1251,7 +1272,7 @@ let kill = () => {};
     try { await Promise.race([app.evaluate(({ session }) => session.defaultSession.flushStorageData()), sleep(4000)]); } catch {}
     console.log(JSON.stringify(out, null, 1));
     const ok = (name, cond, extra) => [name, !!cond, extra === undefined ? "" : typeof extra === "string" ? extra : JSON.stringify(extra)];
-    const t1 = out.t1 || {}, t2 = out.t2 || {}, t3 = out.t3 || {}, t4 = out.t4 || {}, t5 = out.t5 || {}, t6 = out.t6 || {}, t7 = out.t7 || {}, t8 = out.t8 || {}, t9 = out.t9 || {}, t10 = out.t10 || {}, t11 = out.t11 || {}, t12 = out.t12 || {}, t13 = out.t13 || {}, t14 = out.t14 || {}, t15 = out.t15 || {}, t16 = out.t16 || {}, t17 = out.t17 || {}, t18 = out.t18 || {}, t19 = out.t19 || {}, t20 = out.t20 || {}, t21 = out.t21 || {}, t22 = out.t22 || {}, t23 = out.t23 || {}, t24 = out.t24 || {}, t25 = out.t25 || {}, t26 = out.t26 || {}, t27 = out.t27 || {};
+    const t1 = out.t1 || {}, t2 = out.t2 || {}, t3 = out.t3 || {}, t4 = out.t4 || {}, t5 = out.t5 || {}, t6 = out.t6 || {}, t7 = out.t7 || {}, t8 = out.t8 || {}, t9 = out.t9 || {}, t10 = out.t10 || {}, t11 = out.t11 || {}, t12 = out.t12 || {}, t13 = out.t13 || {}, t14 = out.t14 || {}, t15 = out.t15 || {}, t16 = out.t16 || {}, t17 = out.t17 || {}, t18 = out.t18 || {}, t19 = out.t19 || {}, t20 = out.t20 || {}, t21 = out.t21 || {}, t22 = out.t22 || {}, t23 = out.t23 || {}, t24 = out.t24 || {}, t25 = out.t25 || {}, t26 = out.t26 || {}, t27 = out.t27 || {}, t28 = out.t28 || {};
     const c5 = t4.c5 || {}, c9 = t4.c9 || {}, c11 = t4.c11 || {};
     const verdict = require("./battery/verdict.js").emitVerdict([
       ok("La prueba terminó sin errores", !out.ERROR, out.ERROR || ""),
@@ -1341,6 +1362,8 @@ let kill = () => {};
       ok("27a) Packs con el servidor agobiado: dos cargas seguidas con error 503 NO dan los packs por inexistentes (antes quedaban deshabilitados hasta reiniciar y «Pack oferta» dejaba de salir en naranja)", !t27.error && t27.hayProducto === true && t27.tras503 && t27.tras503.ready === false && t27.tras503.unsupported === false, t27),
       ok("27b) Cuando el servidor se recupera, la carga se reintenta sola, los packs se reconocen y la tarjeta del pack sale en naranja sin reiniciar", !t27.error && t27.recuperado && t27.recuperado.ready === true && t27.recuperado.esPack === true && t27.recuperado.tileNaranja === true, t27),
       ok("27c) Un cliente que de verdad no tiene la funcion de packs (error 404) sigue dandola por no disponible", !t27.error && t27.cliente404 && t27.cliente404.unsupported === true && t27.cliente404.ready === false, t27),
+      ok("28a) Avisos: uno corto dura lo de siempre (2,8 s los normales, 4,5 s los errores) y no cambia por llevar etiquetas HTML; uno largo (el de la impresora, ~150 letras) dura mucho mas (de 9 a 14 s) y nunca mas de 14 s", !t28.error && t28.valores && t28.valores.cortoOk >= 2800 && t28.valores.cortoOk <= 3000 && t28.valores.cortoErr === 4500 && t28.valores.largo >= 9000 && t28.valores.largo <= 14000 && t28.valores.enorme === 14000 && t28.valores.conHtml === t28.valores.cortoOk, t28),
+      ok("28b) El aviso largo que sale en pantalla lleva esa duracion en su barra de tiempo", !t28.error && String(t28.enPantalla) === t28.valores.largo + "ms", t28),
       ok("Al terminar las mesas de prueba quedan limpias", Array.isArray(out.limpio) && out.limpio.length === 0, out.limpio),
     ]);
     clearTimeout(hard); kill();

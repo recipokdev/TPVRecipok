@@ -5,7 +5,10 @@
       "version": "actual",
       "date": "",
       "title": "",
-      "changes": []
+      "changes": [
+        "MEJORA: los avisos que salen abajo a la izquierda ahora duran según lo largo que sea el texto: los cortos igual que siempre y los largos (como el de la impresora) el tiempo necesario para poder leerlos.",
+        "MEJORA: la impresión directa ya no puede quedarse esperando si la ventana que dibuja el ticket se cuelga: falla con un mensaje y deja pasar los siguientes trabajos."
+      ]
     },
     {
       "version": "0.2.79",
