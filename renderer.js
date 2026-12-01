@@ -44429,11 +44429,24 @@ function saveParkedPaidTombstones(keys) {
 // llegue antes de que el servidor procese el borrado ve el ticket "todavia
 // ahi" y lo vuelve a traer como si fuera nuevo. Generalizado a cualquier
 // aparcado borrado, cobrado o no; el nombre de la funcion ya no dice "Paid".
+// La lista de borrados se leia y parseaba entera (hasta 5000 claves) POR CADA aparcado en cada refresco: se guarda el Set mientras el texto guardado no cambie.
+let __tombstoneSetCache = { raw: null, set: null };
+function getParkedTombstoneSet() {
+  let raw = null;
+  try {
+    raw = localStorage.getItem(getParkedPaidTombstonesStorageKey());
+  } catch {}
+  if (__tombstoneSetCache.set && __tombstoneSetCache.raw === raw) return __tombstoneSetCache.set;
+  const set = new Set(loadParkedPaidTombstones());
+  __tombstoneSetCache = { raw, set };
+  return set;
+}
+
 function isParkedTicketTombstoned(ticket) {
   if (!ticket) return false;
   const key = getParkedTicketSyncKey(ticket);
   if (!key) return false;
-  return new Set(loadParkedPaidTombstones()).has(key);
+  return getParkedTombstoneSet().has(key);
 }
 
 function markParkedTicketAsDeleted(ticket) {
@@ -44551,16 +44564,26 @@ function saveParkedModeRegistry(registry) {
   } catch {}
 }
 
-function rememberTicketParkingMode(ticket, mode = null) {
-  const keys = getParkedTicketSyncKeyVariants(ticket);
-  if (!keys.length) return;
+// El registro de modos de aparcado (PARKED_MODE_REGISTRY_KEY) NADIE lo lee: solo se escribia. Pero se reescribia ENTERO (leer + JSON.parse + JSON.stringify + guardar, con 4 claves
+// por cada aparcado que ha pasado por el TPV, y sin limpiarse nunca) para CADA aparcado cada vez que se guarda la copia local de la lista, es decir, cada 10 s, en cada accion y en
+// cada aviso de otro terminal. Con semanas de uso (~16.000 claves, 600 KB) un solo refresco dejaba el TPV bloqueado ~1,8 s en un PC rapido (~7 s en uno 4 veces mas lento): el TPV
+// de Lumi iba cada vez mas lento (1-dic-2026: 1,5 s por toque, mesas que tardan segundos en ocuparse). Ya no se escribe y el que haya guardado se borra una vez.
+let __parkedModeRegistryPurged = false;
+function purgeParkedModeRegistryOnce() {
+  if (__parkedModeRegistryPurged) return;
+  __parkedModeRegistryPurged = true;
+  try {
+    const drop = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith(PARKED_MODE_REGISTRY_KEY)) drop.push(k);
+    }
+    drop.forEach((k) => localStorage.removeItem(k));
+  } catch {}
+}
 
-  const nextMode = normalizeParkingMode(mode || inferTicketParkingMode(ticket));
-  const registry = loadParkedModeRegistry();
-  keys.forEach((key) => {
-    registry[key] = nextMode;
-  });
-  saveParkedModeRegistry(registry);
+function rememberTicketParkingMode(_ticket, _mode = null) {
+  purgeParkedModeRegistryOnce();
 }
 
 function getCurrentParkingModeScope() {

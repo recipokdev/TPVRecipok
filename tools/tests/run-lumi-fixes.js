@@ -1490,6 +1490,46 @@ let kill = () => {};
       });
     } catch (e) { out.t33.error = String(e && e.message || e).slice(0, 300); }
 
+    // ---------- 34) rendimiento: el registro de modos de aparcado ya no se escribe (crecia sin fin y bloqueaba el TPV en cada refresco) y los borrados se leen una vez (Lumi, 1-dic-2026)
+    out.t34 = {};
+    try {
+      out.t34 = await win.evaluate(async () => {
+        const r = {};
+        const slug = String(getCurrentSlugForReservations() || "");
+        const regKey = `${PARKED_MODE_REGISTRY_KEY}::${slug}`;
+        const snap = {}; Object.keys(localStorage).filter((k) => /parked/i.test(k)).forEach((k) => { snap[k] = localStorage.getItem(k); });
+        const snapTickets = parkedTickets, snapRemote = REMOTE_PARKED_RESERVATIONS;
+        try {
+          // a) un registro enorme de una tienda con semanas de uso: guardar la copia local lo BORRA (y no lo vuelve a escribir) y deja de costar segundos
+          const reg = {}; for (let i = 0; i < 16000; i++) reg[`mesas|${slug}|80|${1790000000000 + i}`] = "mesas";
+          localStorage.setItem(regKey, JSON.stringify(reg));
+          r.registroAntesKB = Math.round(localStorage.getItem(regKey).length / 1024);
+          const mk = (i) => ({ id: 1800000000000 + i, slug, cajaId: "80", createdAt: new Date(), updatedAt: new Date(), items: [{ _lineId: `L${i}`, id: 1, name: "x", qty: 1, price: 1 }], total: 1, name: `T${i}`, paid: i >= 6, parkingMode: "mesas", modoMesas: 1, mesaUid: `s1::m${(i % 12) + 1}` });
+          parkedTickets = Array.from({ length: 62 }, (_, i) => mk(i));
+          __parkedModeRegistryPurged = false; // como en un arranque: la primera vez que se guarda, se borra el registro viejo
+          const a = performance.now(); saveParkedTicketsCache(); saveParkedTicketsCache(); saveParkedTicketsCache();
+          r.tresGuardadosMs = Math.round(performance.now() - a);
+          r.registroDespues = localStorage.getItem(regKey);
+          // y ya no se vuelve a escribir: si apareciera otro, un guardado no lo toca ni lo hace crecer
+          localStorage.setItem(regKey, JSON.stringify({ x: "tpv" })); saveParkedTicketsCache();
+          r.registroNoSeToca = localStorage.getItem(regKey) === JSON.stringify({ x: "tpv" });
+          // b) los borrados: marcar uno se nota al instante y quitarlo tambien (la copia en memoria se invalida sola)
+          const tk = mk(990999); delete tk.paid;
+          r.tombAntes = isParkedTicketTombstoned(tk);
+          markParkedTicketAsDeleted(tk);
+          r.tombTras = isParkedTicketTombstoned(tk);
+          purgeParkedTombstonesByTickets([tk]);
+          r.tombPurgado = isParkedTicketTombstoned(tk);
+        } catch (e) { r.error = String(e && e.message || e).slice(0, 300); }
+        finally {
+          Object.keys(localStorage).filter((k) => /parked/i.test(k) && !(k in snap)).forEach((k) => localStorage.removeItem(k));
+          Object.entries(snap).forEach(([k, v]) => localStorage.setItem(k, v));
+          parkedTickets = snapTickets; REMOTE_PARKED_RESERVATIONS = snapRemote;
+        }
+        return r;
+      });
+    } catch (e) { out.t34.error = String(e && e.message || e).slice(0, 300); }
+
     // ---------- limpieza
     await win.evaluate(async () => { await window.__clean(); });
     out.limpio = await win.evaluate(() => __loc());
@@ -1500,7 +1540,7 @@ let kill = () => {};
     try { await Promise.race([app.evaluate(({ session }) => session.defaultSession.flushStorageData()), sleep(4000)]); } catch {}
     console.log(JSON.stringify(out, null, 1));
     const ok = (name, cond, extra) => [name, !!cond, extra === undefined ? "" : typeof extra === "string" ? extra : JSON.stringify(extra)];
-    const t1 = out.t1 || {}, t2 = out.t2 || {}, t3 = out.t3 || {}, t4 = out.t4 || {}, t5 = out.t5 || {}, t6 = out.t6 || {}, t7 = out.t7 || {}, t8 = out.t8 || {}, t9 = out.t9 || {}, t10 = out.t10 || {}, t11 = out.t11 || {}, t12 = out.t12 || {}, t13 = out.t13 || {}, t14 = out.t14 || {}, t15 = out.t15 || {}, t16 = out.t16 || {}, t17 = out.t17 || {}, t18 = out.t18 || {}, t19 = out.t19 || {}, t20 = out.t20 || {}, t21 = out.t21 || {}, t22 = out.t22 || {}, t23 = out.t23 || {}, t24 = out.t24 || {}, t25 = out.t25 || {}, t26 = out.t26 || {}, t27 = out.t27 || {}, t28 = out.t28 || {}, t29 = out.t29 || {}, t30 = out.t30 || {}, t31 = out.t31 || {}, t32 = out.t32 || {}, t33 = out.t33 || {};
+    const t1 = out.t1 || {}, t2 = out.t2 || {}, t3 = out.t3 || {}, t4 = out.t4 || {}, t5 = out.t5 || {}, t6 = out.t6 || {}, t7 = out.t7 || {}, t8 = out.t8 || {}, t9 = out.t9 || {}, t10 = out.t10 || {}, t11 = out.t11 || {}, t12 = out.t12 || {}, t13 = out.t13 || {}, t14 = out.t14 || {}, t15 = out.t15 || {}, t16 = out.t16 || {}, t17 = out.t17 || {}, t18 = out.t18 || {}, t19 = out.t19 || {}, t20 = out.t20 || {}, t21 = out.t21 || {}, t22 = out.t22 || {}, t23 = out.t23 || {}, t24 = out.t24 || {}, t25 = out.t25 || {}, t26 = out.t26 || {}, t27 = out.t27 || {}, t28 = out.t28 || {}, t29 = out.t29 || {}, t30 = out.t30 || {}, t31 = out.t31 || {}, t32 = out.t32 || {}, t33 = out.t33 || {}, t34 = out.t34 || {};
     const c5 = t4.c5 || {}, c9 = t4.c9 || {}, c11 = t4.c11 || {};
     const verdict = require("./battery/verdict.js").emitVerdict([
       ok("La prueba terminó sin errores", !out.ERROR, out.ERROR || ""),
@@ -1607,6 +1647,8 @@ let kill = () => {};
       ok("33a) El cambio de metodo de pago se niega con un ticket cobrado con VARIOS metodos (tarjeta + transferencia): no crea rectificativa ni ticket nuevo", !t33.error && t33.mixto && /varios métodos/.test(t33.mixto.error || "") && t33.mixto.creados === 0, t33),
       ok("33b) Antes de pedir confirmacion se avisa con un cuadro claro de que el ticket se cobro con varios metodos y por que no se puede (sin llegar a la pregunta de «Atencion»)", !t33.error && t33.aviso && t33.aviso.visible === true && /varios métodos/.test(t33.aviso.texto) && /descuadrados/.test(t33.aviso.texto) && t33.aviso.confirmaciones === 0, t33),
       ok("33c) Con un solo metodo pasa la comprobacion y sigue adelante como siempre; si no se pueden leer los recibos tampoco se reemite a ciegas", !t33.error && t33.unico && !/varios métodos/.test(t33.unico.error || "") && /líneas/.test(t33.unico.error || "") && t33.ilegible && /No se pudo comprobar/.test(t33.ilegible.error || "") && t33.ilegible.creados === 0, t33),
+      ok("34a) Guardar la copia local de aparcados ya no reescribe el registro de modos (que crecia sin fin y nadie lee): el registro viejo se borra y tres guardados con 62 pedidos tardan menos de 150 ms (con un registro de 600 KB tardaban ~5 s)", !t34.error && t34.registroAntesKB > 100 && t34.registroDespues === null && t34.registroNoSeToca === true && t34.tresGuardadosMs < 150, t34),
+      ok("34b) La lista de pedidos borrados se lee una sola vez por refresco pero sigue al dia: marcar un pedido como borrado se nota al instante y quitarlo tambien", !t34.error && t34.tombAntes === false && t34.tombTras === true && t34.tombPurgado === false, t34),
       ok("Al terminar las mesas de prueba quedan limpias", Array.isArray(out.limpio) && out.limpio.length === 0, out.limpio),
     ]);
     clearTimeout(hard); kill();

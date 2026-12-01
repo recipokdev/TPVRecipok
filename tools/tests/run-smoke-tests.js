@@ -13141,6 +13141,8 @@ mustContain(renderer, "(!didFastAutoPrint || reprintBecausePreprintMismatch)", "
 mustContain(renderer, "async function getFacturaReceiptMethods(idfactura) {", "Se lee con que metodos se cobro un ticket antes de cambiar su metodo de pago");
 mustContain(renderer, "Este ticket se cobró con varios métodos de pago (${describeMixedPaymentMethods(byMethod)}): no se puede cambiar el método.", "El cambio de metodo de pago se niega con pago mixto (descuadraba la caja 20 EUR en Los Argentinos)");
 mustContain(renderer, "// El carrito pasa a la parte 1 AHORA, no al final:", "Al dividir, el carrito pasa a la parte 1 antes de los guardados al servidor: con el servidor lento un autoguardado devolvia el carrito entero a la parte 1 y las partes sumaban de mas");
+mustContain(renderer, "function purgeParkedModeRegistryOnce() {", "El registro de modos de aparcado ya no se escribe (crecia sin fin, nadie lo lee y cada refresco lo reescribia entero: el TPV de Lumi se quedaba bloqueado segundos) y se borra el que haya");
+mustContain(renderer, "function getParkedTombstoneSet() {", "La lista de pedidos borrados se parsea una vez por cambio, no una vez por pedido en cada refresco");
 
 if (process.exitCode) {
   console.error("\nSmoke tests failed.");

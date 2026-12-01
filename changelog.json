@@ -15,7 +15,8 @@
         "ARREGLO: Modo Mesas: al abrir una mesa, el TPV ya no se «junta» con una cuenta vieja sin cobrar de otro día o de otra caja (con la actualización del 1 de diciembre, una tienda con cuentas olvidadas veía «se han juntado los dos» y sus mesas no se guardaban). Solo se une a una cuenta de la misma caja tocada hace menos de 30 minutos, que es la carrera real entre dos TPV.",
         "ARREGLO: una cuenta de Mesas que estaba pendiente de enviar ya no se manda al servidor antes de que el TPV sepa su terminal al arrancar: se guardaba sin almacén ni terminal y la cuenta no volvía a verse. Ahora espera y se envía bien.",
         "ARREGLO: con dos o más terminales ya no se imprime por adelantado el ticket con un número adivinado (podía salir con el número de la venta del otro TPV, como en Los Argentinos). Se imprime con el número real; si aun así no coincidiera, avisa y reimprime con el correcto.",
-        "ARREGLO: «Cambiar método de pago» ya no se permite en tickets cobrados con varios métodos (por ejemplo tarjeta + transferencia): pasaba todo el importe a un solo método y descuadraba la caja. Ahora sale un aviso que lo explica."
+        "ARREGLO: «Cambiar método de pago» ya no se permite en tickets cobrados con varios métodos (por ejemplo tarjeta + transferencia): pasaba todo el importe a un solo método y descuadraba la caja. Ahora sale un aviso que lo explica.",
+        "MEJORA: el TPV va mucho más rápido en los equipos con semanas de uso, sobre todo en Modo Mesas. Cada refresco de las cuentas (cada 10 s y tras cada acción) reescribía entero un registro interno que nunca se limpiaba y que nadie leía: con el tiempo bloqueaba el TPV varios segundos (en una prueba con un registro del tamaño de una tienda con semanas de uso, un refresco pasó de 1,8 s a 0,04 s). Ya no se escribe y el que hubiera guardado se borra solo."
       ]
     },
     {
