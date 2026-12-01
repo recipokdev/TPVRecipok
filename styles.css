@@ -11642,7 +11642,9 @@ body.families-layout-left:not(.mesas-inline-full-mode) .categories {
 }
 body.families-layout-left:not(.mesas-inline-full-mode) .category-btn {
   aspect-ratio: 1 / 1;
-  min-height: 0;
+  /* NO poner 0 aqui: con muchas familias (mas de las que caben en la columna) el navegador encogia las filas de la cuadricula y los botones
+     cuadrados se pisaban unos a otros sin verse el nombre (Los_Remedios, 1-dic-2026). Con "auto" la fila mide lo que el boton y la columna hace scroll. */
+  min-height: auto;
   padding: 6px;
   flex-direction: column;
   justify-content: center;
