@@ -59,6 +59,8 @@ Encargos (crear, editar, recoger, cancelar, cierre de caja, variantes, añadidos
 
 Con TPV real aislado y **sin red** (nivel `standard`, no tocan la demo): billetes rápidos de Cobrar, escala de la interfaz hasta 150 %, logo en blanco y negro para térmicas (con imágenes generadas por la propia prueba), actualizar al reanudar el equipo y actualizar tras un rato sin usar (con un actualizador falso y el reloj adelantado).
 
+**Equipo envejecido y servidor lento** (añadidas el 1-dic-2026 tras las quejas de Lumi): `equipo-envejecido` (nivel `standard`) simula un equipo con meses de uso y mide un refresco de la lista de cuentas, también con la CPU 4 veces más lenta, y que lo guardado en el equipo no crezca sin límite; `servidor-lento` (nivel `full`, tienda de pruebas) retrasa los guardados y la creación de facturas y pulsa varias veces «Generar división» y «Cobrar». Las pruebas con servidor rápido y equipo recién estrenado no pueden ver este tipo de fallos.
+
 Fuera de la batería (se lanzan con `npm run test:e2e:*`): `run-e2e-smoke.js`, `run-e2e-real-demo.js` y `run-e2e-customer-papelera.js`.
 La prueba `caja-abrir-cerrar` cierra y abre la caja compartida de la demo de verdad, así que va la última y deja una caja cerrada más en la demo (no se puede borrar).
 

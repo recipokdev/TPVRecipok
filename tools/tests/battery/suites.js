@@ -133,6 +133,11 @@ const SUITES = [
     args: ["tools/tests/run-fresh-install.js"], timeoutMs: 120000,
   },
   {
+    id: "equipo-envejecido", area: B, level: "standard", title: "Equipo con meses de uso: el TPV no se vuelve lento",
+    what: "Simula un equipo con semanas o meses de uso (registro interno viejo de 600 KB, 5.000 pedidos borrados, 62 cuentas en la lista) y mide un refresco de la lista de cuentas: debe tardar poco, también con la CPU 4 veces más lenta (un PC modesto), y lo guardado en el equipo no debe crecer sin límite al pasar miles de pedidos. Es el fallo que dejaba lento el TPV de Lumi (1-dic-2026): un refresco tardaba 2 s en un PC rápido y 11 s en uno modesto.",
+    args: ["tools/tests/run-aged-device.js"], timeoutMs: 180000,
+  },
+  {
     id: "puerta-actualizacion", area: B, level: "full", title: "Arranque con GitHub caído o sin respuesta del servidor de la empresa",
     what: "Arranca un TPV empaquetado de pruebas contra un «GitHub» falso: con un 504 sale el aviso con contador y el botón «Entrar ahora» a los 10 s, no se abre solo con la versión vieja y al pulsar abre en segundos; si GitHub vuelve, se abre solo; sin novedades abre directo; y con el servidor de la empresa caído también hay contador y botón. Si una instalación de la versión nueva falló hace poco, abre con la actual sin volver a intentarlo en cada arranque; y si el servidor pone a ese cliente en «pausa de actualizaciones», abre con la actual sin pedir ni instalar nada (y, como control, sin pausa sí intenta instalar). No toca la demo ni los accesos directos del equipo. Necesita internet.",
     args: ["tools/tests/run-update-gate.js"], timeoutMs: 600000,
@@ -308,6 +313,11 @@ const SUITES = [
     id: "mesas-lumi-dividir-mover-fusionar", area: D, level: "full", demo: true, title: "Lumi: dividir, ir a una mesa libre, mover y fusionar mesas, datos del cliente y texto del carrito",
     what: "Reproduce los fallos que dio Lumi el 25-nov-2026. Divide una cuenta en Mesas y, con la división sin acabar, va a una mesa libre: el carrito debe quedar vacío y sin el aviso «Reanudado cobro dividido» (antes no se podía salir); al volver a la mesa se reanuda. Mueve la mesa con la cuenta dividida: viajan las dos partes. Fusiona esa mesa con otra ocupada con el stock de FacturaScripts lento (3 s por operación): la pantalla responde al momento, y al acabar la red en segundo plano la copia local y el servidor coinciden. Comprueba que la dirección, el código postal y la ciudad del cliente se completan desde el contacto de facturación, y que con un importe largo el nombre del producto en el carrito no se encoge hasta salir en vertical (con una prueba de control con las reglas antiguas).",
     args: ["tools/tests/run-lumi-fixes.js"], timeoutMs: 450000,
+  },
+  {
+    id: "servidor-lento", area: D, level: "full", demo: true, title: "Servidor lento: dividir y cobrar con el cajero insistiendo",
+    what: "Retrasa los guardados (1,5 s cada uno) y la creación de la factura (2,5 s) como un servidor agobiado, y pulsa varias veces «Generar división» y «Cobrar» mientras tanto: la cuenta debe quedar en exactamente 2 partes que suman el total, y debe crearse una sola factura. Es lo que pasó en Lumi el 28-nov-2026, que las pruebas con servidor rápido no podían ver.",
+    args: ["tools/tests/run-slow-server.js"], timeoutMs: 300000,
   },
   {
     id: "dividir-mesas-unificar", area: D, level: "full", demo: true, title: "Dividir y deshacer la división en Mesas",
