@@ -3397,9 +3397,13 @@ function detectPrinterDots(deviceName) {
         ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script],
         { timeout: 12000, windowsHide: true, env: { ...process.env, TPV_PRN: key } },
         (err, stdout) => {
-          if (err) return done(null);
-          const m = String(stdout || "").trim().match(/^(\d+),(\d+)$/);
-          done(m ? ticketRaster.dotsFromPrinterWidth(Number(m[1]), Number(m[2])) : null);
+          try {
+            if (err) return done(null);
+            const m = String(stdout || "").trim().match(/^(\d+),(\d+)$/);
+            done(m ? ticketRaster.dotsFromPrinterWidth(Number(m[1]), Number(m[2])) : null);
+          } catch (_) {
+            done(null);
+          }
         },
       );
     } catch (_) {

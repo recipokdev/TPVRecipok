@@ -2,7 +2,7 @@
 // Depende de Electron (ventana oculta + capturePage); la parte pura esta en escpos_raster.js. Se usa en main.js (impresion directa) y en las pruebas.
 "use strict";
 
-const { pixelsToMono, trimBlankRows, buildRasterJob } = require("./escpos_raster");
+const { pixelsToMono, trimBlankRows, buildRasterJob, dotsFromPrinterWidth } = require("./escpos_raster");
 
 const DEFAULT_DOTS = 512; // 80 mm a 180 ppp (Bixolon SRP-350III). Las de 203 ppp imprimen hasta 576: 512 les cabe y queda centrado.
 
@@ -60,4 +60,4 @@ async function renderHtmlToEscPos(html, { createWindow, nativeImage, dots = DEFA
   }
 }
 
-module.exports = { renderHtmlToEscPos, DEFAULT_DOTS };
+module.exports = { renderHtmlToEscPos, DEFAULT_DOTS, dotsFromPrinterWidth };

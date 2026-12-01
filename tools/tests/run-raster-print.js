@@ -136,6 +136,14 @@ if (process.platform === "win32") {
   check("main.js: con la opcion activa, el ticket de Windows se manda por la via directa antes de usar el driver grafico", main.includes("if (isDirectRasterPrintEnabled()) return printTicketRasterWin(html, deviceName);"));
   check("main.js: el boton de prueba de impresora tambien usa la via directa", main.includes("if (isDirectRasterPrintEnabled()) return await printTicketRasterWin(html, target);"));
   check("main.js: el ancho se detecta del driver de Windows (una vez por impresora) si no se fija a mano, con 512 de reserva", main.includes("function detectPrinterDots(deviceName) {") && main.includes("(await detectPrinterDots(deviceName)) || ticketRaster.DEFAULT_DOTS"));
+  // Todo lo que main.js pide a ticket_raster existe de verdad (un fallo asi tumbo el programa al probar la POS-80C: ticketRaster.dotsFromPrinterWidth is not a function)
+  {
+    const tr = require(path.join(ROOT, "ticket_raster.js"));
+    const usados = Array.from(main.matchAll(/ticketRaster\.(\w+)/g)).map((m) => m[1]);
+    const faltan = Array.from(new Set(usados)).filter((n) => typeof tr[n] === "undefined");
+    check("main.js solo usa de ticket_raster cosas que existen (renderHtmlToEscPos, DEFAULT_DOTS, dotsFromPrinterWidth...)", usados.length >= 3 && faltan.length === 0, { usados: Array.from(new Set(usados)), faltan });
+    check("La detección del ancho no puede lanzar excepciones en el proceso principal (el callback va protegido con try/catch)", /execFile\(\s*"powershell\.exe"[\s\S]{0,600}\(err, stdout\) => \{\s*try \{/.test(main));
+  }
   check("main.js: el tamaño de letra de la impresion directa se lee de la configuracion (1,2 / 1,4)", main.includes("[1.2, 1.4].includes(scaleCfg)"));
   check("main.js: la opcion viene apagada de fabrica (solo true la activa) y solo existe en Windows", /return readCfg\(\)\[DIRECT_RASTER_CFG_KEY\] === true;/.test(main) && /if \(process\.platform !== "win32"\) return false;/.test(main));
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
