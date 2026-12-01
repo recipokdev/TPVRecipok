@@ -160,5 +160,20 @@ if (process.platform === "win32") {
   }
 }
 
-console.log(`\nRESULTADO: ${okN} OK, ${failN} FAIL`);
-process.exit(failN ? 1 : 0);
+// ---------- 6) un paso que se cuelga NO bloquea el trabajo: falla con un mensaje y la ventana oculta se cierra
+(async () => {
+  const { renderHtmlToEscPos } = require(path.join(ROOT, "ticket_raster.js"));
+  const falsa = (cuelga) => {
+    const w = { cerrada: false, webContents: { insertCSS: async () => {}, executeJavaScript: async () => 300, capturePage: () => (cuelga === "captura" ? new Promise(() => {}) : Promise.resolve({ isEmpty: () => true })) }, setContentSize() {}, close() { w.cerrada = true; } };
+    return w;
+  };
+  let w1 = falsa("captura");
+  let t0 = Date.now(), err1 = null;
+  try { await renderHtmlToEscPos("<html></html>", { createWindow: async () => w1, stepTimeoutMs: 400 }); } catch (e) { err1 = e; }
+  check("Si la captura del ticket se cuelga, el trabajo falla en pocos segundos con un mensaje claro (no se queda esperando para siempre) y cierra la ventana oculta", !!err1 && /Dibujar el ticket tardo demasiado/.test(String(err1.message)) && Date.now() - t0 < 5000 && w1.cerrada === true, { err: err1 && err1.message, ms: Date.now() - t0, cerrada: w1.cerrada });
+  let err2 = null; t0 = Date.now();
+  try { await renderHtmlToEscPos("<html></html>", { createWindow: () => new Promise(() => {}), stepTimeoutMs: 300 }); } catch (e) { err2 = e; }
+  check("Si la ventana oculta ni siquiera llega a crearse, tambien falla con un mensaje (tope de 15 s como minimo) en vez de colgarse", !!err2 && /Preparar el ticket tardo demasiado/.test(String(err2.message)) && Date.now() - t0 < 20000, { err: err2 && err2.message, ms: Date.now() - t0 });
+  console.log(`\nRESULTADO: ${okN} OK, ${failN} FAIL`);
+  process.exit(failN ? 1 : 0);
+})();

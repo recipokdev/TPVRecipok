@@ -3460,7 +3460,7 @@ async function printTicketRasterWin(html, deviceName) {
     // «Normal» = 1,1: con 1,0 el ticket directo salia un poco mas pequeno que el del driver normal (foto de Sergi, POS-80C, 1-dic-2026).
     const textScale = [1.2, 1.35].includes(scaleCfg) ? scaleCfg : 1.1;
     const r = await ticketRaster.renderHtmlToEscPos(html, { createWindow: createHiddenPrintWindow, dots, textScale });
-    return await sendRawToWindowsPrinter(r.bytes, deviceName);
+    return await sendRawToWindowsPrinter(r.bytes, deviceName); // (raw-print.exe tiene su propio tope de 20 s)
   } catch (e) {
     return { ok: false, error: e?.message || String(e) };
   }
