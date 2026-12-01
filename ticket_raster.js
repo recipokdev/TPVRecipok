@@ -22,6 +22,8 @@ async function renderHtmlToEscPos(html, { createWindow, nativeImage, dots = DEFA
           `#ticket{--qty-col:9mm}` +
           `#ticket .thead,#ticket .item:not(.pack-child) .item-top{grid-template-columns:var(--qty-col) 1fr 16mm !important;column-gap:2px !important}` +
           `#ticket .col-right{width:16mm !important}` +
+          // las sublineas (añadidos, precio de lista de un descuento) se quedan en la columna del nombre, sin invadir la de «Total», y si no caben bajan de linea en vez de cortarse con «...»
+          `#ticket .item-sub{max-width:calc(100% - var(--qty-col) - 2px - 16mm) !important;white-space:normal !important;overflow:visible !important;text-overflow:clip !important}` +
           `#ticket img{zoom:${(1 / ts).toFixed(4)}}`, // el logo conserva su tamano real (no se amplia con el texto)
       );
       await new Promise((r) => setTimeout(r, 60));
