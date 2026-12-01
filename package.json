@@ -119,6 +119,10 @@
         {
           "from": "assets/open-drawer-lite.exe",
           "to": "assets/open-drawer-lite.exe"
+        },
+        {
+          "from": "assets/raw-print.exe",
+          "to": "assets/raw-print.exe"
         }
       ]
     },

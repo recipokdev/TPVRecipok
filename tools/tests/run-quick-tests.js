@@ -10,6 +10,8 @@ const filesToCheck = [
   "renderer.js",
   "customer.js",
   "customer_preload.js",
+  "escpos_raster.js",
+  "ticket_raster.js",
   "js/tpv/bootstrap.js",
   "js/tpv/cajas.js",
   "js/tpv/config.js",

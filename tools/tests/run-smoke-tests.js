@@ -12932,6 +12932,9 @@ mustContain(renderer, "async function stepProductTileColumns(delta) {", "Product
 mustContain(renderer, "productTileColumnsMode = -1;", "Restablecer el tamano de productos deja el modo automatico (sin hueco)");
 mustContain(renderer, 'grid.style.gridTemplateColumns = `repeat(${n}, minmax(0, 1fr))`;', "N columnas reparten todo el ancho, con tope por ancho minimo de tarjeta");
 mustContain(main, '"ui.productTileColumns": -1', "Una instalacion NUEVA arranca con los productos en automatico (rellenando el ancho), junto al kiosco apagado");
+mustContain(main, "async function printTicketRasterWin(html, deviceName) {", "Impresion directa por imagen ESC/POS (Opciones -> Impresora, apagada de fabrica): para termicas cuyo driver grafico saca los tickets en blanco (Bixolon SRP-350III de confiteriaochoa, 1-dic-2026); manda RAW con raw-print.exe sin pasar por el driver");
+mustContain(index, 'id="directPrintToggle"', "La opcion «Impresion directa» existe en Opciones -> Impresora");
+mustContain(renderer, 'window.TPV_CFG?.set?.("ui.printDirectRaster", !!el.checked)', "El interruptor de impresion directa guarda ui.printDirectRaster en la configuracion del equipo (no viaja en la copia entre terminales)");
 mustContain(renderer, "function inheritSplitLineIds(keptLines, sourceLines) {", "Al dividir, las lineas que se quedan en el pedido original conservan su _lineId: otro TPV que subio la cantidad de esa linea justo antes de enterarse ya no pierde su cambio (1 unidad perdida en ~la mitad de las pruebas de Dividir con 2 TPV, 26-nov-2026)");
 mustContain(renderer, "const baseName = `Ticket #${displayNo}`;", "Preparar cuentas separadas nombra las cuentas con el numero corto de ticket (displayNo), no con el id interno larguisimo (27-nov-2026)");
 mustContain(renderer, "async function prepareSplitMesa(mesaUid, count) {", "«Preparar cuentas separadas»: una mesa libre se divide en N cuentas vacias antes de que se sienten los clientes (Lumi/Sergi, 26-nov-2026)");

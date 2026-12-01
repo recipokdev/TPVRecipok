@@ -521,9 +521,9 @@ function check(label, cond, extra) {
       return { cur: optCurrentVersion(), pills: q("#optionsAccordion .opt-new[data-new-id]"), secs: q("#optionsAccordion .opt-new-sec", "sec"), chips: q("#optionsAccordion .opt-pv.is-new", "opt"), seen: Object.keys(__optNewState.seen).sort(), last: __optNewState.lastVersion };
     }, extra);
     r = await nuevo();
-    check("Las opciones recientes llevan la marca «Nuevo» en su fila (solo las de las ultimas versiones: no las antiguas)", JSON.stringify(r.pills) === JSON.stringify(["hasDrawerToggle", "optionsSendDiagBtn", "splitTpvToggle", "thermalLogoToggle"]), JSON.stringify(r));
-    check("... tambien en la cabecera de su grupo (los grupos arrancan cerrados: asi se sabe donde mirar) y como puntito en su etiqueta de resumen", JSON.stringify(r.secs) === JSON.stringify(["actualizacion", "caja", "carrito", "impresora"]) && JSON.stringify(r.chips) === JSON.stringify(["hasDrawerToggle", "optionsExportBtn", "optionsImportBtn", "optionsSendDiagBtn", "splitTpvToggle", "thermalLogoToggle"]), JSON.stringify(r));
-    check("Al enseñarlas por primera vez se apunta la fecha (empieza su plazo) y la version con la que se miraron las Opciones", JSON.stringify(r.seen) === JSON.stringify(["hasDrawerToggle", "optionsExportBtn", "optionsImportBtn", "optionsSendDiagBtn", "splitTpvToggle", "thermalLogoToggle"]) && (!r.cur || r.last === r.cur), JSON.stringify(r));
+    check("Las opciones recientes llevan la marca «Nuevo» en su fila (solo las de las ultimas versiones: no las antiguas)", JSON.stringify(r.pills) === JSON.stringify(["directPrintToggle", "hasDrawerToggle", "optionsSendDiagBtn", "splitTpvToggle", "thermalLogoToggle"]), JSON.stringify(r));
+    check("... tambien en la cabecera de su grupo (los grupos arrancan cerrados: asi se sabe donde mirar) y como puntito en su etiqueta de resumen", JSON.stringify(r.secs) === JSON.stringify(["actualizacion", "caja", "carrito", "impresora"]) && JSON.stringify(r.chips) === JSON.stringify(["directPrintToggle", "hasDrawerToggle", "optionsExportBtn", "optionsImportBtn", "optionsSendDiagBtn", "splitTpvToggle", "thermalLogoToggle"]), JSON.stringify(r));
+    check("Al enseñarlas por primera vez se apunta la fecha (empieza su plazo) y la version con la que se miraron las Opciones", JSON.stringify(r.seen) === JSON.stringify(["directPrintToggle", "hasDrawerToggle", "optionsExportBtn", "optionsImportBtn", "optionsSendDiagBtn", "splitTpvToggle", "thermalLogoToggle"]) && (!r.cur || r.last === r.cur), JSON.stringify(r));
 
     r = await ev(async () => {
       renderOptionsPreviews(); renderOptionsPreviews();
@@ -536,8 +536,8 @@ function check(label, cond, extra) {
       await loadOptionsNewState();
       return { n, nsec, guardadoClaves: Object.keys(guardado.seen).sort(), recargado: JSON.stringify(Object.keys(__optNewState.seen).sort()) === antes };
     });
-    check("Repintar no duplica marcas (una por opcion y una por grupo)", r.n === 4 && r.nsec === 4, JSON.stringify(r));
-    check("El estado se guarda en el terminal y se recupera igual", r.guardadoClaves.length === 6 && r.recargado, JSON.stringify(r));
+    check("Repintar no duplica marcas (una por opcion y una por grupo)", r.n === 5 && r.nsec === 4, JSON.stringify(r));
+    check("El estado se guarda en el terminal y se recupera igual", r.guardadoClaves.length === 7 && r.recargado, JSON.stringify(r));
 
     r = await ev(async () => {
       document.querySelector('#optionsAccordion .opt-new[data-new-id="splitTpvToggle"]').click();
@@ -548,7 +548,7 @@ function check(label, cond, extra) {
       const guardado = await window.TPV_CFG.get("ui.optionsNew");
       return { pill, chipNuevo: chip && chip.classList.contains("is-new"), secCarrito, marca: __optNewState.seen.splitTpvToggle, guardada: guardado.seen.splitTpvToggle, otras: document.querySelectorAll("#optionsAccordion .opt-new[data-new-id]").length };
     });
-    check("Pulsar «Nuevo» quita la marca de esa opcion (fila, puntito y la del grupo si ya no queda ninguna) y se guarda", r.pill === false && r.chipNuevo === false && r.secCarrito === false && r.marca === 0 && r.guardada === 0 && r.otras === 3, JSON.stringify(r));
+    check("Pulsar «Nuevo» quita la marca de esa opcion (fila, puntito y la del grupo si ya no queda ninguna) y se guarda", r.pill === false && r.chipNuevo === false && r.secCarrito === false && r.marca === 0 && r.guardada === 0 && r.otras === 4, JSON.stringify(r));
 
     r = await ev(async () => {
       const dia = 86400000;

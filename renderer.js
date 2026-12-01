@@ -35274,6 +35274,7 @@ const OPT_PREVIEW_DEFS = {
   ],
   impresora: [
     OPT_PV.T("Logo en blanco y negro nítido", "thermalLogoToggle"),
+    OPT_PV.T("Impresión directa", "directPrintToggle"),
     OPT_PV.X("Impresora de tickets", "currentPrinterName", (el) => {
       const t = optPvText(el);
       return !t || t === "—"
@@ -36808,6 +36809,7 @@ const OPT_STD = {
   hasDrawerToggle: true, // Tengo cajón conectado
   openDrawerAlwaysToggle: false, // Abrir cajón con todos los pagos
   thermalLogoToggle: true, // Logo en blanco y negro nítido
+  directPrintToggle: false, // Impresión directa (térmica)
   autoPrintToggle: true, // Imprimir al cobrar
   scaleChargeUnitSelect: "g", // Cobrar en
   scaleConsumeModeSelect: "continuous", // Modo
@@ -36934,6 +36936,7 @@ function setOptionsChangedOnly(on) {
 // manual (docs/manual/10-opciones.md): si se cambia el comportamiento de una opcion, cambiar aqui su frase. Al añadir una opcion nueva que pueda
 // confundir, añadir su ayuda aqui (una prueba comprueba que cada id existe en el catalogo y que los textos son frases cortas).
 const OPT_HELP = {
+  directPrintToggle: "El ticket se manda a la impresora como imagen (ESC/POS), sin pasar por el controlador de Windows. Tras activarla, imprime un ticket real para comprobarlo; el botón de prueba también la usa.",
   hasDrawerToggle: "Desactívala si tu equipo no tiene cajón de monedas conectado a la impresora: al cobrar no se intentará abrir y no saldrá el aviso de la impresora. El TPV no puede detectar el cajón (solo recibe una señal de la impresora y no contesta), por eso hay que decírselo aquí. El botón «Abrir cajón» sigue disponible.",
   groupLinesToggle: "Activada: cada toque sobre un producto crea una línea nueva en el carrito, aunque ya lo tengas (verás el producto repetido). Desactivada: las unidades se suman en una sola línea (por ejemplo, 3 × Café).",
   cartDiscountToolsToggle: "Muestra los botones de descuento en el carrito: uno para una línea y otro para todo el carrito. Si pones los dos, el de la línea manda sobre el general.",
@@ -36992,6 +36995,7 @@ const OPT_SINCE = {
   optionsSendDiagBtn: "0.2.69",
   optionsExportBtn: "0.2.69",
   optionsImportBtn: "0.2.69",
+  directPrintToggle: "0.2.78",
   thermalLogoToggle: "0.2.67",
   splitTpvToggle: "0.2.63",
   updateOfferOnCloseToggle: "0.2.58",
@@ -69866,6 +69870,34 @@ async function initKioskToggle() {
 }
 
 initKioskToggle();
+
+// Interruptor «Impresión directa (térmica)» (Opciones -> Impresora): apagado por defecto. Solo Windows: manda el ticket como imagen ESC/POS
+// (RAW) a la cola de Windows sin pasar por el driver grafico, para termicas cuyo driver saca los tickets en blanco (Bixolon SRP-350III de
+// confiteriaochoa, 2026-12-01). La decision la toma main.js (clave ui.printDirectRaster); aqui solo se guarda. Depende del aparato de cada
+// equipo: NO viaja en la copia de opciones entre terminales.
+(async function initDirectPrintToggle() {
+  const el = document.getElementById("directPrintToggle");
+  if (!el) return;
+  try {
+    el.checked = (await window.TPV_CFG?.get?.("ui.printDirectRaster")) === true;
+  } catch {
+    el.checked = false;
+  }
+  el.addEventListener("change", async () => {
+    try {
+      await window.TPV_CFG?.set?.("ui.printDirectRaster", !!el.checked);
+      toast?.(
+        el.checked
+          ? "Impresión directa activada: prueba a imprimir un ticket ✅"
+          : "Impresión directa desactivada ✅",
+        "ok",
+        "Impresora",
+      );
+    } catch (e) {
+      console.warn("No se pudo guardar la impresión directa:", e);
+    }
+  });
+})();
 
 // Interruptor «Logo en blanco y negro nítido» (Opciones -> Impresora): activado por defecto.
 (async function initThermalLogoToggle() {

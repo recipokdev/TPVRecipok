@@ -14,6 +14,7 @@ const { ScaleManager } = require("./js/tpv/scale/scale-manager");
 const installWatchdog = require("./install_watchdog");
 // Apertura del cajon en Windows: cadena de programas auxiliares (diminuto + el de siempre): ver drawer_helpers.js
 const drawerHelpers = require("./drawer_helpers");
+const ticketRaster = require("./ticket_raster");
 // Diagnostico remoto (foto del equipo, boton «Enviar diagnostico», errores del proceso principal): ver diagnostics.js
 const diagnostics = require("./diagnostics");
 const { openDrawerViaHelpers } = drawerHelpers;
@@ -2097,7 +2098,7 @@ async function collectDiagSnapshot(reason) {
     av,
     smartAppControl: readSmartAppControlStateCached() || "?",
     printers,
-    helpers: diagnostics.describeHelperFiles(assetsDirForDiag(), ["open-drawer-lite.exe", "open-drawer.exe"]),
+    helpers: diagnostics.describeHelperFiles(assetsDirForDiag(), ["open-drawer-lite.exe", "open-drawer.exe", "raw-print.exe"]),
     installDir: path.dirname(process.execPath),
     locale: app.getLocale(),
     tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -3311,6 +3312,77 @@ async function createHiddenPrintWindow(html) {
   return win;
 }
 
+// ---------------------------------------------------------------------------------------------------------------------
+// Impresion DIRECTA por imagen (ESC/POS), solo Windows (2026-12-01, confiteriaochoa / Los_Remedios).
+// Una Bixolon SRP-350III con su driver oficial sacaba la pagina de prueba de Windows bien pero TODO lo del TPV en blanco (el driver grafico
+// no digeria lo que imprime Chromium; con la opcion de fuentes TrueType tampoco cambiaba). Con esta opcion (Opciones -> Impresora, apagada por
+// defecto) el ticket se dibuja como imagen de 1 bit y se manda tal cual a la cola de Windows como datos RAW con raw-print.exe: el driver grafico
+// no interviene y vale cualquier termica ESC/POS, incluso con el driver «Generic / Text Only». Sirve para ticket, cierre de caja y comanda.
+// ---------------------------------------------------------------------------------------------------------------------
+const DIRECT_RASTER_CFG_KEY = "ui.printDirectRaster";
+const DIRECT_RASTER_DOTS_CFG_KEY = "ui.printDirectDots";
+
+function isDirectRasterPrintEnabled() {
+  if (process.platform !== "win32") return false;
+  try {
+    return readCfg()[DIRECT_RASTER_CFG_KEY] === true;
+  } catch {
+    return false;
+  }
+}
+
+function rawPrintHelperPath() {
+  const assetsDir = app.isPackaged ? path.join(process.resourcesPath, "assets") : path.join(__dirname, "assets");
+  return path.join(assetsDir, "raw-print.exe");
+}
+
+function friendlyRawPrintError(code, stderr, deviceName) {
+  const detail = String(stderr || "").trim().slice(0, 200);
+  if (code === 3) return `No se pudo abrir la impresora «${deviceName}» (¿está instalada, encendida y bien conectada?)`;
+  if (code === 4 || code === 5 || code === 6) return `La impresora «${deviceName}» no aceptó los datos (${detail || "código " + code})`;
+  return detail || `error ${code}`;
+}
+
+// Manda unos bytes tal cual a una cola de Windows (datos RAW).
+function sendRawToWindowsPrinter(bytes, deviceName) {
+  return new Promise((resolve) => {
+    const helper = rawPrintHelperPath();
+    if (!fs.existsSync(helper)) return resolve({ ok: false, error: "Falta el programa auxiliar de impresión directa (raw-print.exe)" });
+    const tmp = path.join(os.tmpdir(), `tpv-raw-${Date.now()}-${Math.floor(Math.random() * 1e6)}.bin`);
+    try {
+      fs.writeFileSync(tmp, Buffer.from(bytes));
+    } catch (e) {
+      return resolve({ ok: false, error: "No se pudo preparar el trabajo: " + (e?.message || e) });
+    }
+    const done = (r) => {
+      try {
+        fs.unlinkSync(tmp);
+      } catch (_) {}
+      resolve(r);
+    };
+    try {
+      execFile(helper, [String(deviceName), tmp], { timeout: 20000, windowsHide: true }, (err, stdout, stderr) => {
+        if (!err) return done({ ok: true });
+        const code = typeof err.code === "number" ? err.code : null;
+        done({ ok: false, error: friendlyRawPrintError(code, stderr || err.message, deviceName) });
+      });
+    } catch (e) {
+      done({ ok: false, error: "No se pudo lanzar raw-print.exe: " + (e?.message || e) });
+    }
+  });
+}
+
+async function printTicketRasterWin(html, deviceName) {
+  try {
+    const dotsCfg = Number(readCfg()[DIRECT_RASTER_DOTS_CFG_KEY]);
+    const dots = [384, 448, 512, 576, 640].includes(dotsCfg) ? dotsCfg : ticketRaster.DEFAULT_DOTS;
+    const r = await ticketRaster.renderHtmlToEscPos(html, { createWindow: createHiddenPrintWindow, dots });
+    return await sendRawToWindowsPrinter(r.bytes, deviceName);
+  } catch (e) {
+    return { ok: false, error: e?.message || String(e) };
+  }
+}
+
 // --- IPC: obtener estado de guardias ---
 ipcMain.handle("tpv:getGuards", async (event) => {
   try {
@@ -3378,6 +3450,7 @@ async function printTicketHtmlNow(html, deviceName) {
   if (!deviceName) return { ok: false, error: "Falta deviceName" };
 
   if (process.platform === "win32") {
+    if (isDirectRasterPrintEnabled()) return printTicketRasterWin(html, deviceName);
     let win = null;
     try {
       win = await createHiddenPrintWindow(html);
@@ -4415,6 +4488,7 @@ ipcMain.handle("setup:testPosPrinter", async (_evt, { queueName } = {}) => {
           <div style="margin-top:10px;">${new Date().toLocaleString()}</div>
         </body></html>
       `;
+      if (isDirectRasterPrintEnabled()) return await printTicketRasterWin(html, target);
       win = await createHiddenPrintWindow(html);
 
       const r = await new Promise((resolve) => {
