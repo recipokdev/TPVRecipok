@@ -5,6 +5,12 @@
       "version": "actual",
       "date": "",
       "title": "",
+      "changes": []
+    },
+    {
+      "version": "0.2.79",
+      "date": "2026-12-01",
+      "title": "Release 0.2.79",
       "changes": [
         "ARREGLO: la impresión directa no funcionaba en la 0.2.78 porque el instalador no incluía su programa auxiliar (raw-print.exe). Ahora se incluye."
       ]
