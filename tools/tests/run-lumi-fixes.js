@@ -1262,6 +1262,55 @@ let kill = () => {};
       });
     } catch (e) { out.t28.error = String(e && e.message || e).slice(0, 300); }
 
+    // ---------- 29) panel «Opciones del ticket» tras cobrar: mientras la venta aun «Procesa», NO se cierra solo (cuenta segundos y avisa); al llegar el numero real arranca la cuenta atras
+    out.t29 = {};
+    try {
+      out.t29 = await win.evaluate(async () => {
+        const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+        const r = {};
+        const prevActive = MESAS_INLINE_ACTIVE, prevMax = POSTPAY_AWAIT_MAX_MS, realNow = Date.now;
+        const texto = () => String(document.getElementById("postPayAutoCloseText")?.textContent || "");
+        try {
+          MESAS_INLINE_ACTIVE = false;
+          closePostPayModal();
+          // a) vendiendo: abierto, SIN cierre automatico, y avisa de que se esta registrando
+          openPostPayModal({ docCode: POSTPAY_PENDING_DOC, total: 5, cambio: 1 });
+          await sleep(1300);
+          r.a = { abierto: isPostPayOpen(), esperando: __postPayAwaiting, cierreAuto: __postPayTimer !== null, texto: texto() };
+          // b) pasados 15 s avisa de que tarda mas de lo normal (se adelanta el reloj para no esperar)
+          const t0 = realNow.call(Date);
+          Date.now = () => t0 + 20000;
+          await sleep(1300);
+          r.b = { texto: texto() };
+          Date.now = realNow;
+          // c) llega el numero real: deja de esperar y arranca la cuenta atras de siempre
+          updatePostPayModal({ docCode: "S-77", total: 5, cambio: 1, enablePrint: true });
+          r.c = { esperando: __postPayAwaiting, cierreAuto: __postPayTimer !== null, doc: String(document.getElementById("postPayDoc")?.textContent || ""), texto: texto() };
+          closePostPayModal();
+          r.cerrado = { abierto: isPostPayOpen(), esperando: __postPayAwaiting, cierreAuto: __postPayTimer !== null };
+          // d) el resultado llega por openPostPayModal con el panel ya abierto (venta offline): tambien arranca el cierre
+          openPostPayModal({ docCode: POSTPAY_PENDING_DOC, total: 3, cambio: 0 });
+          openPostPayModal({ docCode: "OFF-1", total: 3, cambio: 0 });
+          r.d = { esperando: __postPayAwaiting, cierreAuto: __postPayTimer !== null, texto: texto() };
+          closePostPayModal();
+          // e) tope de seguridad: si el resultado no llega nunca, se cierra solo (aqui con 300 ms en vez de 90 s)
+          POSTPAY_AWAIT_MAX_MS = 300;
+          openPostPayModal({ docCode: POSTPAY_PENDING_DOC, total: 2, cambio: 0 });
+          await sleep(800);
+          r.e = { abierto: isPostPayOpen(), esperando: __postPayAwaiting };
+          // f) una venta normal (con numero desde el principio) conserva el cierre automatico de siempre
+          POSTPAY_AWAIT_MAX_MS = prevMax;
+          openPostPayModal({ docCode: "S-5", total: 2, cambio: 0 });
+          r.f = { esperando: __postPayAwaiting, cierreAuto: __postPayTimer !== null, texto: texto() };
+        } catch (e) { r.error = String(e && e.message || e).slice(0, 300); }
+        finally {
+          Date.now = realNow; POSTPAY_AWAIT_MAX_MS = prevMax; MESAS_INLINE_ACTIVE = prevActive;
+          try { closePostPayModal(); } catch (e) {}
+        }
+        return r;
+      });
+    } catch (e) { out.t29.error = String(e && e.message || e).slice(0, 300); }
+
     // ---------- limpieza
     await win.evaluate(async () => { await window.__clean(); });
     out.limpio = await win.evaluate(() => __loc());
@@ -1272,7 +1321,7 @@ let kill = () => {};
     try { await Promise.race([app.evaluate(({ session }) => session.defaultSession.flushStorageData()), sleep(4000)]); } catch {}
     console.log(JSON.stringify(out, null, 1));
     const ok = (name, cond, extra) => [name, !!cond, extra === undefined ? "" : typeof extra === "string" ? extra : JSON.stringify(extra)];
-    const t1 = out.t1 || {}, t2 = out.t2 || {}, t3 = out.t3 || {}, t4 = out.t4 || {}, t5 = out.t5 || {}, t6 = out.t6 || {}, t7 = out.t7 || {}, t8 = out.t8 || {}, t9 = out.t9 || {}, t10 = out.t10 || {}, t11 = out.t11 || {}, t12 = out.t12 || {}, t13 = out.t13 || {}, t14 = out.t14 || {}, t15 = out.t15 || {}, t16 = out.t16 || {}, t17 = out.t17 || {}, t18 = out.t18 || {}, t19 = out.t19 || {}, t20 = out.t20 || {}, t21 = out.t21 || {}, t22 = out.t22 || {}, t23 = out.t23 || {}, t24 = out.t24 || {}, t25 = out.t25 || {}, t26 = out.t26 || {}, t27 = out.t27 || {}, t28 = out.t28 || {};
+    const t1 = out.t1 || {}, t2 = out.t2 || {}, t3 = out.t3 || {}, t4 = out.t4 || {}, t5 = out.t5 || {}, t6 = out.t6 || {}, t7 = out.t7 || {}, t8 = out.t8 || {}, t9 = out.t9 || {}, t10 = out.t10 || {}, t11 = out.t11 || {}, t12 = out.t12 || {}, t13 = out.t13 || {}, t14 = out.t14 || {}, t15 = out.t15 || {}, t16 = out.t16 || {}, t17 = out.t17 || {}, t18 = out.t18 || {}, t19 = out.t19 || {}, t20 = out.t20 || {}, t21 = out.t21 || {}, t22 = out.t22 || {}, t23 = out.t23 || {}, t24 = out.t24 || {}, t25 = out.t25 || {}, t26 = out.t26 || {}, t27 = out.t27 || {}, t28 = out.t28 || {}, t29 = out.t29 || {};
     const c5 = t4.c5 || {}, c9 = t4.c9 || {}, c11 = t4.c11 || {};
     const verdict = require("./battery/verdict.js").emitVerdict([
       ok("La prueba terminó sin errores", !out.ERROR, out.ERROR || ""),
@@ -1364,6 +1413,10 @@ let kill = () => {};
       ok("27c) Un cliente que de verdad no tiene la funcion de packs (error 404) sigue dandola por no disponible", !t27.error && t27.cliente404 && t27.cliente404.unsupported === true && t27.cliente404.ready === false, t27),
       ok("28a) Avisos: uno corto dura lo de siempre (2,8 s los normales, 4,5 s los errores) y no cambia por llevar etiquetas HTML; uno largo (el de la impresora, ~150 letras) dura mucho mas (de 9 a 14 s) y nunca mas de 14 s", !t28.error && t28.valores && t28.valores.cortoOk >= 2800 && t28.valores.cortoOk <= 3000 && t28.valores.cortoErr === 4500 && t28.valores.largo >= 9000 && t28.valores.largo <= 14000 && t28.valores.enorme === 14000 && t28.valores.conHtml === t28.valores.cortoOk, t28),
       ok("28b) El aviso largo que sale en pantalla lleva esa duracion en su barra de tiempo", !t28.error && String(t28.enPantalla) === t28.valores.largo + "ms", t28),
+      ok("29a) Tras confirmar el cobro, mientras la venta aun «Procesa», el panel se queda abierto SIN cierre automatico y cuenta los segundos avisando de que no hay que volver a cobrar (antes se cerraba solo a los 20 s aunque no hubiera terminado)", !t29.error && t29.a && t29.a.abierto === true && t29.a.esperando === true && t29.a.cierreAuto === false && /Registrando la venta/.test(t29.a.texto) && /no vuelvas a cobrar/.test(t29.a.texto), t29),
+      ok("29b) Pasados 15 s sin resultado avisa de que tarda mas de lo normal y manda comprobar en «Tickets» antes de volver a cobrar", !t29.error && t29.b && /tarda más de lo normal/.test(t29.b.texto) && /Tickets/.test(t29.b.texto), t29),
+      ok("29c) Cuando llega el numero real del ticket deja de esperar, lo muestra y arranca la cuenta atras de cierre de siempre", !t29.error && t29.c && t29.c.esperando === false && t29.c.cierreAuto === true && t29.c.doc === "S-77" && /Se cerrará en/.test(t29.c.texto) && t29.cerrado && t29.cerrado.abierto === false && t29.cerrado.esperando === false && t29.cerrado.cierreAuto === false, t29),
+      ok("29d) Si el resultado llega con el panel ya abierto (venta offline) tambien arranca el cierre automatico; una venta con numero desde el principio lo conserva; y si el resultado no llega nunca (tope), se cierra solo", !t29.error && t29.d && t29.d.esperando === false && t29.d.cierreAuto === true && /Se cerrará en/.test(t29.d.texto) && t29.e && t29.e.abierto === false && t29.e.esperando === false && t29.f && t29.f.esperando === false && t29.f.cierreAuto === true, t29),
       ok("Al terminar las mesas de prueba quedan limpias", Array.isArray(out.limpio) && out.limpio.length === 0, out.limpio),
     ]);
     clearTimeout(hard); kill();

@@ -34374,6 +34374,7 @@ function getPostPayAutoCloseSeconds() {
 }
 
 function closePostPayModal() {
+  stopPostPayAwaiting();
   if (__postPayTimer) clearTimeout(__postPayTimer);
   if (__postPayCountdownTimer) clearInterval(__postPayCountdownTimer);
   __postPayTimer = null;
@@ -34395,12 +34396,86 @@ function closePostPayModal() {
   }
 }
 
+// Mientras la venta se registra en segundo plano el panel dice «Procesando…». Antes se cerraba solo a los 20 s AUNQUE la venta siguiera sin registrarse (servidor lento):
+// el cajero se quedaba sin saber si se habia cobrado (1-dic-2026). Ahora, mientras el resultado no llega, el panel NO se cierra solo: cuenta los segundos, avisa de que no
+// hay que volver a cobrar y, pasados 15 s, de que tarda mas de lo normal y que mire en «Tickets». Cuando llega el numero real arranca el cierre automatico de siempre.
+// (Si el cobro falla sale su cuadro de error y el panel se cierra; tope de seguridad: 90 s.)
+const POSTPAY_PENDING_DOC = "Procesando…";
+let POSTPAY_AWAIT_MAX_MS = 90000;
+let __postPayAwaiting = false;
+let __postPayAwaitTick = null;
+let __postPayAwaitCap = null;
+
+function stopPostPayAwaiting() {
+  __postPayAwaiting = false;
+  if (__postPayAwaitTick) clearInterval(__postPayAwaitTick);
+  if (__postPayAwaitCap) clearTimeout(__postPayAwaitCap);
+  __postPayAwaitTick = null;
+  __postPayAwaitCap = null;
+}
+
+function startPostPayAwaiting() {
+  stopPostPayAwaiting();
+  __postPayAwaiting = true;
+  const t0 = Date.now();
+  let reportedSlow = false;
+  const paint = () => {
+    const s = Math.floor((Date.now() - t0) / 1000);
+    // queda constancia en el servidor de los cobros que tardan (para saber cuantas veces pasa y con que clientes)
+    if (s >= 15 && !reportedSlow) {
+      reportedSlow = true;
+      try {
+        logFeatureWarn("COBRO", "cobro-lento", { reason: "sin-resultado-15s" });
+      } catch (_) {}
+    }
+    if (!postPayAutoCloseText) return;
+    postPayAutoCloseText.textContent =
+      s >= 15
+        ? `Registrando la venta (${s} s)... tarda más de lo normal. Antes de volver a cobrar, comprueba en «Tickets».`
+        : `Registrando la venta (${s} s)... no vuelvas a cobrar.`;
+  };
+  paint();
+  __postPayAwaitTick = setInterval(paint, 1000);
+  __postPayAwaitCap = setTimeout(() => {
+    if (__postPayAwaiting) closePostPayModal();
+  }, POSTPAY_AWAIT_MAX_MS);
+}
+
+// Arranca el cierre automatico del panel (cuenta atras de 20 s).
+function startPostPayAutoClose() {
+  const secs = Number(getPostPayAutoCloseSeconds() || 0);
+  if (!(secs > 0)) {
+    if (postPayAutoCloseText) postPayAutoCloseText.textContent = "";
+    return;
+  }
+
+  let left = secs;
+  if (postPayAutoCloseText) postPayAutoCloseText.textContent = `Se cerrará en ${left}s`;
+
+  if (__postPayCountdownTimer) clearInterval(__postPayCountdownTimer);
+  if (__postPayTimer) clearTimeout(__postPayTimer);
+
+  __postPayCountdownTimer = setInterval(() => {
+    left -= 1;
+    if (left <= 0) return;
+    if (postPayAutoCloseText) postPayAutoCloseText.textContent = `Se cerrará en ${left}s`;
+  }, 1000);
+
+  __postPayTimer = setTimeout(() => closePostPayModal(), secs * 1000);
+}
+
 function updatePostPayModal({ docCode, total, cambio, enablePrint }) {
   if (postPayDocEl) postPayDocEl.textContent = docCode || "—";
   if (postPayTotalEl) postPayTotalEl.textContent = euro2esUI(total);
   if (postPayChangeEl) postPayChangeEl.textContent = euro2esUI(cambio);
 
   if (enablePrint !== undefined) setPostPayPrintEnabled(!!enablePrint);
+
+  // Llego el resultado real: se deja de esperar y empieza el cierre automatico
+  if (__postPayAwaiting && docCode && docCode !== POSTPAY_PENDING_DOC) {
+    stopPostPayAwaiting();
+    if (isPostPayOpen()) startPostPayAutoClose();
+  }
 }
 
 function setPostPayPrintEnabled(enabled) {
@@ -34433,8 +34508,14 @@ function openPostPayModal({ docCode, total, cambio }) {
   // Siempre actualizamos contenido
   updatePostPayModal({ docCode, total, cambio });
 
-  // Si ya estaba abierto, NO tocar timers ni countdown
-  if (alreadyOpen) return;
+  // Si ya estaba abierto, NO tocar timers ni countdown (salvo que llegue ahora el resultado de una venta que se estaba esperando)
+  if (alreadyOpen) {
+    if (__postPayAwaiting && docCode && docCode !== POSTPAY_PENDING_DOC) {
+      stopPostPayAwaiting();
+      startPostPayAutoClose();
+    }
+    return;
+  }
 
   postPayOverlay.classList.remove("hidden");
 
@@ -34470,28 +34551,14 @@ function openPostPayModal({ docCode, total, cambio }) {
     }
   };
 
-  // autocierre SOLO al abrir por primera vez
-  const secs = Number(getPostPayAutoCloseSeconds() || 0);
-  if (!(secs > 0)) {
-    if (postPayAutoCloseText) postPayAutoCloseText.textContent = "";
+  // venta aun registrandose en segundo plano: NO se cierra sola (ver arriba)
+  if (docCode === POSTPAY_PENDING_DOC) {
+    startPostPayAwaiting();
     return;
   }
 
-  let left = secs;
-  if (postPayAutoCloseText)
-    postPayAutoCloseText.textContent = `Se cerrará en ${left}s`;
-
-  if (__postPayCountdownTimer) clearInterval(__postPayCountdownTimer);
-  if (__postPayTimer) clearTimeout(__postPayTimer);
-
-  __postPayCountdownTimer = setInterval(() => {
-    left -= 1;
-    if (left <= 0) return;
-    if (postPayAutoCloseText)
-      postPayAutoCloseText.textContent = `Se cerrará en ${left}s`;
-  }, 1000);
-
-  __postPayTimer = setTimeout(() => closePostPayModal(), secs * 1000);
+  // autocierre SOLO al abrir por primera vez
+  startPostPayAutoClose();
 }
 
 // ===== [09] Opciones (panel principal) =====
@@ -51122,6 +51189,9 @@ async function processConfirmedSale(ctx) {
     // venta fallida con lo que el operario este montando ahora mismo. En su
     // lugar, se recupera como un aparcado nuevo para poder revisarlo y
     // volver a cobrarlo cuando quieran, sin tocar el carrito actual.
+    try {
+      if (__postPayAwaiting) closePostPayModal();
+    } catch {}
     let recoveredTicket = null;
     if (!saleCommitted) {
       // El cobro optimista de la mesa (ver applyOptimisticMesaCobrada, mas
@@ -56939,7 +57009,7 @@ async function openPayModal(total) {
             : null;
 
           window.__POSTPAY_PENDING__ = {
-            docCode: "Procesando…",
+            docCode: POSTPAY_PENDING_DOC,
             total: result.total,
             cambio: result.cambio,
             printDraft: pendingDraft,
