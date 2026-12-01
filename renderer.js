@@ -36813,7 +36813,7 @@ const OPT_STD = {
   thermalLogoToggle: true, // Logo en blanco y negro nítido
   directPrintToggle: false, // Impresión directa (térmica)
   directPrintDotsSelect: "auto", // Ancho de la impresión directa
-  directPrintScaleSelect: "1", // Tamaño de letra de la impresión directa
+  directPrintScaleSelect: "1.1", // Tamaño de letra de la impresión directa
   autoPrintToggle: true, // Imprimir al cobrar
   scaleChargeUnitSelect: "g", // Cobrar en
   scaleConsumeModeSelect: "continuous", // Modo
@@ -69908,14 +69908,14 @@ initKioskToggle();
   if (scaleEl) {
     try {
       const sc = Number(await window.TPV_CFG?.get?.("ui.printDirectScale"));
-      scaleEl.value = sc === 1.1 || sc === 1.2 ? String(sc) : "1";
+      scaleEl.value = sc === 1.2 || sc === 1.35 ? String(sc) : "1.1";
     } catch {
-      scaleEl.value = "1";
+      scaleEl.value = "1.1";
     }
     scaleEl.addEventListener("change", async () => {
       const v = Number(scaleEl.value);
       try {
-        await window.TPV_CFG?.set?.("ui.printDirectScale", v === 1.1 || v === 1.2 ? v : 1);
+        await window.TPV_CFG?.set?.("ui.printDirectScale", v === 1.2 || v === 1.35 ? v : 1.1);
       } catch (e) {
         console.warn("No se pudo guardar el tamaño de letra de la impresión directa:", e);
       }

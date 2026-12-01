@@ -3419,7 +3419,8 @@ async function printTicketRasterWin(html, deviceName) {
     let dots = [384, 448, 512, 576, 640].includes(dotsCfg) ? dotsCfg : null;
     if (!dots) dots = (await detectPrinterDots(deviceName)) || ticketRaster.DEFAULT_DOTS;
     const scaleCfg = Number(readCfg()[DIRECT_RASTER_SCALE_CFG_KEY]);
-    const textScale = [1.1, 1.2].includes(scaleCfg) ? scaleCfg : 1;
+    // «Normal» = 1,1: con 1,0 el ticket directo salia un poco mas pequeno que el del driver normal (foto de Sergi, POS-80C, 1-dic-2026).
+    const textScale = [1.2, 1.35].includes(scaleCfg) ? scaleCfg : 1.1;
     const r = await ticketRaster.renderHtmlToEscPos(html, { createWindow: createHiddenPrintWindow, dots, textScale });
     return await sendRawToWindowsPrinter(r.bytes, deviceName);
   } catch (e) {

@@ -144,7 +144,7 @@ if (process.platform === "win32") {
     check("main.js solo usa de ticket_raster cosas que existen (renderHtmlToEscPos, DEFAULT_DOTS, dotsFromPrinterWidth...)", usados.length >= 3 && faltan.length === 0, { usados: Array.from(new Set(usados)), faltan });
     check("La detección del ancho no puede lanzar excepciones en el proceso principal (el callback va protegido con try/catch)", /execFile\(\s*"powershell\.exe"[\s\S]{0,600}\(err, stdout\) => \{\s*try \{/.test(main));
   }
-  check("main.js: el tamaño de letra de la impresion directa se lee de la configuracion (1,1 / 1,2)", main.includes("[1.1, 1.2].includes(scaleCfg)"));
+  check("main.js: el tamaño de letra de la impresion directa se lee de la configuracion (1,2 / 1,35; normal = 1,1)", main.includes("[1.2, 1.35].includes(scaleCfg)"));
   check("main.js: la opcion viene apagada de fabrica (solo true la activa) y solo existe en Windows", /return readCfg\(\)\[DIRECT_RASTER_CFG_KEY\] === true;/.test(main) && /if \(process\.platform !== "win32"\) return false;/.test(main));
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
   check("El instalador incluye raw-print.exe junto a los programas del cajon", (pkg.build.win.extraResources || []).some((x) => x.from === "assets/raw-print.exe"));
