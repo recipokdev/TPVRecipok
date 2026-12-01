@@ -32523,6 +32523,20 @@ async function apiCloseCashInFS() {
   return resp ?? { ok: true };
 }
 
+// Terminal que se elige solo al arrancar (2026-12-01, peticion de Sergi): el que se guardo la ultima vez (o, de un arranque anterior, el de localStorage). Si NO hay
+// ninguno guardado, solo se elige solo cuando el equipo tiene UN unico terminal; con varios se devuelve null y el arranque ensena el menu de terminales para que lo elija
+// la persona (la primera vez). Antes entraba siempre en el primero y habia que cambiar de terminal a mano. La eleccion se guarda y las siguientes veces no se pregunta.
+function pickTerminalForStartup(savedIds = []) {
+  const list = Array.isArray(terminals) ? terminals : [];
+  for (const id of savedIds) {
+    const key = String(id || "").trim();
+    if (!key) continue;
+    const t = list.find((x) => String(x?.id) === key);
+    if (t) return t;
+  }
+  return list.length === 1 ? list[0] : null;
+}
+
 async function ensureTerminalAgentDefaults({ refresh = false } = {}) {
   if (refresh) {
     try {
@@ -32553,15 +32567,12 @@ async function ensureTerminalAgentDefaults({ refresh = false } = {}) {
       savedLs = (localStorage.getItem("tpv_terminal") || "").trim();
     } catch {}
 
-    const pickTerminal =
-      (savedIdtpv &&
-        terminals?.find((t) => String(t.id) === String(savedIdtpv))) ||
-      (savedLs && terminals?.find((t) => String(t.id) === String(savedLs))) ||
-      terminals?.[0] ||
-      null;
+    const pickTerminal = pickTerminalForStartup([savedIdtpv, savedLs]);
+    // Con VARIOS terminales y ninguno guardado no se elige ninguno ni se cae a «demo»: el arranque ensena el menu de terminales.
+    const realTerminals = Array.isArray(terminals) ? terminals.filter((t) => String(t?.id || "") !== "demo") : [];
 
     if (pickTerminal) setCurrentTerminal(pickTerminal);
-    else setCurrentTerminal({ id: "demo", name: "TPV demo" });
+    else if (realTerminals.length <= 1) setCurrentTerminal({ id: "demo", name: "TPV demo" });
   }
 
   // 2) agente: CFG -> LS -> primero del terminal
@@ -32909,10 +32920,7 @@ async function autoSelectTerminalAndAgentIfPossible() {
 
   // 1) Terminal
   if (!currentTerminal) {
-    const pick =
-      (savedIdtpv &&
-        terminals.find((t) => String(t.id) === String(savedIdtpv))) ||
-      (terminals.length ? terminals[0] : null);
+    const pick = pickTerminalForStartup([savedIdtpv]);
 
     if (pick) setCurrentTerminal(pick);
   }

@@ -1311,6 +1311,51 @@ let kill = () => {};
       });
     } catch (e) { out.t29.error = String(e && e.message || e).slice(0, 300); }
 
+    // ---------- 30) primer arranque con VARIOS terminales: no se entra solo en el primero (se ensena el menu); con uno solo o con uno guardado, como siempre
+    out.t30 = {};
+    try {
+      out.t30 = await win.evaluate(async () => {
+        const r = {};
+        const prevTerm = currentTerminal, prevTerminals = terminals, prevAgent = currentAgent;
+        const prevCfg = await window.TPV_CFG.get("tpv.idtpv");
+        let prevLs = null; try { prevLs = localStorage.getItem("tpv_terminal"); } catch (e) {}
+        const setSaved = async (v) => { await window.TPV_CFG.set("tpv.idtpv", v); try { if (v) localStorage.setItem("tpv_terminal", v); else localStorage.removeItem("tpv_terminal"); } catch (e) {} };
+        try {
+          const dos = [{ id: "1", name: "Terminal 1" }, { id: "2", name: "Terminal 2" }];
+          r.hayVarios = Array.isArray(terminals) && terminals.length >= 2;
+          terminals = dos;
+          // a) varios terminales y NINGUNO guardado: no se elige ninguno (el arranque ensena el menu) y tampoco se cae a «demo»
+          await setSaved(""); currentTerminal = null; currentAgent = null;
+          await autoSelectTerminalAndAgentIfPossible();
+          const trasAuto = currentTerminal ? String(currentTerminal.id) : null;
+          currentTerminal = null;
+          await ensureTerminalAgentDefaults();
+          r.sinGuardado = { trasAuto, trasDefaults: currentTerminal ? String(currentTerminal.id) : null };
+          // b) hay uno guardado (el 2): se entra en ese, como siempre, sin preguntar
+          await setSaved("2"); currentTerminal = null; currentAgent = null;
+          await autoSelectTerminalAndAgentIfPossible();
+          r.guardado = { id: currentTerminal ? String(currentTerminal.id) : null };
+          // c) lo guardado ya no existe (terminal borrado) y hay varios: se pregunta, no se entra en el primero
+          await setSaved("999"); currentTerminal = null; currentAgent = null;
+          await autoSelectTerminalAndAgentIfPossible();
+          r.guardadoInexistente = { id: currentTerminal ? String(currentTerminal.id) : null };
+          // d) UN solo terminal y nada guardado: se entra solo en ese (no hay nada que elegir)
+          terminals = [dos[0]];
+          await setSaved(""); currentTerminal = null; currentAgent = null;
+          await autoSelectTerminalAndAgentIfPossible();
+          r.unico = { id: currentTerminal ? String(currentTerminal.id) : null };
+          // e) la regla comun
+          terminals = dos;
+          r.regla = { vacio: pickTerminalForStartup([]) === null, guardado: pickTerminalForStartup(["", "2"])?.id, ls: pickTerminalForStartup(["", "", "1"])?.id };
+        } catch (e) { r.error = String(e && e.message || e).slice(0, 300); }
+        finally {
+          terminals = prevTerminals; currentTerminal = prevTerm; currentAgent = prevAgent;
+          try { await window.TPV_CFG.set("tpv.idtpv", prevCfg == null ? "" : prevCfg); if (prevLs === null) localStorage.removeItem("tpv_terminal"); else localStorage.setItem("tpv_terminal", prevLs); } catch (e) {}
+        }
+        return r;
+      });
+    } catch (e) { out.t30.error = String(e && e.message || e).slice(0, 300); }
+
     // ---------- limpieza
     await win.evaluate(async () => { await window.__clean(); });
     out.limpio = await win.evaluate(() => __loc());
@@ -1321,7 +1366,7 @@ let kill = () => {};
     try { await Promise.race([app.evaluate(({ session }) => session.defaultSession.flushStorageData()), sleep(4000)]); } catch {}
     console.log(JSON.stringify(out, null, 1));
     const ok = (name, cond, extra) => [name, !!cond, extra === undefined ? "" : typeof extra === "string" ? extra : JSON.stringify(extra)];
-    const t1 = out.t1 || {}, t2 = out.t2 || {}, t3 = out.t3 || {}, t4 = out.t4 || {}, t5 = out.t5 || {}, t6 = out.t6 || {}, t7 = out.t7 || {}, t8 = out.t8 || {}, t9 = out.t9 || {}, t10 = out.t10 || {}, t11 = out.t11 || {}, t12 = out.t12 || {}, t13 = out.t13 || {}, t14 = out.t14 || {}, t15 = out.t15 || {}, t16 = out.t16 || {}, t17 = out.t17 || {}, t18 = out.t18 || {}, t19 = out.t19 || {}, t20 = out.t20 || {}, t21 = out.t21 || {}, t22 = out.t22 || {}, t23 = out.t23 || {}, t24 = out.t24 || {}, t25 = out.t25 || {}, t26 = out.t26 || {}, t27 = out.t27 || {}, t28 = out.t28 || {}, t29 = out.t29 || {};
+    const t1 = out.t1 || {}, t2 = out.t2 || {}, t3 = out.t3 || {}, t4 = out.t4 || {}, t5 = out.t5 || {}, t6 = out.t6 || {}, t7 = out.t7 || {}, t8 = out.t8 || {}, t9 = out.t9 || {}, t10 = out.t10 || {}, t11 = out.t11 || {}, t12 = out.t12 || {}, t13 = out.t13 || {}, t14 = out.t14 || {}, t15 = out.t15 || {}, t16 = out.t16 || {}, t17 = out.t17 || {}, t18 = out.t18 || {}, t19 = out.t19 || {}, t20 = out.t20 || {}, t21 = out.t21 || {}, t22 = out.t22 || {}, t23 = out.t23 || {}, t24 = out.t24 || {}, t25 = out.t25 || {}, t26 = out.t26 || {}, t27 = out.t27 || {}, t28 = out.t28 || {}, t29 = out.t29 || {}, t30 = out.t30 || {};
     const c5 = t4.c5 || {}, c9 = t4.c9 || {}, c11 = t4.c11 || {};
     const verdict = require("./battery/verdict.js").emitVerdict([
       ok("La prueba terminó sin errores", !out.ERROR, out.ERROR || ""),
@@ -1417,6 +1462,9 @@ let kill = () => {};
       ok("29b) Pasados 15 s sin resultado avisa de que tarda mas de lo normal y manda comprobar en «Tickets» antes de volver a cobrar", !t29.error && t29.b && /tarda más de lo normal/.test(t29.b.texto) && /Tickets/.test(t29.b.texto), t29),
       ok("29c) Cuando llega el numero real del ticket deja de esperar, lo muestra y arranca la cuenta atras de cierre de siempre", !t29.error && t29.c && t29.c.esperando === false && t29.c.cierreAuto === true && t29.c.doc === "S-77" && /Se cerrará en/.test(t29.c.texto) && t29.cerrado && t29.cerrado.abierto === false && t29.cerrado.esperando === false && t29.cerrado.cierreAuto === false, t29),
       ok("29d) Si el resultado llega con el panel ya abierto (venta offline) tambien arranca el cierre automatico; una venta con numero desde el principio lo conserva; y si el resultado no llega nunca (tope), se cierra solo", !t29.error && t29.d && t29.d.esperando === false && t29.d.cierreAuto === true && /Se cerrará en/.test(t29.d.texto) && t29.e && t29.e.abierto === false && t29.e.esperando === false && t29.f && t29.f.esperando === false && t29.f.cierreAuto === true, t29),
+      ok("30a) Primer arranque con VARIOS terminales y ninguno guardado: no se entra solo en el primero ni se cae a «demo» (el arranque ensena el menu de terminales para elegir)", !t30.error && t30.sinGuardado && t30.sinGuardado.trasAuto === null && t30.sinGuardado.trasDefaults === null, t30),
+      ok("30b) Con un terminal guardado se entra en ese, como siempre (no se vuelve a preguntar); si el guardado ya no existe y hay varios, se pregunta", !t30.error && t30.guardado && t30.guardado.id === "2" && t30.guardadoInexistente && t30.guardadoInexistente.id === null, t30),
+      ok("30c) Con UN solo terminal y nada guardado se entra solo en ese (no hay nada que elegir); la regla comun lo confirma", !t30.error && t30.unico && t30.unico.id === "1" && t30.regla && t30.regla.vacio === true && t30.regla.guardado === "2" && t30.regla.ls === "1", t30),
       ok("Al terminar las mesas de prueba quedan limpias", Array.isArray(out.limpio) && out.limpio.length === 0, out.limpio),
     ]);
     clearTimeout(hard); kill();

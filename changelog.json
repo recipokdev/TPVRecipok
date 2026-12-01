@@ -9,7 +9,8 @@
         "MEJORA: los avisos que salen abajo a la izquierda ahora duran según lo largo que sea el texto: los cortos igual que siempre y los largos (como el de la impresora) el tiempo necesario para poder leerlos.",
         "MEJORA: la impresión directa ya no puede quedarse esperando si la ventana que dibuja el ticket se cuelga: falla con un mensaje y deja pasar los siguientes trabajos.",
         "ARREGLO: una instalación nueva del TPV ya arranca siempre con el modo kiosco apagado (se ve la barra de tareas) y con los productos rellenando el ancho. Antes, según lo que tardara en arrancar, podía quedar encendido.",
-        "MEJORA: si un cobro tarda en registrarse, el panel que sale tras cobrar ya no se cierra solo mientras dice «Procesando…»: cuenta los segundos, avisa de que no hay que volver a cobrar y, pasados 15 s, de que tarda más de lo normal y que se compruebe en «Tickets». Cuando llega el número del ticket se muestra y el panel se cierra como siempre."
+        "MEJORA: si un cobro tarda en registrarse, el panel que sale tras cobrar ya no se cierra solo mientras dice «Procesando…»: cuenta los segundos, avisa de que no hay que volver a cobrar y, pasados 15 s, de que tarda más de lo normal y que se compruebe en «Tickets». Cuando llega el número del ticket se muestra y el panel se cierra como siempre.",
+        "MEJORA: al abrir el TPV por primera vez en un equipo con varios terminales, ahora sale el menú para elegir el terminal en vez de entrar siempre en el primero. La elección se guarda y las siguientes veces entra directamente en el terminal elegido."
       ]
     },
     {
