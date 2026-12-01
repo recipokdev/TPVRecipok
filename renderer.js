@@ -37630,6 +37630,75 @@ optionsChangeComandaPrinterBtn?.addEventListener("click", async () => {
   }
 });
 
+// ===== [09b] Asistente tras la prueba de impresion (Windows) =====
+// 2026-12-01 (Bixolon SRP-350III de confiteriaochoa): Windows da el trabajo por entregado aunque el papel salga EN BLANCO, asi que el TPV no puede saber si la
+// prueba ha salido bien; solo lo sabe quien esta delante. Se le pregunta y, si dice que no, se ofrece la «impresion directa» (ticket como imagen ESC/POS sin pasar
+// por el driver grafico) en un paso: se activa, se repite la prueba y, si tampoco sale bien, se vuelve a desactivar para no dejar nada cambiado.
+const DIRECT_PRINT_CFG_KEY = "ui.printDirectRaster";
+async function setDirectPrintEnabled(v) {
+  try {
+    await window.TPV_CFG?.set?.(DIRECT_PRINT_CFG_KEY, !!v);
+  } catch (e) {
+    console.warn("No se pudo guardar la impresión directa:", e);
+  }
+  const el = document.getElementById("directPrintToggle");
+  if (el) el.checked = !!v;
+}
+async function askPrinterTestOutcome(retest) {
+  try {
+    if (isLinux()) return;
+    if (TPV_E2E_MODE && !window.__TPV_FORCE_PRINTER_WIZARD) return; // las pruebas automaticas no tienen quien mire el papel
+    const first = await confirmModal(
+      "¿Ha salido bien la prueba?",
+      "Mira el papel de la impresora: debe verse el texto de prueba.\n\nSi ha salido en blanco o cortada, pulsa «No» y lo probamos de otra forma.",
+      { okButtonText: "Sí, ha salido bien", middleButtonText: "No, sale en blanco o cortada", middleButtonResult: "no" },
+    );
+    if (first !== "no") return;
+
+    let direct = false;
+    try {
+      direct = (await window.TPV_CFG?.get?.(DIRECT_PRINT_CFG_KEY)) === true;
+    } catch {}
+    if (direct) {
+      await confirmModal(
+        "Sigue sin salir bien",
+        "La impresión directa ya estaba activada.\n\nPrueba a elegir otra impresora en Opciones → Impresora, o instala el controlador oficial del fabricante. Si sigue igual, pulsa «Enviar diagnóstico a soporte» en Opciones → Actualización y lo revisamos.",
+        { okButtonText: "Entendido", hideCancel: true },
+      );
+      return;
+    }
+
+    const go = await confirmModal(
+      "Probar con impresión directa",
+      "Puede ser el controlador de Windows de esa impresora. La impresión directa manda el ticket a la impresora como imagen, sin pasar por el controlador (sirve para impresoras térmicas).\n\nSe aplicará a todas las impresiones de este equipo (tickets, cierre de caja y comandas). ¿La activo y repito la prueba?",
+      { okButtonText: "Activar y probar" },
+    );
+    if (go !== true) return;
+
+    await setDirectPrintEnabled(true);
+    toast?.("Enviando prueba con impresión directa...", "info", "Impresión");
+    const rr = await retest();
+    if (!rr || !rr.ok) {
+      await setDirectPrintEnabled(false);
+      toast?.("No se pudo imprimir la prueba: " + (rr?.error || "desconocido") + ". He dejado la impresión directa desactivada.", "err", "Impresión");
+      return;
+    }
+    const second = await confirmModal(
+      "¿Ha salido bien ahora?",
+      "Mira el papel: debe verse el texto de prueba.",
+      { okButtonText: "Sí, dejarlo así", middleButtonText: "No, sigue mal", middleButtonResult: "no" },
+    );
+    if (second === true) {
+      toast?.("Impresión directa activada ✅ (puedes cambiarla en Opciones → Impresora)", "ok", "Impresión");
+    } else {
+      await setDirectPrintEnabled(false);
+      toast?.("He vuelto a desactivar la impresión directa. Envía el diagnóstico a soporte (Opciones → Actualización) para revisarlo.", "warn", "Impresión");
+    }
+  } catch (e) {
+    console.warn("askPrinterTestOutcome:", e);
+  }
+}
+
 // ===== [09] Opciones impresora: prueba de impresion =====
 document
   .getElementById("optionsTestPrinterBtn")
@@ -37695,6 +37764,7 @@ document
       }
 
       toast?.("Prueba enviada ✅", "ok", "Impresión");
+      await askPrinterTestOutcome(() => window.TPV_PRINT.printTicket({ html, deviceName: printerName }));
       openOptions?.();
     } catch (e) {
       console.warn(e);
@@ -37750,6 +37820,7 @@ document
       }
 
       toast?.("Prueba de comanda enviada ✅", "ok", "Impresión");
+      await askPrinterTestOutcome(() => window.TPV_PRINT.printTicket({ html, deviceName: printerName }));
       openOptions?.();
     } catch (e) {
       console.warn(e);

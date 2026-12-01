@@ -46,9 +46,26 @@ function serverLimitsOk(obj) {
     helpers: [{ name: "open-drawer-lite.exe", exists: true, size: 5632, day: "2026-11-19" }, { name: "open-drawer.exe", exists: false }],
     installDir: "C:\\Users\\Maria Lopez\\AppData\\Local\\Programs\\tpvrecipok", locale: "es", tz: "Europe/Madrid", drawer: big,
   });
-  check("La foto cumple los limites del servidor (textos <= 240 y <= 25 claves) aunque los datos sean enormes", serverLimitsOk(snap) && Object.keys(snap).length <= 19, `${Object.keys(snap).length} claves`); // 19 con smartAppControl; el informe del boton llega a 24 de las 25 que admite el servidor: una de margen
+  check("La foto cumple los limites del servidor (textos <= 240 y <= 25 claves) aunque los datos sean enormes", serverLimitsOk(snap) && Object.keys(snap).length <= 20, `${Object.keys(snap).length} claves`); // 20 con printerIssues (1-dic-2026; el informe del boton suma 5 mas = 25, el tope); el informe del boton llega a 24 de las 25 que admite el servidor: una de margen
   const reportShape = { ...snap, log: Array.from({ length: 18 }, () => "l".repeat(230)), events: Array.from({ length: 10 }, () => "e".repeat(230)), slug: "x", currentVersion: "0.2.69", requestIp: "1.2.3.4" };
   check("El informe del boton (foto + registro + avisos + campos del servidor) tambien cabe: <= 25 claves y textos <= 240", serverLimitsOk(reportShape) && Object.keys(reportShape).length <= 25, `${Object.keys(reportShape).length} claves`);
+  {
+    // Caso real (confiteriaochoa, 1-dic-2026): «BARRA ABAJO» con driver «Generic / Text Only» en USB001 (sin conexion) y la Bixolon con su driver en USB002
+    const lst = [
+      { name: "Microsoft Print to PDF", driver: "Microsoft Print To PDF", port: "PORTPROMPT:", status: "Normal", offline: false },
+      { name: "Generic / Text Only", driver: "Generic / Text Only", port: "USB002", status: "Normal", offline: false },
+      { name: "COMANDAS ARRIBA", driver: "Generic / Text Only", port: "192.168.0.92", status: "Offline", offline: false },
+      { name: "BARRA ABAJO", driver: "Generic / Text Only", port: "USB001", status: "Normal", offline: true },
+      { name: "BIXOLON SRP-350III", driver: "BIXOLON SRP-350III", port: "USB002", status: "Normal", offline: false },
+      { name: "Adobe PDF", driver: "Adobe PDF Converter", port: "Documents*.pdf", status: "Normal", offline: false },
+    ];
+    const issues = dg.describePrinterIssues(lst);
+    check("Problemas de impresoras: avisa de driver generico y de cola sin conexion en las reales («BARRA ABAJO:driver-generico+sin-conexion»), sin tocar las virtuales (PDF) ni la Bixolon sana", /BARRA ABAJO:driver-generico\+sin-conexion/.test(issues) && /COMANDAS ARRIBA:driver-generico\+sin-conexion/.test(issues) && !/PDF/.test(issues) && !/BIXOLON/.test(issues), issues);
+    check("Sin lista de impresoras (no se pudo consultar) dice «?»; con todas sanas dice «ninguno»", dg.describePrinterIssues([]) === "?" && dg.describePrinterIssues([lst[4]]) === "ninguno");
+    const sn = dg.buildSnapshot({ printers: lst.map((p) => ({ name: p.name, state: "ok" })), printerDetails: lst, appVersion: "0.2.78" });
+    check("«printers» lleva el driver y el puerto de las reales («BARRA ABAJO[ok] Generic / Text Only@USB001»), las reales primero y las virtuales sin driver", /BARRA ABAJO\[ok\] Generic \/ Text Only@USB001/.test(sn.printers) && /BIXOLON SRP-350III\[ok\] BIXOLON SRP-350III@USB002/.test(sn.printers) && !/Print To PDF@/.test(sn.printers) && sn.printers.length <= 230 && sn.printers.indexOf("BARRA ABAJO") < sn.printers.indexOf("Microsoft Print to PDF"), sn.printers);
+    check("Sin los detalles de Windows (otro sistema o fallo de PowerShell) la foto sale igual que antes (nombre[estado]) y printerIssues = «?»", (() => { const s0 = dg.buildSnapshot({ printers: [{ name: "X", state: "ok" }] }); return s0.printers === "X[ok]" && s0.printerIssues === "?"; })());
+  }
   check("La foto pesa poco (menos de 3 KB)", JSON.stringify(snap).length < 3000, String(JSON.stringify(snap).length));
   check("La foto no lleva el nombre de usuario de Windows (la ruta de instalacion va saneada)", !/Maria|Lopez/.test(JSON.stringify(snap)) && /<usuario>/.test(snap.installDir), snap.installDir);
   check("Resume impresoras (maximo 8), programas auxiliares (FALTA si no estan), pantallas y memoria", /open-drawer-lite\.exe 5632B 2026-11-19/.test(snap.helpers) && /open-drawer\.exe FALTA/.test(snap.helpers) && snap.displays === "1920x1080@1 | 1920x1080@1" && snap.ramGb === 8 && snap.diskFreeGb === 40, JSON.stringify(snap).slice(0, 400));

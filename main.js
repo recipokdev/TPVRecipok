@@ -2049,6 +2049,39 @@ function assetsDirForDiag() {
   return app.isPackaged ? path.join(process.resourcesPath, "assets") : path.join(__dirname, "assets");
 }
 
+// Driver, puerto y estado de cada cola de impresion de Windows (Get-Printer). Solo lectura; si no se puede consultar devuelve [].
+function listWindowsPrinterDetails() {
+  if (process.platform !== "win32") return Promise.resolve([]);
+  return new Promise((resolve) => {
+    const script =
+      "$ErrorActionPreference='SilentlyContinue';" +
+      "Get-Printer | Select-Object Name,DriverName,PortName,@{n='Status';e={[string]$_.PrinterStatus}},WorkOffline | ConvertTo-Json -Compress";
+    try {
+      execFile(
+        "powershell.exe",
+        ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script],
+        { timeout: 9000, windowsHide: true, maxBuffer: 1024 * 1024 },
+        (err, stdout) => {
+          try {
+            if (err) return resolve([]);
+            let j = JSON.parse(String(stdout || "").trim() || "[]");
+            if (!Array.isArray(j)) j = [j];
+            resolve(
+              j
+                .filter((x) => x && x.Name)
+                .map((x) => ({ name: String(x.Name), driver: String(x.DriverName || ""), port: String(x.PortName || ""), status: String(x.Status || ""), offline: x.WorkOffline === true })),
+            );
+          } catch (_) {
+            resolve([]);
+          }
+        },
+      );
+    } catch (_) {
+      resolve([]);
+    }
+  });
+}
+
 async function collectDiagSnapshot(reason) {
   let printers = [];
   try {
@@ -2059,6 +2092,10 @@ async function collectDiagSnapshot(reason) {
       ]);
       printers = (list || []).map((p) => ({ name: p.name, state: diagnostics.decodePrinterStatus(p.status) }));
     }
+  } catch (_) {}
+  let printerDetails = [];
+  try {
+    printerDetails = await listWindowsPrinterDetails();
   } catch (_) {}
   let diskFree = NaN;
   let tempFree = NaN;
@@ -2098,6 +2135,7 @@ async function collectDiagSnapshot(reason) {
     av,
     smartAppControl: readSmartAppControlStateCached() || "?",
     printers,
+    printerDetails,
     helpers: diagnostics.describeHelperFiles(assetsDirForDiag(), ["open-drawer-lite.exe", "open-drawer.exe", "raw-print.exe"]),
     installDir: path.dirname(process.execPath),
     locale: app.getLocale(),

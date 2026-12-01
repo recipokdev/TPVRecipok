@@ -1131,6 +1131,59 @@ let kill = () => {};
       });
     } catch (e) { out.t25.error = String(e && e.message || e).slice(0, 300); }
 
+    // ---------- 26) asistente tras la prueba de impresion: «¿ha salido bien?» -> si no, ofrece la impresion directa, repite la prueba y la deja o la vuelve a quitar
+    out.t26 = {};
+    try {
+      out.t26 = await win.evaluate(async () => {
+        const r = {};
+        const realConfirm = window.confirmModal, realToast = window.toast;
+        const prev = await window.TPV_CFG.get("ui.printDirectRaster");
+        const asked = [];
+        // respuestas guiadas: cada llamada a confirmModal consume la siguiente
+        const guion = (resp) => { let i = 0; window.confirmModal = async (title) => { asked.push(title); return resp[i++]; }; };
+        const estado = async () => ({ cfg: (await window.TPV_CFG.get("ui.printDirectRaster")) === true, check: !!document.getElementById("directPrintToggle")?.checked });
+        window.toast = function () { return undefined; };
+        let reintentos = 0;
+        const retestOk = async () => { reintentos += 1; return { ok: true }; };
+        const retestMal = async () => { reintentos += 1; return { ok: false, error: "fallo simulado" }; };
+        try {
+          // a) «Sí, ha salido bien»: no se toca nada ni se repite la prueba
+          await window.setDirectPrintEnabled(false); asked.length = 0; reintentos = 0;
+          guion([true]); await window.askPrinterTestOutcome(retestOk);
+          r.a = { preguntas: asked.length, reintentos, ...(await estado()) };
+          // b) «No» y la directa YA estaba activada: solo un aviso con otros consejos, sin cambiar nada
+          await window.setDirectPrintEnabled(true); asked.length = 0; reintentos = 0;
+          guion(["no", true]); await window.askPrinterTestOutcome(retestOk);
+          r.b = { preguntas: asked.length, reintentos, ...(await estado()) };
+          // c) «No», acepta activar, repite la prueba y esta vez «Sí»: queda activada
+          await window.setDirectPrintEnabled(false); asked.length = 0; reintentos = 0;
+          guion(["no", true, true]); await window.askPrinterTestOutcome(retestOk);
+          r.c = { preguntas: asked.length, reintentos, ...(await estado()) };
+          // d) «No», acepta, repite y sigue mal: se vuelve a desactivar (no se deja nada cambiado)
+          await window.setDirectPrintEnabled(false); asked.length = 0; reintentos = 0;
+          guion(["no", true, "no"]); await window.askPrinterTestOutcome(retestOk);
+          r.d = { preguntas: asked.length, reintentos, ...(await estado()) };
+          // e) «No» pero NO quiere activarla: no cambia nada y no repite
+          await window.setDirectPrintEnabled(false); asked.length = 0; reintentos = 0;
+          guion(["no", false]); await window.askPrinterTestOutcome(retestOk);
+          r.e = { preguntas: asked.length, reintentos, ...(await estado()) };
+          // f) acepta activarla pero la prueba repetida da error: se vuelve a desactivar
+          await window.setDirectPrintEnabled(false); asked.length = 0; reintentos = 0;
+          guion(["no", true]); await window.askPrinterTestOutcome(retestMal);
+          r.f = { preguntas: asked.length, reintentos, ...(await estado()) };
+          // g) cerrar el cuadro de la pregunta (Esc = false) no cambia nada
+          await window.setDirectPrintEnabled(false); asked.length = 0; reintentos = 0;
+          guion([false]); await window.askPrinterTestOutcome(retestOk);
+          r.g = { preguntas: asked.length, reintentos, ...(await estado()) };
+        } catch (e) { r.error = String(e && e.message || e).slice(0, 300); }
+        finally {
+          window.confirmModal = realConfirm; window.toast = realToast;
+          try { await window.TPV_CFG.set("ui.printDirectRaster", prev === true); const el = document.getElementById("directPrintToggle"); if (el) el.checked = prev === true; } catch (e) {}
+        }
+        return r;
+      });
+    } catch (e) { out.t26.error = String(e && e.message || e).slice(0, 300); }
+
     // ---------- limpieza
     await win.evaluate(async () => { await window.__clean(); });
     out.limpio = await win.evaluate(() => __loc());
@@ -1141,7 +1194,7 @@ let kill = () => {};
     try { await Promise.race([app.evaluate(({ session }) => session.defaultSession.flushStorageData()), sleep(4000)]); } catch {}
     console.log(JSON.stringify(out, null, 1));
     const ok = (name, cond, extra) => [name, !!cond, extra === undefined ? "" : typeof extra === "string" ? extra : JSON.stringify(extra)];
-    const t1 = out.t1 || {}, t2 = out.t2 || {}, t3 = out.t3 || {}, t4 = out.t4 || {}, t5 = out.t5 || {}, t6 = out.t6 || {}, t7 = out.t7 || {}, t8 = out.t8 || {}, t9 = out.t9 || {}, t10 = out.t10 || {}, t11 = out.t11 || {}, t12 = out.t12 || {}, t13 = out.t13 || {}, t14 = out.t14 || {}, t15 = out.t15 || {}, t16 = out.t16 || {}, t17 = out.t17 || {}, t18 = out.t18 || {}, t19 = out.t19 || {}, t20 = out.t20 || {}, t21 = out.t21 || {}, t22 = out.t22 || {}, t23 = out.t23 || {}, t24 = out.t24 || {}, t25 = out.t25 || {};
+    const t1 = out.t1 || {}, t2 = out.t2 || {}, t3 = out.t3 || {}, t4 = out.t4 || {}, t5 = out.t5 || {}, t6 = out.t6 || {}, t7 = out.t7 || {}, t8 = out.t8 || {}, t9 = out.t9 || {}, t10 = out.t10 || {}, t11 = out.t11 || {}, t12 = out.t12 || {}, t13 = out.t13 || {}, t14 = out.t14 || {}, t15 = out.t15 || {}, t16 = out.t16 || {}, t17 = out.t17 || {}, t18 = out.t18 || {}, t19 = out.t19 || {}, t20 = out.t20 || {}, t21 = out.t21 || {}, t22 = out.t22 || {}, t23 = out.t23 || {}, t24 = out.t24 || {}, t25 = out.t25 || {}, t26 = out.t26 || {};
     const c5 = t4.c5 || {}, c9 = t4.c9 || {}, c11 = t4.c11 || {};
     const verdict = require("./battery/verdict.js").emitVerdict([
       ok("La prueba terminó sin errores", !out.ERROR, out.ERROR || ""),
@@ -1222,6 +1275,12 @@ let kill = () => {};
       ok("25b) El boton + sube una columna y el - la baja, siempre rellenando todo el ancho, y queda guardado el modo «N columnas»", !t25.error && t25.mas && t25.mas.cols === t25.mas.esperado && Math.abs(t25.mas.hueco) <= 1.5 && t25.mas.modo === t25.mas.cols && t25.menos && t25.menos.cols === t25.menos.esperado && Math.abs(t25.menos.hueco) <= 1.5, t25),
       ok("25c) El numerito de la barra coincide con las columnas que se ven; pedir 12 nunca da tarjetas ilegibles (tope por ancho) y con 1 columna el - queda desactivado", !t25.error && t25.ctl && t25.ctl.existe === true && String(t25.ctl.numero) === String(t25.ctl.real) && t25.tope && t25.tope.cols <= t25.max && t25.tope.anchoTarjeta >= 85 && t25.una && t25.una.cols === 1 && t25.una.menosDesactivado === true, t25),
       ok("25d) Arrastrar el tirador de tamano pasa al modo manual (0) partiendo del ancho que tenia la tarjeta", !t25.error && t25.tirador === true && t25.arrastre && t25.arrastre.modo === 0 && Math.abs(t25.arrastre.tamano - t25.arrastre.anchoAntes) <= 2, t25),
+      ok("26a) Asistente de la prueba de impresion: si dice «Sí, ha salido bien» no se cambia nada ni se repite la prueba", !t26.error && t26.a && t26.a.preguntas === 1 && t26.a.reintentos === 0 && t26.a.cfg === false && t26.a.check === false, t26),
+      ok("26b) Si dice «No» y la impresion directa ya estaba activada, solo se le dan otros consejos (2 cuadros) y no se cambia nada", !t26.error && t26.b && t26.b.preguntas === 2 && t26.b.reintentos === 0 && t26.b.cfg === true && t26.b.check === true, t26),
+      ok("26c) Si dice «No», acepta activarla, se repite la prueba y dice «Sí»: la impresion directa queda activada (en la configuracion y en el interruptor de Opciones)", !t26.error && t26.c && t26.c.preguntas === 3 && t26.c.reintentos === 1 && t26.c.cfg === true && t26.c.check === true, t26),
+      ok("26d) Si tras activarla la prueba sigue mal, se vuelve a desactivar (no se deja nada cambiado)", !t26.error && t26.d && t26.d.preguntas === 3 && t26.d.reintentos === 1 && t26.d.cfg === false && t26.d.check === false, t26),
+      ok("26e) Si dice «No» pero no quiere activarla (o cierra el cuadro), no cambia nada y no repite la prueba", !t26.error && t26.e && t26.e.preguntas === 2 && t26.e.reintentos === 0 && t26.e.cfg === false && t26.g && t26.g.preguntas === 1 && t26.g.reintentos === 0 && t26.g.cfg === false, t26),
+      ok("26f) Si acepta activarla pero la prueba repetida da error, se vuelve a desactivar y no se pregunta mas", !t26.error && t26.f && t26.f.preguntas === 2 && t26.f.reintentos === 1 && t26.f.cfg === false && t26.f.check === false, t26),
       ok("Al terminar las mesas de prueba quedan limpias", Array.isArray(out.limpio) && out.limpio.length === 0, out.limpio),
     ]);
     clearTimeout(hard); kill();

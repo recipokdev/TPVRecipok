@@ -73,6 +73,42 @@ function parseSmartAppControlState(text) {
   return `desconocido-${v}`;
 }
 
+// Impresoras reales (no las virtuales de PDF/XPS/Fax/OneNote), con lo que importa para saber por que un ticket no sale (2026-12-01, confiteriaochoa):
+// el driver («Generic / Text Only» no sabe pintar lo que manda el TPV) y si la cola esta sin conexion (puerto USB que ya no existe).
+const VIRTUAL_PRINTER_RE = /(pdf|xps|fax|onenote|document writer|print to file|enviar a)/i;
+function isRealPrinter(p) {
+  return p && !VIRTUAL_PRINTER_RE.test(String(p.name || "") + " " + String(p.driver || ""));
+}
+function printerProblems(p) {
+  const out = [];
+  if (/generic\s*\/?\s*text\s*only/i.test(String(p.driver || ""))) out.push("driver-generico");
+  const st = String(p.status || "");
+  if (p.offline === true || /offline|sin conexi|disconnected|not available|no disponible/i.test(st)) out.push("sin-conexion");
+  else if (/error|paper|jam|toner|door|stopped|attention/i.test(st) && !/^normal$/i.test(st)) out.push(`estado-${clip(st, 14).toLowerCase()}`);
+  return out;
+}
+// Texto de «printers»: nombre[estado] y, solo en las impresoras reales, el driver y el puerto («BARRA ABAJO[ok] Generic / Text Only@USB001»). Las reales van
+// primero para que el recorte por longitud no se las lleve. El servidor admite 25 claves por aviso: por eso no es un campo aparte.
+function describePrinters(printers, details) {
+  const det = new Map((Array.isArray(details) ? details : []).map((p) => [p.name, p]));
+  const rows = (Array.isArray(printers) ? printers : []).map((p) => ({ name: p.name, state: p.state, d: det.get(p.name) }));
+  rows.sort((x, y) => (isRealPrinter(y.d) ? 1 : 0) - (isRealPrinter(x.d) ? 1 : 0));
+  return clip(
+    rows.slice(0, 8).map((r) => `${clip(r.name, 28)}[${clip(r.state, 18)}]` + (isRealPrinter(r.d) ? ` ${clip(r.d.driver || "?", 22)}@${clip(r.d.port || "?", 10)}` : "")).join(" | ") || "(ninguna)",
+    MAX_TEXT,
+  );
+}
+// «BARRA ABAJO:driver-generico+sin-conexion | COMANDAS ARRIBA:sin-conexion» o «ninguno»; «?» si no se pudo consultar
+function describePrinterIssues(list) {
+  if (!Array.isArray(list) || !list.length) return "?";
+  const bad = list
+    .filter(isRealPrinter)
+    .map((p) => ({ p, probs: printerProblems(p) }))
+    .filter((x) => x.probs.length);
+  if (!bad.length) return "ninguno";
+  return clip(bad.slice(0, 6).map((x) => `${clip(x.p.name, 26)}:${x.probs.join("+")}`).join(" | "), MAX_TEXT);
+}
+
 function buildSnapshot(i) {
   return {
     reason: clip(i.reason || "arranque", 40),
@@ -89,10 +125,8 @@ function buildSnapshot(i) {
     kiosk: !!i.kiosk,
     av: clip(Array.isArray(i.av) ? i.av.join(" | ") || "ninguno-registrado" : "?", 160),
     smartAppControl: clip(i.smartAppControl || "?", 24),
-    printers: clip(
-      (i.printers || []).slice(0, 8).map((p) => `${clip(p.name, 40)}[${clip(p.state, 30)}]`).join(" | ") || "(ninguna)",
-      MAX_TEXT,
-    ),
+    printers: describePrinters(i.printers, i.printerDetails),
+    printerIssues: describePrinterIssues(i.printerDetails),
     helpers: clip(
       (i.helpers || []).map((h) => (h.exists ? `${h.name} ${h.size}B ${h.day}` : `${h.name} FALTA`)).join(" | "),
       MAX_TEXT,
@@ -171,6 +205,8 @@ module.exports = {
   sanitizeText,
   decodePrinterStatus,
   describeHelperFiles,
+  describePrinters,
+  describePrinterIssues,
   buildSnapshot,
   parseSmartAppControlState,
   shouldSendSnapshot,
