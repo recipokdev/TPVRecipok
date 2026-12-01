@@ -3419,7 +3419,7 @@ async function printTicketRasterWin(html, deviceName) {
     let dots = [384, 448, 512, 576, 640].includes(dotsCfg) ? dotsCfg : null;
     if (!dots) dots = (await detectPrinterDots(deviceName)) || ticketRaster.DEFAULT_DOTS;
     const scaleCfg = Number(readCfg()[DIRECT_RASTER_SCALE_CFG_KEY]);
-    const textScale = [1.2, 1.4].includes(scaleCfg) ? scaleCfg : 1;
+    const textScale = [1.1, 1.2].includes(scaleCfg) ? scaleCfg : 1;
     const r = await ticketRaster.renderHtmlToEscPos(html, { createWindow: createHiddenPrintWindow, dots, textScale });
     return await sendRawToWindowsPrinter(r.bytes, deviceName);
   } catch (e) {

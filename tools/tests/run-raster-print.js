@@ -99,13 +99,13 @@ function check(name, cond, extra) {
     check("Lleva inicializacion y corte, y tarda menos de 5 s en dibujarse", res.parsed && res.parsed.startsWithInit && res.parsed.endsWithCut && res.ms < 5000, { ms: res.ms });
     for (const f of [out, out.replace(/\.json$/, ".bin"), out.replace(/\.json$/, ".png")]) { try { fs.unlinkSync(f); } catch (e) {} }
 
-    // el mismo ticket a 576 puntos y con letra «Muy grande» (1,4): mas ancho, mas alto (la letra crece y las lineas largas pasan a la siguiente) y con tinta
+    // el mismo ticket a 576 puntos y con letra «Muy grande» (1,2): mas ancho, mas alto (la letra crece y las lineas largas pasan a la siguiente) y con tinta
     const out2 = path.join(os.tmpdir(), "tpv-raster-test2-" + process.pid + ".json");
-    const r2 = spawnSync(electron, [path.join(__dirname, "fixtures", "raster-main.js"), out2], { env: { ...env, RASTER_DOTS: "576", RASTER_SCALE: "1.4" }, timeout: 90000, encoding: "utf8" });
+    const r2 = spawnSync(electron, [path.join(__dirname, "fixtures", "raster-main.js"), out2], { env: { ...env, RASTER_DOTS: "576", RASTER_SCALE: "1.2" }, timeout: 90000, encoding: "utf8" });
     let res2 = {};
     try { res2 = JSON.parse(fs.readFileSync(out2, "utf8")); } catch (e) { res2 = { error: "sin resultado: " + String(r2.stderr || e).slice(0, 200) }; }
     check("Con 576 puntos el ticket sale de 72 bytes de ancho de linea (la impresora de 203 ppp usa todo el papel)", !res2.error && res2.width === 576 && res2.parsed && res2.parsed.widthBytes === 72, res2.error || res2.parsed);
-    check("Con letra «Muy grande» el ticket sale mas alto que con letra normal (la letra crece) y sigue teniendo contenido", !res2.error && res2.height > res.height * 1.15 && res2.inkDots > res.inkDots, { normal: res.height, grande: res2.height, tinta: [res.inkDots, res2.inkDots] });
+    check("Con letra «Muy grande» el ticket sale mas alto que con letra normal (la letra crece) y sigue teniendo contenido", !res2.error && res2.height > res.height * 1.05 && res2.inkDots > res.inkDots, { normal: res.height, grande: res2.height, tinta: [res.inkDots, res2.inkDots] });
     for (const f of [out2, out2.replace(/\.json$/, ".bin"), out2.replace(/\.json$/, ".png")]) { try { fs.unlinkSync(f); } catch (e) {} }
   }
 }
@@ -144,7 +144,7 @@ if (process.platform === "win32") {
     check("main.js solo usa de ticket_raster cosas que existen (renderHtmlToEscPos, DEFAULT_DOTS, dotsFromPrinterWidth...)", usados.length >= 3 && faltan.length === 0, { usados: Array.from(new Set(usados)), faltan });
     check("La detección del ancho no puede lanzar excepciones en el proceso principal (el callback va protegido con try/catch)", /execFile\(\s*"powershell\.exe"[\s\S]{0,600}\(err, stdout\) => \{\s*try \{/.test(main));
   }
-  check("main.js: el tamaño de letra de la impresion directa se lee de la configuracion (1,2 / 1,4)", main.includes("[1.2, 1.4].includes(scaleCfg)"));
+  check("main.js: el tamaño de letra de la impresion directa se lee de la configuracion (1,1 / 1,2)", main.includes("[1.1, 1.2].includes(scaleCfg)"));
   check("main.js: la opcion viene apagada de fabrica (solo true la activa) y solo existe en Windows", /return readCfg\(\)\[DIRECT_RASTER_CFG_KEY\] === true;/.test(main) && /if \(process\.platform !== "win32"\) return false;/.test(main));
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
   check("El instalador incluye raw-print.exe junto a los programas del cajon", (pkg.build.win.extraResources || []).some((x) => x.from === "assets/raw-print.exe"));

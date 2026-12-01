@@ -19,6 +19,9 @@ async function renderHtmlToEscPos(html, { createWindow, nativeImage, dots = DEFA
       await wc.insertCSS(
         `#ticket{zoom:${ts};width:calc(70mm / ${ts}) !important;padding-left:calc(2mm / ${ts}) !important;padding-right:calc(2mm / ${ts}) !important}` +
           `#comanda{zoom:${ts};width:calc(72mm / ${ts}) !important}` +
+          `#ticket{--qty-col:9mm}` +
+          `#ticket .thead,#ticket .item:not(.pack-child) .item-top{grid-template-columns:var(--qty-col) 1fr 16mm !important;column-gap:2px !important}` +
+          `#ticket .col-right{width:16mm !important}` +
           `#ticket img{zoom:${(1 / ts).toFixed(4)}}`, // el logo conserva su tamano real (no se amplia con el texto)
       );
       await new Promise((r) => setTimeout(r, 60));
