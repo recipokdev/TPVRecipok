@@ -3321,6 +3321,7 @@ async function createHiddenPrintWindow(html) {
 // ---------------------------------------------------------------------------------------------------------------------
 const DIRECT_RASTER_CFG_KEY = "ui.printDirectRaster";
 const DIRECT_RASTER_DOTS_CFG_KEY = "ui.printDirectDots";
+const DIRECT_RASTER_SCALE_CFG_KEY = "ui.printDirectScale";
 
 function isDirectRasterPrintEnabled() {
   if (process.platform !== "win32") return false;
@@ -3372,11 +3373,50 @@ function sendRawToWindowsPrinter(bytes, deviceName) {
   });
 }
 
+// Ancho de la impresora en puntos, sacado de lo que dice su driver de Windows (ancho imprimible y resolucion). Se pregunta una vez por impresora y
+// se recuerda mientras el programa este abierto. Si el driver no lo dice (p. ej. «Generic / Text Only») devuelve null.
+const printerDotsCache = new Map();
+function detectPrinterDots(deviceName) {
+  const key = String(deviceName || "");
+  if (printerDotsCache.has(key)) return Promise.resolve(printerDotsCache.get(key));
+  return new Promise((resolve) => {
+    const script =
+      "$ErrorActionPreference='Stop';" +
+      "$c = Get-PrintConfiguration -PrinterName $env:TPV_PRN;" +
+      "$x = [string]$c.PrintCapabilitiesXML;" +
+      "$w = [regex]::Match($x,'ImageableSizeWidth[^>]*>\\s*<psf:Value[^>]*>(\\d+)').Groups[1].Value;" +
+      "$d = [regex]::Match($x,'ResolutionX[^>]*>\\s*<psf:Value[^>]*>(\\d+)').Groups[1].Value;" +
+      "Write-Output ($w + ',' + $d)";
+    const done = (dots) => {
+      printerDotsCache.set(key, dots);
+      resolve(dots);
+    };
+    try {
+      execFile(
+        "powershell.exe",
+        ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script],
+        { timeout: 12000, windowsHide: true, env: { ...process.env, TPV_PRN: key } },
+        (err, stdout) => {
+          if (err) return done(null);
+          const m = String(stdout || "").trim().match(/^(\d+),(\d+)$/);
+          done(m ? ticketRaster.dotsFromPrinterWidth(Number(m[1]), Number(m[2])) : null);
+        },
+      );
+    } catch (_) {
+      done(null);
+    }
+  });
+}
+
 async function printTicketRasterWin(html, deviceName) {
   try {
+    // Ancho: lo que fije el usuario (512/576) o, por defecto, el que dice el driver de la impresora; si no lo dice, 512 (vale para casi todas).
     const dotsCfg = Number(readCfg()[DIRECT_RASTER_DOTS_CFG_KEY]);
-    const dots = [384, 448, 512, 576, 640].includes(dotsCfg) ? dotsCfg : ticketRaster.DEFAULT_DOTS;
-    const r = await ticketRaster.renderHtmlToEscPos(html, { createWindow: createHiddenPrintWindow, dots });
+    let dots = [384, 448, 512, 576, 640].includes(dotsCfg) ? dotsCfg : null;
+    if (!dots) dots = (await detectPrinterDots(deviceName)) || ticketRaster.DEFAULT_DOTS;
+    const scaleCfg = Number(readCfg()[DIRECT_RASTER_SCALE_CFG_KEY]);
+    const textScale = [1.2, 1.4].includes(scaleCfg) ? scaleCfg : 1;
+    const r = await ticketRaster.renderHtmlToEscPos(html, { createWindow: createHiddenPrintWindow, dots, textScale });
     return await sendRawToWindowsPrinter(r.bytes, deviceName);
   } catch (e) {
     return { ok: false, error: e?.message || String(e) };

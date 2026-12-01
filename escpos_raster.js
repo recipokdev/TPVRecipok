@@ -91,4 +91,18 @@ function parseRasterJob(buf) {
   return { widthBytes, rows, startsWithInit: buf[0] === ESC && buf[1] === 0x40, endsWithCut: buf.length >= 4 && buf[buf.length - 4] === GS && buf[buf.length - 3] === 0x56 };
 }
 
-module.exports = { pixelsToMono, trimBlankRows, buildRasterJob, parseRasterJob };
+// Puntos por linea de una impresora a partir de lo que dice su driver de Windows: ancho imprimible (micras) y resolucion horizontal (ppp).
+// Bixolon SRP-350III: 72248 micras y 180 ppp -> 512 puntos. Una de 203 ppp y 72 mm -> 576. Si el dato no tiene sentido para un rollo de tickets
+// (p. ej. un driver generico que dice A4) devuelve null y el TPV usa el valor de reserva.
+function dotsFromPrinterWidth(widthMicrons, dpi) {
+  const w = Number(widthMicrons);
+  const d = Number(dpi);
+  if (!isFinite(w) || !isFinite(d) || w <= 0 || d <= 0) return null;
+  const mm = w / 1000;
+  if (mm < 40 || mm > 100) return null; // no es un rollo de tickets
+  if (d < 100 || d > 400) return null;
+  const dots = Math.round(((w / 25400) * d) / 8) * 8;
+  return Math.max(384, Math.min(640, dots));
+}
+
+module.exports = { pixelsToMono, trimBlankRows, buildRasterJob, parseRasterJob, dotsFromPrinterWidth };

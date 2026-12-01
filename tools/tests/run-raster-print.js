@@ -8,7 +8,7 @@ const path = require("path");
 const { spawnSync } = require("child_process");
 
 const ROOT = path.join(__dirname, "..", "..");
-const { pixelsToMono, trimBlankRows, buildRasterJob, parseRasterJob } = require(path.join(ROOT, "escpos_raster.js"));
+const { pixelsToMono, trimBlankRows, buildRasterJob, parseRasterJob, dotsFromPrinterWidth } = require(path.join(ROOT, "escpos_raster.js"));
 
 let okN = 0;
 let failN = 0;
@@ -73,6 +73,14 @@ function check(name, cond, extra) {
   check("Con cajon se añade la orden ESC p de apertura", conCajon.includes(Buffer.from([0x1b, 0x70, 0x00])));
 }
 
+// ---------- 2b) ancho de la impresora segun su driver
+{
+  check("Bixolon SRP-350III (72,248 mm a 180 ppp) -> 512 puntos", dotsFromPrinterWidth(72248, 180) === 512, dotsFromPrinterWidth(72248, 180));
+  check("POS-80C (72,07 mm a 203 ppp) -> 576 puntos", dotsFromPrinterWidth(72070, 203) === 576, dotsFromPrinterWidth(72070, 203));
+  check("Una de 58 mm (48 mm a 203 ppp) -> 384 puntos", dotsFromPrinterWidth(48000, 203) === 384, dotsFromPrinterWidth(48000, 203));
+  check("Un driver que dice A4 (210 mm) o datos vacios NO se toma por un rollo de tickets (null: se usa el valor de reserva)", dotsFromPrinterWidth(210000, 600) === null && dotsFromPrinterWidth(0, 180) === null && dotsFromPrinterWidth(72248, 0) === null && dotsFromPrinterWidth("x", 180) === null);
+}
+
 // ---------- 3) el ticket REAL dibujado con Electron
 {
   const electron = path.join(ROOT, "node_modules", "electron", "dist", "electron.exe");
@@ -90,6 +98,15 @@ function check(name, cond, extra) {
     check("No sale en blanco: tiene tinta (el fallo real era justo ese)", res.inkDots > 500, { inkDots: res.inkDots });
     check("Lleva inicializacion y corte, y tarda menos de 5 s en dibujarse", res.parsed && res.parsed.startsWithInit && res.parsed.endsWithCut && res.ms < 5000, { ms: res.ms });
     for (const f of [out, out.replace(/\.json$/, ".bin"), out.replace(/\.json$/, ".png")]) { try { fs.unlinkSync(f); } catch (e) {} }
+
+    // el mismo ticket a 576 puntos y con letra «Muy grande» (1,4): mas ancho, mas alto (la letra crece y las lineas largas pasan a la siguiente) y con tinta
+    const out2 = path.join(os.tmpdir(), "tpv-raster-test2-" + process.pid + ".json");
+    const r2 = spawnSync(electron, [path.join(__dirname, "fixtures", "raster-main.js"), out2], { env: { ...env, RASTER_DOTS: "576", RASTER_SCALE: "1.4" }, timeout: 90000, encoding: "utf8" });
+    let res2 = {};
+    try { res2 = JSON.parse(fs.readFileSync(out2, "utf8")); } catch (e) { res2 = { error: "sin resultado: " + String(r2.stderr || e).slice(0, 200) }; }
+    check("Con 576 puntos el ticket sale de 72 bytes de ancho de linea (la impresora de 203 ppp usa todo el papel)", !res2.error && res2.width === 576 && res2.parsed && res2.parsed.widthBytes === 72, res2.error || res2.parsed);
+    check("Con letra «Muy grande» el ticket sale mas alto que con letra normal (la letra crece) y sigue teniendo contenido", !res2.error && res2.height > res.height * 1.15 && res2.inkDots > res.inkDots, { normal: res.height, grande: res2.height, tinta: [res.inkDots, res2.inkDots] });
+    for (const f of [out2, out2.replace(/\.json$/, ".bin"), out2.replace(/\.json$/, ".png")]) { try { fs.unlinkSync(f); } catch (e) {} }
   }
 }
 
@@ -118,6 +135,8 @@ if (process.platform === "win32") {
   const main = fs.readFileSync(path.join(ROOT, "main.js"), "utf8");
   check("main.js: con la opcion activa, el ticket de Windows se manda por la via directa antes de usar el driver grafico", main.includes("if (isDirectRasterPrintEnabled()) return printTicketRasterWin(html, deviceName);"));
   check("main.js: el boton de prueba de impresora tambien usa la via directa", main.includes("if (isDirectRasterPrintEnabled()) return await printTicketRasterWin(html, target);"));
+  check("main.js: el ancho se detecta del driver de Windows (una vez por impresora) si no se fija a mano, con 512 de reserva", main.includes("function detectPrinterDots(deviceName) {") && main.includes("(await detectPrinterDots(deviceName)) || ticketRaster.DEFAULT_DOTS"));
+  check("main.js: el tamaño de letra de la impresion directa se lee de la configuracion (1,2 / 1,4)", main.includes("[1.2, 1.4].includes(scaleCfg)"));
   check("main.js: la opcion viene apagada de fabrica (solo true la activa) y solo existe en Windows", /return readCfg\(\)\[DIRECT_RASTER_CFG_KEY\] === true;/.test(main) && /if \(process\.platform !== "win32"\) return false;/.test(main));
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
   check("El instalador incluye raw-print.exe junto a los programas del cajon", (pkg.build.win.extraResources || []).some((x) => x.from === "assets/raw-print.exe"));

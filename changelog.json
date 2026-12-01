@@ -7,7 +7,7 @@
       "title": "",
       "changes": [
         "MEJORA: productos por fila. Junto a los botones de arriba (Actualizar, Cajón, Familias) hay un control «− 4 +»: con + caben más productos por fila y con − menos, y las tarjetas siempre ocupan todo el ancho, sin hueco en blanco a la derecha. Se guarda en cada TPV. El tamaño manual de siempre (arrastrar en Opciones → Redimensionar productos) sigue funcionando: al arrastrar se pasa a manual. En las instalaciones nuevas los productos ya arrancan ocupando todo el ancho; las instalaciones existentes se quedan como estaban hasta que pulsen − o +, y «Restablecer tamaño» vuelve al modo automático.",
-        "MEJORA: nueva opción «Impresión directa (térmica)» en Opciones → Impresora, apagada por defecto. Para impresoras térmicas ESC/POS cuyo controlador de Windows saca los tickets en blanco o cortados aunque la página de prueba de Windows salga bien (caso real: Bixolon SRP-350III): el ticket, el cierre de caja y la comanda se mandan a la impresora como imagen, sin pasar por el controlador. Si tu impresora imprime bien, no hace falta activarla."
+        "MEJORA: nueva opción «Impresión directa (térmica)» en Opciones → Impresora, apagada por defecto. Para impresoras térmicas ESC/POS cuyo controlador de Windows saca los tickets en blanco o cortados aunque la página de prueba de Windows salga bien (caso real: Bixolon SRP-350III): el ticket, el cierre de caja y la comanda se mandan a la impresora como imagen, sin pasar por el controlador. El ancho se adapta solo a la impresora (si hace falta, se puede cambiar) y se puede elegir letra Normal, Grande o Muy grande. Si tu impresora imprime bien, no hace falta activarla."
       ]
     },
     {

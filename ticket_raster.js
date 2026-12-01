@@ -7,11 +7,22 @@ const { pixelsToMono, trimBlankRows, buildRasterJob } = require("./escpos_raster
 const DEFAULT_DOTS = 512; // 80 mm a 180 ppp (Bixolon SRP-350III). Las de 203 ppp imprimen hasta 576: 512 les cabe y queda centrado.
 
 // createWindow(html) -> BrowserWindow ya cargada (la misma ventana oculta que usa la impresion normal; carga el HTML y espera a los logos).
-async function renderHtmlToEscPos(html, { createWindow, nativeImage, dots = DEFAULT_DOTS, feedLines = 3, cut = true, openDrawer = false, threshold = 165 } = {}) {
+async function renderHtmlToEscPos(html, { createWindow, nativeImage, dots = DEFAULT_DOTS, feedLines = 1, cut = true, openDrawer = false, threshold = 165, textScale = 1 } = {}) {
   if (typeof createWindow !== "function") throw new Error("Falta createWindow");
   const win = await createWindow(html);
   try {
     const wc = win.webContents;
+    // Letra mas grande (peticion de Sergi/su jefe, 2026-12-01): el recuadro del ticket (#ticket 70 mm, #comanda 72 mm) mantiene su ANCHO fisico pero el
+    // contenido se amplia con `zoom`, asi que la letra y los numeros crecen y las lineas largas pasan a la siguiente linea en vez de salirse.
+    const ts = Number(textScale);
+    if (isFinite(ts) && ts > 1.001 && ts <= 2) {
+      await wc.insertCSS(
+        `#ticket{zoom:${ts};width:calc(70mm / ${ts}) !important;padding-left:calc(2mm / ${ts}) !important;padding-right:calc(2mm / ${ts}) !important}` +
+          `#comanda{zoom:${ts};width:calc(72mm / ${ts}) !important}` +
+          `#ticket img{zoom:${(1 / ts).toFixed(4)}}`, // el logo conserva su tamano real (no se amplia con el texto)
+      );
+      await new Promise((r) => setTimeout(r, 60));
+    }
     // El ticket mide 74 mm (280 px CSS). Se prueba con ese ancho y, si el contenido se sale, se ensancha la ventana hasta que quepa.
     let width = 280;
     win.setContentSize(width, 400);

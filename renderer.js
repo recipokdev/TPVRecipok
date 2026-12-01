@@ -35275,6 +35275,8 @@ const OPT_PREVIEW_DEFS = {
   impresora: [
     OPT_PV.T("Logo en blanco y negro nítido", "thermalLogoToggle"),
     OPT_PV.T("Impresión directa", "directPrintToggle"),
+    OPT_PV.V("Ancho de impresión directa", "directPrintDotsSelect", (t) => (t ? `ancho: ${t.toLowerCase()}` : "")),
+    OPT_PV.V("Letra de impresión directa", "directPrintScaleSelect", (t) => (t ? `letra: ${t.toLowerCase()}` : "")),
     OPT_PV.X("Impresora de tickets", "currentPrinterName", (el) => {
       const t = optPvText(el);
       return !t || t === "—"
@@ -36810,6 +36812,8 @@ const OPT_STD = {
   openDrawerAlwaysToggle: false, // Abrir cajón con todos los pagos
   thermalLogoToggle: true, // Logo en blanco y negro nítido
   directPrintToggle: false, // Impresión directa (térmica)
+  directPrintDotsSelect: "auto", // Ancho de la impresión directa
+  directPrintScaleSelect: "1", // Tamaño de letra de la impresión directa
   autoPrintToggle: true, // Imprimir al cobrar
   scaleChargeUnitSelect: "g", // Cobrar en
   scaleConsumeModeSelect: "continuous", // Modo
@@ -69882,6 +69886,40 @@ initKioskToggle();
     el.checked = (await window.TPV_CFG?.get?.("ui.printDirectRaster")) === true;
   } catch {
     el.checked = false;
+  }
+  const dotsEl = document.getElementById("directPrintDotsSelect");
+  if (dotsEl) {
+    try {
+      const d = Number(await window.TPV_CFG?.get?.("ui.printDirectDots"));
+      dotsEl.value = d === 576 ? "576" : d === 512 ? "512" : "auto";
+    } catch {
+      dotsEl.value = "auto";
+    }
+    dotsEl.addEventListener("change", async () => {
+      try {
+        const v = Number(dotsEl.value);
+        await window.TPV_CFG?.set?.("ui.printDirectDots", v === 576 ? 576 : v === 512 ? 512 : "auto");
+      } catch (e) {
+        console.warn("No se pudo guardar el ancho de la impresión directa:", e);
+      }
+    });
+  }
+  const scaleEl = document.getElementById("directPrintScaleSelect");
+  if (scaleEl) {
+    try {
+      const sc = Number(await window.TPV_CFG?.get?.("ui.printDirectScale"));
+      scaleEl.value = sc === 1.2 || sc === 1.4 ? String(sc) : "1";
+    } catch {
+      scaleEl.value = "1";
+    }
+    scaleEl.addEventListener("change", async () => {
+      const v = Number(scaleEl.value);
+      try {
+        await window.TPV_CFG?.set?.("ui.printDirectScale", v === 1.2 || v === 1.4 ? v : 1);
+      } catch (e) {
+        console.warn("No se pudo guardar el tamaño de letra de la impresión directa:", e);
+      }
+    });
   }
   el.addEventListener("change", async () => {
     try {

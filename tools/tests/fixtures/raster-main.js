@@ -19,7 +19,7 @@ app.whenReady().then(async () => {
       return win;
     };
     const t0 = Date.now();
-    const r = await renderHtmlToEscPos(html, { createWindow, nativeImage });
+    const r = await renderHtmlToEscPos(html, { createWindow, nativeImage, dots: Number(process.env.RASTER_DOTS || 512), textScale: Number(process.env.RASTER_SCALE || 1) });
     res.ms = Date.now() - t0;
     res.bytes = r.bytes.length;
     res.width = r.width;
