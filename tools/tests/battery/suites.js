@@ -320,6 +320,11 @@ const SUITES = [
     args: ["tools/tests/run-slow-server.js"], timeoutMs: 300000,
   },
   {
+    id: "pagos-mixtos-numeracion", area: B, level: "full", demo: true, title: "Pagos mixtos y numeración de tickets con varios terminales",
+    what: "Cobra un ticket con dos métodos (efectivo + tarjeta) y comprueba que «Cambiar método de pago» se niega con un aviso claro y no crea facturas; cambia uno de un solo método y comprueba que la caja queda bien por método (el origen suma 0 y el destino el total). Comprueba además que con dos terminales el TPV no imprime un número adivinado (se imprime una vez, con el número real) y que, si el número pre-impreso no coincidiera, avisa y reimprime con el correcto. Es lo que pasó en Los Argentinos el 29-nov-2026 (descuadre de 19,91 € y dos tickets con el mismo número). El segundo TPV se simula dejando atrás el predictor de números, porque un segundo TPV con sesión en la tienda de pruebas necesita el PIN de admin.",
+    args: ["tools/tests/run-pay-mixed-numbers.js"], timeoutMs: 300000,
+  },
+  {
     id: "dividir-mesas-unificar", area: D, level: "full", demo: true, title: "Dividir y deshacer la división en Mesas",
     what: "Divide, deshace y cobra entero en Modo Mesas; el stock cuadra.",
     args: ["tools/tests/run-split-tpv-normal.js", "--mesas", "--no-ops", "--merge"], timeoutMs: 400000,
