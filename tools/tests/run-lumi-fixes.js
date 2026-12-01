@@ -1356,6 +1356,140 @@ let kill = () => {};
       });
     } catch (e) { out.t30.error = String(e && e.message || e).slice(0, 300); }
 
+    // ---------- 31) «Generar division» no se puede pulsar dos veces: con el servidor lento una 2a pulsacion creaba partes de mas (Lumi, 1-dic-2026)
+    out.t31 = {};
+    try {
+      out.t31 = await win.evaluate(async () => {
+        const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+        const r = {};
+        const origSave = apiSaveParkedReservation;
+        try {
+          await window.__clean();
+          await setMesasInlineModeEnabled(false, { persist: false });
+          await sleep(700);
+          const prevSplit = splitTpvEnabled; splitTpvEnabled = true; refreshSplitFromCartButtonUI();
+          const base = products.filter((x) => Number(x.price) > 0 && !x.variants && !isOfferPackProductById(getProductBaseId(x)) && !productHasDerivedStockMarker(x));
+          setCurrentParkedTicketIndex(null); // sin ningun pedido cargado de pruebas anteriores
+          cart = base.slice(0, 4).map((p) => buildCartLine(p, 1));
+          renderCart();
+          r.total = Math.round(getCartTotal(cart) * 100) / 100;
+          document.getElementById("splitFromCartBtn").click();
+          for (let i = 0; i < 50 && document.getElementById("splitTicketOverlay").classList.contains("hidden"); i++) await sleep(100);
+          const sel = document.getElementById("splitTicketModeSelect"); sel.value = "equal"; sel.dispatchEvent(new Event("change"));
+          await sleep(300);
+          // servidor lento: cada guardado tarda 1,2 s
+          const traza = []; r.traza = traza; const T0 = performance.now();
+          const qsum = (t) => Math.round((t.items || []).reduce((a, l) => a + Number(l.qty || 0), 0) * 100) / 100;
+          apiSaveParkedReservation = async function (tk) { traza.push({ ms: Math.round(performance.now() - T0), ini: String(tk.id).slice(-4), q: qsum(tk) }); await sleep(1200); const res = await origSave.apply(this, arguments); traza.push({ ms: Math.round(performance.now() - T0), fin: String(tk.id).slice(-4), q: qsum(tk), ops: !!(res && res.ops) }); return res; };
+          const btn = document.getElementById("splitTicketConfirmBtn");
+          btn.click();
+          await sleep(500);
+          r.durante = { texto: btn.textContent, desactivado: btn.disabled, abierto: !document.getElementById("splitTicketOverlay").classList.contains("hidden") };
+          btn.click(); btn.click(); // pulsaciones de mas mientras trabaja
+          for (let i = 0; i < 150 && !document.getElementById("splitTicketOverlay").classList.contains("hidden"); i++) await sleep(200);
+          await sleep(1500);
+          apiSaveParkedReservation = origSave;
+          const parts = parkedTickets.filter((t) => !t.paid && getTicketSplitMeta(t));
+          r.partes = parts.length;
+          r.suma = Math.round(parts.reduce((a, t) => a + getCartTotal(t.items || []), 0) * 100) / 100;
+          r.detalle = parts.map((t) => ({ total: t.total, calc: Math.round(getCartTotal(t.items || []) * 100) / 100, lineas: (t.items || []).map((l) => l.qty).join(",") }));
+          r.nombres = parts.map((t) => t.name);
+          r.despues = { texto: btn.textContent, desactivado: btn.disabled };
+          // el segundo uso normal (redividir a proposito) sigue funcionando una vez terminado el primero
+          for (const t of parts) { try { await apiDeleteParkedReservation(t); } catch (e) {} }
+          for (let i = parkedTickets.length - 1; i >= 0; i--) if (getTicketSplitMeta(parkedTickets[i]) && !parkedTickets[i].paid) parkedTickets.splice(i, 1);
+          saveParkedTicketsCache();
+          splitTpvEnabled = prevSplit; refreshSplitFromCartButtonUI();
+        } catch (e) { r.error = String(e && e.message || e).slice(0, 300); }
+        finally {
+          apiSaveParkedReservation = origSave;
+          try { document.getElementById("splitTicketOverlay").classList.add("hidden"); } catch (e) {}
+          try { cart = []; setCurrentParkedTicketIndex(null); renderCart(); } catch (e) {}
+          try { await setMesasInlineModeEnabled(true, { persist: false }); setMesasInlineView("transacciones", { persist: false }); await sleep(600); } catch (e) {}
+          try { await window.__clean(); } catch (e) {}
+        }
+        return r;
+      });
+    } catch (e) { out.t31.error = String(e && e.message || e).slice(0, 300); }
+
+    // ---------- 32) cuentas de Mesas sin terminal (arranque) y cuenta «existente» vieja (Lumi, 1-dic-2026)
+    out.t32 = {};
+    try {
+      out.t32 = await win.evaluate(async () => {
+        const r = {};
+        const prevTerm = currentTerminal, origFetch = fetchWithTimeout, origSave = apiSaveParkedReservation;
+        try {
+          const slug = String(getCurrentSlugForReservations() || "");
+          const mk = (id) => ({ id, slug, cajaId: String(getCajaIdSafe() || "1"), mesaUid: "t32-room::t1", mesaRoomId: "t32-room", mesaTableId: "t1", mesaTableName: "T1", parkingMode: "mesas", modoMesas: 1, items: [{ _lineId: "L-t32", id: 1, name: "x", qty: 1, price: 1 }], total: 1, createdAt: new Date(), updatedAt: new Date() });
+          // a) sin terminal (arranque): una cuenta de Mesas NO se envia (se queda en la cola), no sale ninguna peticion
+          let llamadas = 0;
+          fetchWithTimeout = async function () { llamadas++; return { ok: true, status: 200, json: async () => ({}), clone() { return this; } }; };
+          currentTerminal = null;
+          let err = null;
+          try { await apiSaveParkedReservation(mk(990001)); } catch (e) { err = e; }
+          r.sinTerminal = { lanza: !!err, marcado: !!(err && err.parkedTerminalNotReady), peticiones: llamadas };
+          // b) con terminal si se envia
+          currentTerminal = prevTerm || { id: "1", name: "T", codalmacen: "" };
+          llamadas = 0; err = null;
+          try { await apiSaveParkedReservation(mk(990002)); } catch (e) { err = e; }
+          r.conTerminal = { error: err ? String(err.message || err).slice(0, 120) : null, peticiones: llamadas };
+          fetchWithTimeout = origFetch;
+          // c) la guardia solo se manda mientras no se haya visto que la existente es vieja
+          const t1 = mk(990003);
+          r.guardia = { antes: buildParkedSavePayload(t1, slug, t1.cajaId).mesaGuard === true };
+          t1.__noMesaGuard = true;
+          r.guardia.despues = buildParkedSavePayload(t1, slug, t1.cajaId).mesaGuard === false;
+          // d) el servidor dice «mesa ocupada» con una cuenta de OTRA caja o de hace horas: no se une a ella, se guarda la nueva sin guardia
+          const vistos = [];
+          apiSaveParkedReservation = async function (t) { vistos.push({ id: t.id, sinGuardia: !!t.__noMesaGuard, items: (t.items || []).length }); return {}; };
+          const tOtraCaja = mk(990004);
+          await adoptExistingMesaTicketAndResave(tOtraCaja, { ticketId: "990005", cajaId: "OTRA-CAJA", mesaUid: "t32-room::t1", items: [{ _lineId: "L-vieja", id: 2, name: "vieja", qty: 1, price: 1 }], updatedAt: new Date().toISOString() });
+          const tVieja = mk(990006);
+          await adoptExistingMesaTicketAndResave(tVieja, { ticketId: "990007", cajaId: tVieja.cajaId, mesaUid: "t32-room::t1", items: [{ _lineId: "L-vieja2", id: 2, name: "vieja", qty: 1, price: 1 }], updatedAt: new Date(Date.now() - 3 * 3600 * 1000).toISOString() });
+          r.vieja = { otraCaja: { id: tOtraCaja.id, items: tOtraCaja.items.length, sinGuardia: !!tOtraCaja.__noMesaGuard }, horas: { id: tVieja.id, items: tVieja.items.length, sinGuardia: !!tVieja.__noMesaGuard }, guardados: vistos };
+        } catch (e) { r.error = String(e && e.message || e).slice(0, 300); }
+        finally { fetchWithTimeout = origFetch; apiSaveParkedReservation = origSave; currentTerminal = prevTerm; }
+        return r;
+      });
+    } catch (e) { out.t32.error = String(e && e.message || e).slice(0, 300); }
+
+    // ---------- 33) cambio de metodo de pago: NO con tickets cobrados con varios metodos (Los Argentinos, 29-nov-2026: descuadre de 20 EUR en caja)
+    out.t33 = {};
+    try {
+      out.t33 = await win.evaluate(async () => {
+        const r = {};
+        const origFetch = fetchApiResourceWithParams, origConfirm = confirmModal, origCreate = createTicketInFacturaScripts;
+        try {
+          let recibos = [];
+          let creados = 0, confirmaciones = 0;
+          fetchApiResourceWithParams = async function (res) { if (res === "reciboclientes") return recibos; return []; };
+          createTicketInFacturaScripts = async function () { creados++; throw new Error("no deberia crear nada"); };
+          confirmModal = async function () { confirmaciones++; return false; };
+          const fila = { idfactura: 777001, codigo: "FAC-T33", codpago: "TARJETA", total: 42.05 };
+          // a) pago mixto (tarjeta 22,05 + transferencia 20): la funcion se niega, no crea nada
+          recibos = [{ idfactura: 777001, codpago: "TARJETA", importe: 22.05 }, { idfactura: 777001, codpago: "TRANS", importe: 20 }];
+          let msgA = null; try { await changeTicketPaymentMethodByReissue({ facturaRow: fila, newCodpago: "CONT" }); } catch (e) { msgA = String(e && e.message || e); }
+          r.mixto = { error: msgA, creados };
+          // b) el aviso previo: sale el cuadro y NO se llega a pedir la confirmacion de «Atencion»
+          document.querySelectorAll("#msgOverlay").forEach((e) => e.classList.add("hidden"));
+          await openPayEditForFactura(fila);
+          const ov = document.getElementById("msgOverlay");
+          r.aviso = { visible: !!ov && !ov.classList.contains("hidden"), texto: String(document.getElementById("msgText")?.textContent || "").slice(0, 300), confirmaciones };
+          document.querySelectorAll("#msgOverlay").forEach((e) => e.classList.add("hidden"));
+          // c) un solo metodo: pasa la comprobacion (falla mas adelante, al no haber lineas, con otro mensaje)
+          recibos = [{ idfactura: 777001, codpago: "TARJETA", importe: 42.05 }];
+          let msgC = null; try { await changeTicketPaymentMethodByReissue({ facturaRow: fila, newCodpago: "CONT" }); } catch (e) { msgC = String(e && e.message || e); }
+          r.unico = { error: msgC, creados };
+          // d) no se pueden leer los recibos: tampoco se reemite a ciegas
+          fetchApiResourceWithParams = async function () { throw new Error("sin red"); };
+          let msgD = null; try { await changeTicketPaymentMethodByReissue({ facturaRow: fila, newCodpago: "CONT" }); } catch (e) { msgD = String(e && e.message || e); }
+          r.ilegible = { error: msgD, creados };
+        } catch (e) { r.error = String(e && e.message || e).slice(0, 300); }
+        finally { fetchApiResourceWithParams = origFetch; confirmModal = origConfirm; createTicketInFacturaScripts = origCreate; try { document.querySelectorAll("#msgOverlay").forEach((e) => e.classList.add("hidden")); } catch (e) {} }
+        return r;
+      });
+    } catch (e) { out.t33.error = String(e && e.message || e).slice(0, 300); }
+
     // ---------- limpieza
     await win.evaluate(async () => { await window.__clean(); });
     out.limpio = await win.evaluate(() => __loc());
@@ -1366,7 +1500,7 @@ let kill = () => {};
     try { await Promise.race([app.evaluate(({ session }) => session.defaultSession.flushStorageData()), sleep(4000)]); } catch {}
     console.log(JSON.stringify(out, null, 1));
     const ok = (name, cond, extra) => [name, !!cond, extra === undefined ? "" : typeof extra === "string" ? extra : JSON.stringify(extra)];
-    const t1 = out.t1 || {}, t2 = out.t2 || {}, t3 = out.t3 || {}, t4 = out.t4 || {}, t5 = out.t5 || {}, t6 = out.t6 || {}, t7 = out.t7 || {}, t8 = out.t8 || {}, t9 = out.t9 || {}, t10 = out.t10 || {}, t11 = out.t11 || {}, t12 = out.t12 || {}, t13 = out.t13 || {}, t14 = out.t14 || {}, t15 = out.t15 || {}, t16 = out.t16 || {}, t17 = out.t17 || {}, t18 = out.t18 || {}, t19 = out.t19 || {}, t20 = out.t20 || {}, t21 = out.t21 || {}, t22 = out.t22 || {}, t23 = out.t23 || {}, t24 = out.t24 || {}, t25 = out.t25 || {}, t26 = out.t26 || {}, t27 = out.t27 || {}, t28 = out.t28 || {}, t29 = out.t29 || {}, t30 = out.t30 || {};
+    const t1 = out.t1 || {}, t2 = out.t2 || {}, t3 = out.t3 || {}, t4 = out.t4 || {}, t5 = out.t5 || {}, t6 = out.t6 || {}, t7 = out.t7 || {}, t8 = out.t8 || {}, t9 = out.t9 || {}, t10 = out.t10 || {}, t11 = out.t11 || {}, t12 = out.t12 || {}, t13 = out.t13 || {}, t14 = out.t14 || {}, t15 = out.t15 || {}, t16 = out.t16 || {}, t17 = out.t17 || {}, t18 = out.t18 || {}, t19 = out.t19 || {}, t20 = out.t20 || {}, t21 = out.t21 || {}, t22 = out.t22 || {}, t23 = out.t23 || {}, t24 = out.t24 || {}, t25 = out.t25 || {}, t26 = out.t26 || {}, t27 = out.t27 || {}, t28 = out.t28 || {}, t29 = out.t29 || {}, t30 = out.t30 || {}, t31 = out.t31 || {}, t32 = out.t32 || {}, t33 = out.t33 || {};
     const c5 = t4.c5 || {}, c9 = t4.c9 || {}, c11 = t4.c11 || {};
     const verdict = require("./battery/verdict.js").emitVerdict([
       ok("La prueba terminó sin errores", !out.ERROR, out.ERROR || ""),
@@ -1465,6 +1599,14 @@ let kill = () => {};
       ok("30a) Primer arranque con VARIOS terminales y ninguno guardado: no se entra solo en el primero ni se cae a «demo» (el arranque ensena el menu de terminales para elegir)", !t30.error && t30.sinGuardado && t30.sinGuardado.trasAuto === null && t30.sinGuardado.trasDefaults === null, t30),
       ok("30b) Con un terminal guardado se entra en ese, como siempre (no se vuelve a preguntar); si el guardado ya no existe y hay varios, se pregunta", !t30.error && t30.guardado && t30.guardado.id === "2" && t30.guardadoInexistente && t30.guardadoInexistente.id === null, t30),
       ok("30c) Con UN solo terminal y nada guardado se entra solo en ese (no hay nada que elegir); la regla comun lo confirma", !t30.error && t30.unico && t30.unico.id === "1" && t30.regla && t30.regla.vacio === true && t30.regla.guardado === "2" && t30.regla.ls === "1", t30),
+      ok("31a) «Generar division» con el servidor lento: mientras guarda el boton avisa («Dividiendo…») y queda desactivado", !t31.error && t31.durante && t31.durante.desactivado === true && /Dividiendo/.test(t31.durante.texto), t31),
+      ok("31b) Pulsarlo varias veces mientras trabaja NO crea partes de mas: quedan exactamente 2 y suman el total del ticket (antes 3 partes que sumaban un 50 % de mas)", !t31.error && t31.partes === 2 && Math.abs((t31.suma || 0) - (t31.total || -1)) <= 0.02, t31),
+      ok("31c) Terminada la division el boton vuelve a estar activo", !t31.error && t31.despues && t31.despues.desactivado === false && !/Dividiendo/.test(t31.despues.texto), t31),
+      ok("32a) Sin terminal (arranque) una cuenta de Mesas NO se envia al servidor (se queda en la cola, sin peticion) y con terminal si se envia: ya no se guarda con almacen y terminal vacios", !t32.error && t32.sinTerminal && t32.sinTerminal.lanza === true && t32.sinTerminal.marcado === true && t32.sinTerminal.peticiones === 0 && t32.conTerminal && !t32.conTerminal.error && t32.conTerminal.peticiones >= 1, t32),
+      ok("32b) Si el servidor dice «mesa ocupada» con una cuenta de OTRA caja o de hace horas, el TPV no se une a ella: guarda la nueva sin guardia y con sus lineas", !t32.error && t32.guardia && t32.guardia.antes === true && t32.guardia.despues === true && t32.vieja && t32.vieja.otraCaja.id === 990004 && t32.vieja.otraCaja.items === 1 && t32.vieja.otraCaja.sinGuardia === true && t32.vieja.horas.id === 990006 && t32.vieja.horas.items === 1 && t32.vieja.horas.sinGuardia === true && t32.vieja.guardados.length === 2, t32),
+      ok("33a) El cambio de metodo de pago se niega con un ticket cobrado con VARIOS metodos (tarjeta + transferencia): no crea rectificativa ni ticket nuevo", !t33.error && t33.mixto && /varios métodos/.test(t33.mixto.error || "") && t33.mixto.creados === 0, t33),
+      ok("33b) Antes de pedir confirmacion se avisa con un cuadro claro de que el ticket se cobro con varios metodos y por que no se puede (sin llegar a la pregunta de «Atencion»)", !t33.error && t33.aviso && t33.aviso.visible === true && /varios métodos/.test(t33.aviso.texto) && /descuadrados/.test(t33.aviso.texto) && t33.aviso.confirmaciones === 0, t33),
+      ok("33c) Con un solo metodo pasa la comprobacion y sigue adelante como siempre; si no se pueden leer los recibos tampoco se reemite a ciegas", !t33.error && t33.unico && !/varios métodos/.test(t33.unico.error || "") && /líneas/.test(t33.unico.error || "") && t33.ilegible && /No se pudo comprobar/.test(t33.ilegible.error || "") && t33.ilegible.creados === 0, t33),
       ok("Al terminar las mesas de prueba quedan limpias", Array.isArray(out.limpio) && out.limpio.length === 0, out.limpio),
     ]);
     clearTimeout(hard); kill();

@@ -28101,7 +28101,47 @@ function payLabelFromMap(code) {
 
 const payEditState = { factura: null };
 
+// Con que metodos se cobro realmente un ticket: suma de sus recibos por forma de pago (Map codpago -> importe). null si no se pudo leer.
+async function getFacturaReceiptMethods(idfactura) {
+  try {
+    const rows = await fetchApiResourceWithParams("reciboclientes", { limit: 0, "filter[idfactura]": idfactura });
+    const by = new Map();
+    (Array.isArray(rows) ? rows : []).forEach((r) => {
+      const imp = Number(r?.importe || 0);
+      if (!Number.isFinite(imp) || Math.abs(imp) < 0.005) return;
+      const cod = String(r?.codpago || "").trim().toUpperCase();
+      by.set(cod, Math.round(((by.get(cod) || 0) + imp) * 100) / 100);
+    });
+    return by;
+  } catch {
+    return null;
+  }
+}
+
+// El «Cambio de metodo de pago» rectifica TODO el ticket en el metodo de la cabecera y lo reemite entero en el nuevo: con un ticket cobrado con VARIOS metodos
+// (p. ej. tarjeta + transferencia) pasaba todo el importe a un metodo y descuadraba caja y totales. Los Argentinos, 29-nov-2026: FAC2026S48399 (22,05 tarjeta + 20,00
+// transferencia) cambiado a efectivo dejo el efectivo esperado 20,00 EUR por encima (-19,91 al contar). Con pago mixto no se permite cambiarlo asi.
+function describeMixedPaymentMethods(byMethod) {
+  if (!(byMethod instanceof Map) || byMethod.size < 2) return "";
+  return Array.from(byMethod.entries())
+    .map(([cod, imp]) => `${payLabelFromMap(cod)} ${eurES(imp)}`)
+    .join(" + ");
+}
+
 async function openPayEditForFactura(facturaRow) {
+  try {
+    await ensurePayMethodsLoaded();
+    const byMethod = await getFacturaReceiptMethods(Number(facturaRow?.idfactura || 0));
+    if (byMethod && byMethod.size > 1) {
+      showMessageModal(
+        "No se puede cambiar el método de pago",
+        `Este ticket se cobró con varios métodos de pago (${describeMixedPaymentMethods(byMethod)}).
+
+El cambio de método solo funciona con tickets cobrados con un único método: con varios, la caja y los totales quedarían descuadrados. Avisa a gerencia si hay que corregirlo.`,
+      );
+      return;
+    }
+  } catch {}
   const ok = await confirmModal(
     "Atención",
     "Al cambiar el método de pago se comunicará a gerencia.\n\n¿Deseas continuar?",
@@ -28328,6 +28368,17 @@ async function changeTicketPaymentMethodByReissue({ facturaRow, newCodpago }) {
 
   if (TPV_STATE?.offline) {
     throw new Error("Sin internet: no se puede cambiar el método de pago.");
+  }
+
+  // Red de seguridad (ademas del aviso previo): nunca reemitir un ticket cobrado con varios metodos, ni uno cuyos recibos no se pueden leer.
+  {
+    const byMethod = await getFacturaReceiptMethods(originalId);
+    if (!byMethod) {
+      throw new Error("No se pudo comprobar con qué se cobró el ticket. Inténtalo de nuevo.");
+    }
+    if (byMethod.size > 1) {
+      throw new Error(`Este ticket se cobró con varios métodos de pago (${describeMixedPaymentMethods(byMethod)}): no se puede cambiar el método.`);
+    }
   }
 
   const idtpv = Number(currentTerminal?.id || 0) || null;
@@ -34609,7 +34660,23 @@ function markFastTicketPredictorConfirmed() {
   fastPreprintReadyThisSession = true;
 }
 
+// Con 2 o mas terminales de la empresa (series compartidas) el numero PREDICHO no es fiable: el ultimo numero que conoce este TPV deja de serlo en cuanto el otro cobra. Los
+// Argentinos (29-nov-2026): el TPV 1 pre-imprimio FAC2026S48403 (su ultimo propio 48402 + 1) justo cuando el TPV 2 acababa de crear el 48403 real (2,50 EUR) -> dos tickets
+// de papel con el mismo numero y, al reimprimir desde Tickets, otro distinto. Con varios terminales no se pre-imprime con numero adivinado: se imprime con el real (~1 s mas).
+function isMultiTerminalCompany() {
+  try {
+    const real = (Array.isArray(terminals) ? terminals : []).filter((t) => {
+      const id = String(t?.id ?? "").trim();
+      return id && id !== "demo";
+    });
+    return real.length > 1;
+  } catch {
+    return false;
+  }
+}
+
 function isFastTicketPredictorConfirmedThisSession() {
+  if (isMultiTerminalCompany()) return false;
   return fastPreprintReadyThisSession;
 }
 
@@ -48098,7 +48165,7 @@ function buildParkedSavePayload(ticket, slug, cajaId) {
     // Una sola cuenta abierta por mesa (2026-11-30): el servidor, al CREAR un pedido nuevo de esta mesa, mira si ya hay otro abierto (otro TPV lo creo a la vez)
     // y en ese caso devuelve 409 «mesa-ocupada» con el que existe, para unirse a el (ver adoptExistingMesaTicketAndResave). Las partes de una cuenta dividida
     // y lo ya cobrado quedan fuera.
-    mesaGuard: !!(ticket?.mesaUid && isMesasModeTicket(ticket) && !ticket?.splitGroupId && !ticket?.paid),
+    mesaGuard: !!(ticket?.mesaUid && isMesasModeTicket(ticket) && !ticket?.splitGroupId && !ticket?.paid && !ticket?.__noMesaGuard),
     fs: ticket?.fs || null,
     items: Array.isArray(ticket.items)
       ? ticket.items.map((it) => serializeParkedItemForSave(it))
@@ -48118,12 +48185,27 @@ function buildParkedSavePayload(ticket, slug, cajaId) {
 // las lineas de los dos juntas (las del servidor primero y despues las mias que no estaban; las lineas tienen id propio, asi que no se duplica nada), se
 // guarda de nuevo ya como una edicion normal (con el bloqueo optimista de siempre) y el carrito, si lo tenia cargado, pasa a ver las dos. Si el pedido que
 // habia es uno que ESTE TPV acaba de borrar (el borrado remoto va por detras), no se adopta: se espera un momento y se reintenta crear, para no resucitarlo.
+const MESA_ADOPT_MAX_AGE_MS = 30 * 60 * 1000;
 async function adoptExistingMesaTicketAndResave(ticket, existingRaw) {
   const existing = normalizeRemoteParkedTicket(existingRaw);
   const existingId = String(existing?.id || "").trim();
   const myId = String(ticket?.id || "").trim();
   if (!existingId || existingId === myId) {
     throw new Error("La mesa ya tiene un pedido en el servidor: se reintentara.");
+  }
+
+  // Solo se une a una cuenta de la MISMA caja y tocada hace poco (30 min, igual que el servidor): la «existente» puede ser una cuenta olvidada de otro dia (Lumi, 1-dic-2026:
+  // 14 cuentas sin cobrar de octubre/noviembre hacian que cada mesa nueva se uniera a una de ellas y no se guardara nada). Si es vieja se crea la nueva por su cuenta, sin guardia.
+  {
+    const myCaja = String(ticket?.cajaId || getCajaIdSafe?.() || "").trim();
+    const theirCaja = String(existing?.cajaId || "").trim();
+    const theirTs = Number(new Date(existing?.updatedAt || existing?.createdAt || 0).getTime()) || 0;
+    const staleOrOtherCaja = (myCaja && theirCaja && myCaja !== theirCaja) || (theirTs > 0 && Date.now() - theirTs > MESA_ADOPT_MAX_AGE_MS);
+    if (staleOrOtherCaja && !ticket.__noMesaGuard) {
+      ticket.__noMesaGuard = true;
+      logFeatureWarn("MESAS", "mesa-ocupada-vieja-ignorada", { theirCaja, myCaja, edadMin: theirTs ? Math.round((Date.now() - theirTs) / 60000) : null });
+      return await apiSaveParkedReservation(ticket);
+    }
   }
 
   if (isParkedTicketTombstoned(existing)) {
@@ -48220,6 +48302,15 @@ async function apiSaveParkedReservation(ticket) {
     const deletedErr = new Error("Este pedido se acaba de borrar en este TPV: no se vuelve a guardar.");
     deletedErr.parkedDeletedLocally = true;
     throw deletedErr;
+  }
+
+  // Al arrancar, la cola de guardados pendientes se vacia ANTES de que el TPV sepa a que terminal/almacen pertenece: la cuenta de Lumi de 25 EUR (M3, 1-dic-2026) se
+  // guardo en el servidor con almacen y terminal VACIOS y, como el TPV solo pide las cuentas de SU almacen, no volvio a verla nunca (sin cobrar y sin salir en pantalla).
+  // Una cuenta de Mesas no se envia mientras no haya terminal: se queda en la cola y se manda en cuanto lo haya (con el almacen bueno).
+  if (!currentTerminal && isMesasModeTicket(ticket)) {
+    const notReady = new Error("El TPV aun no tiene terminal: la cuenta se guardara en cuanto arranque del todo.");
+    notReady.parkedTerminalNotReady = true;
+    throw notReady;
   }
 
   const payload = buildParkedSavePayload(ticket, slug, cajaId);
@@ -50532,6 +50623,8 @@ async function processConfirmedSale(ctx) {
   // banda con una descarga de ~140MB.
   window.TPV_UPDATER?.pauseBackgroundDownload?.().catch(() => {});
 
+  // Si el numero pre-impreso no coincide con el real (otro terminal cobro justo antes), se vuelve a imprimir con el real y se avisa (antes quedaba el papel con el numero de OTRA venta).
+  let reprintBecausePreprintMismatch = false;
   let saleCommitted = false;
   // Una vez la factura existe en FacturaScripts (saleCommitted=true), un
   // fallo en los pasos siguientes (agente/efectivo, recibos) ya no se puede
@@ -50713,6 +50806,14 @@ async function processConfirmedSale(ctx) {
       const preNorm = normalizeTicketCode(hadFastPreprintCode);
       const fsNorm = normalizeTicketCode(confirmedTicketCode);
       if (preNorm !== fsNorm) {
+        reprintBecausePreprintMismatch = true;
+        try {
+          toast(
+            `El ticket impreso llevaba el número ${hadFastPreprintCode} pero el correcto es ${confirmedTicketCode}. Se imprime de nuevo: rompe el anterior.`,
+            "warn",
+            "Impresión",
+          );
+        } catch {}
         logFeatureWarn("COBRO", "preprint-code-mismatch", {
           requestId,
           preprintedCode: hadFastPreprintCode,
@@ -51131,7 +51232,7 @@ async function processConfirmedSale(ctx) {
       "Cobrar",
     );
 
-    if (isAutoPrintEnabled() && !didFastAutoPrint) {
+    if (isAutoPrintEnabled() && (!didFastAutoPrint || reprintBecausePreprintMismatch)) {
       try {
         await printTicket(lastTicket);
       } catch (e) {
@@ -53305,7 +53406,35 @@ async function logSplitStockRedistribution(moves) {
   return allOk;
 }
 
+// «Generar division» no se puede pulsar dos veces (1-dic-2026, Lumi): el guardado de las partes va al servidor una a una y, con el servidor lento, el cuadro se quedaba
+// abierto varios segundos sin cambiar nada; una 2a pulsacion se ejecutaba sobre la cuenta YA a medio dividir (el boton pasa a «Dividir esta parte») y creaba partes de mas
+// (en una prueba, 24,40 EUR quedaron en 3 partes de 12,20 = 36,60). Mientras una division esta en marcha se ignoran las demas y el boton avisa de que esta trabajando.
+let __splitTicketInFlight = false;
+
+function setSplitTicketBusyUi(busy) {
+  if (!splitTicketConfirmBtn) return;
+  splitTicketConfirmBtn.disabled = !!busy;
+  if (busy) {
+    splitTicketConfirmBtn.textContent = "Dividiendo…";
+    splitTicketConfirmBtn.title = "Guardando la division, espera un momento";
+  } else {
+    refreshSplitTicketActionUi();
+  }
+}
+
 async function confirmSplitTicket() {
+  if (__splitTicketInFlight) return;
+  __splitTicketInFlight = true;
+  setSplitTicketBusyUi(true);
+  try {
+    await confirmSplitTicketNow();
+  } finally {
+    __splitTicketInFlight = false;
+    setSplitTicketBusyUi(false);
+  }
+}
+
+async function confirmSplitTicketNow() {
   if (splitTicketError) splitTicketError.textContent = "";
 
   const loaded = getCurrentLoadedParkedTicket();
@@ -53723,6 +53852,12 @@ async function confirmSplitTicket() {
   loaded.splitTotal = finalSplitTotal;
   loaded.updatedAt = new Date();
   loaded.localRevisionAt = Date.now();
+
+  // El carrito pasa a la parte 1 AHORA, no al final: antes se cambiaba despues de varios guardados al servidor y, con el servidor lento, un autoguardado que corria
+  // mientras tanto tomaba el carrito ENTERO (aun sin dividir) y lo volvia a poner en la parte 1, que quedaba con todo el ticket y sumaba de mas con las otras partes
+  // (visto en prueba: 15,97 + 7,98 para un ticket de 15,97).
+  cart = loadedShareLines.map((it) => ({ ...it }));
+  renderCart();
 
   // Las otras partes sin cobrar del grupo conservan su numero y solo cambian el total («2/2» -> «2/3»): si no, al cobrar la ultima de las
   // antiguas el TPV daria la division por completada con partes nuevas aun pendientes.

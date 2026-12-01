@@ -12921,7 +12921,7 @@ mustContain(renderer, "deletedErr.parkedDeletedLocally = true;", "Un pedido que 
 mustContain(renderer, 'if (op !== "delete" && isParkedTicketTombstoned(ticket)) return;', "Nunca se encola un guardado de un pedido ya borrado en este TPV");
 mustContain(renderer, "async function adoptExistingMesaTicketAndResave(ticket, existingRaw) {", "Una sola cuenta abierta por mesa: si el servidor dice que la mesa ya tiene un pedido (409 mesa-ocupada, dos TPV abrieron la misma mesa libre a la vez), el pedido nuevo pasa a ser ese (mismo id) con las lineas de los dos juntas y se guarda como edicion normal; si el que habia lo acaba de borrar este TPV no se adopta, se reintenta (30-nov-2026)");
 mustContain(renderer, 'if (takenBody?.code === "mesa-ocupada" && takenBody?.data) {', "El 409 mesa-ocupada se trata ANTES del bloque de compatibilidad 409/422/404 (que reintentaria como update)");
-mustContain(renderer, "mesaGuard: !!(ticket?.mesaUid && isMesasModeTicket(ticket) && !ticket?.splitGroupId && !ticket?.paid),", "Solo los pedidos de Mesas nuevos, sin cuenta dividida y sin cobrar piden la guardia de una cuenta por mesa");
+mustContain(renderer, "mesaGuard: !!(ticket?.mesaUid && isMesasModeTicket(ticket) && !ticket?.splitGroupId && !ticket?.paid && !ticket?.__noMesaGuard),", "Solo los pedidos de Mesas nuevos, sin cuenta dividida y sin cobrar piden la guardia de una cuenta por mesa");
 mustContain(renderer, "function isHasDrawerEnabled() {", "Opcion «Tengo cajon conectado» (por defecto SI): apagada, el cobro no intenta abrir el cajon ni avisa de la impresora (un cajon no se puede detectar; 30-nov-2026)");
 mustContain(renderer, "if (!isHasDrawerEnabled()) return false;", "shouldOpenDrawerForPayResult respeta «Tengo cajon conectado»");
 mustContain(renderer, 'if (source === "AUTO" && !TPV_E2E_MODE && !getSavedPrinterReal()) {', "Al cobrar (AUTO) sin impresora guardada NO se abre el selector de impresora: aviso como mucho cada 6 h");
@@ -13126,6 +13126,21 @@ mustContain(renderer, "function reportOptionsChangesOnClose() {", "Al cerrar Opc
 mustContain(renderer, "markOptionsAuditBaseline();", "Al abrir Opciones se guarda la foto inicial para comparar");
 mustContain(renderer, "function closeOptions() {\n  reportOptionsChangesOnClose();".replace(/\n/g, renderer.includes("\r\n") ? "\r\n" : "\n"), "closeOptions compara antes de cerrar");
 mustContain(renderer, 'const OPT_AUDIT_NO_VALUE_IDS = new Set(["terminalDefaultCustomerSelect"]);', "El cliente por defecto no se guarda con su valor (dato personal)");
+
+// Quejas de Lumi y Los Argentinos (1-dic-2026): division con doble pulsacion, cuentas de Mesas sin terminal, cuenta «existente» vieja, numero pre-impreso con 2 TPV y cambio de pago mixto.
+mustContain(renderer, "let __splitTicketInFlight = false;", "Generar division tiene guardia de reentrada: con el servidor lento una 2a pulsacion creaba partes de mas (24,40 EUR -> 3 partes de 12,20)");
+mustContain(renderer, "if (__splitTicketInFlight) return;", "Una division en marcha ignora las demas pulsaciones");
+mustContain(renderer, 'splitTicketConfirmBtn.textContent = "Dividiendo…";', "Mientras divide el boton avisa y queda desactivado");
+mustContain(renderer, "if (!currentTerminal && isMesasModeTicket(ticket)) {", "Una cuenta de Mesas no se envia al servidor mientras el TPV no tiene terminal (se guardaba con almacen y terminal vacios y quedaba invisible)");
+mustContain(renderer, "const MESA_ADOPT_MAX_AGE_MS = 30 * 60 * 1000;", "El TPV solo se une a una cuenta de la misma caja y de hace menos de 30 min cuando el servidor dice «mesa ocupada»");
+mustContain(renderer, "!ticket?.paid && !ticket?.__noMesaGuard),", "Si la cuenta «existente» es vieja o de otra caja se guarda la nueva sin guardia");
+mustContain(renderer, "function isMultiTerminalCompany() {", "Con 2 o mas terminales no se pre-imprime con el numero de ticket adivinado");
+mustContain(renderer, "if (isMultiTerminalCompany()) return false;", "isFastTicketPredictorConfirmedThisSession es falso con varios terminales");
+mustContain(renderer, "let reprintBecausePreprintMismatch = false;", "Si el numero pre-impreso no coincide con el real se reimprime con el real");
+mustContain(renderer, "(!didFastAutoPrint || reprintBecausePreprintMismatch)", "La reimpresion por desajuste de numero se hace en el flujo normal de impresion");
+mustContain(renderer, "async function getFacturaReceiptMethods(idfactura) {", "Se lee con que metodos se cobro un ticket antes de cambiar su metodo de pago");
+mustContain(renderer, "Este ticket se cobró con varios métodos de pago (${describeMixedPaymentMethods(byMethod)}): no se puede cambiar el método.", "El cambio de metodo de pago se niega con pago mixto (descuadraba la caja 20 EUR en Los Argentinos)");
+mustContain(renderer, "// El carrito pasa a la parte 1 AHORA, no al final:", "Al dividir, el carrito pasa a la parte 1 antes de los guardados al servidor: con el servidor lento un autoguardado devolvia el carrito entero a la parte 1 y las partes sumaban de mas");
 
 if (process.exitCode) {
   console.error("\nSmoke tests failed.");
