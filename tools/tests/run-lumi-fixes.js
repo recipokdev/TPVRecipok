@@ -1060,6 +1060,77 @@ let kill = () => {};
       });
     } catch (e) { out.t24.error = String(e && e.message || e).slice(0, 300); }
 
+    // ---------- 25) productos por fila: modo "N columnas" que rellena todo el ancho, botones - / +, tope y paso a manual al arrastrar
+    out.t25 = {};
+    try {
+      out.t25 = await win.evaluate(async () => {
+        const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+        const r = {};
+        const prevMode = productTileColumnsMode, prevSize = productTileMinSize, prevResize = productTileResizeMode, prevActive = MESAS_INLINE_ACTIVE;
+        const grid = document.getElementById("productsGrid");
+        // ancho ocupado: borde derecho de la tarjeta mas a la derecha frente al borde derecho util de la cuadricula
+        const fill = () => {
+          const tiles = Array.from(grid.querySelectorAll(".product-tile")).filter((e) => e.getClientRects().length);
+          if (!tiles.length) return null;
+          const gr = grid.getBoundingClientRect();
+          const pr = parseFloat(getComputedStyle(grid).paddingRight) || 0;
+          const right = Math.max(...tiles.map((e) => e.getBoundingClientRect().right));
+          const cols = getProductGridColumnCount();
+          return { cols, hueco: Math.round((gr.left + grid.clientLeft + grid.clientWidth - pr - right) * 10) / 10, tiles: tiles.length };
+        };
+        try {
+          await window.__clean();
+          MESAS_INLINE_ACTIVE = false;
+          renderProducts();
+          await sleep(300);
+          r.hayProductos = !!grid && !!grid.querySelector(".product-tile");
+          if (!r.hayProductos) return r;
+          // a) automatico: sin hueco
+          productTileColumnsMode = -1; applyProductTileMinSizeCssVar(); await sleep(250);
+          r.auto = fill();
+          // b) + sube una columna y sigue sin hueco; - la baja
+          const antes = getProductGridColumnCount();
+          const max = getProductGridMaxColumns(grid);
+          r.max = max;
+          await stepProductTileColumns(1); await sleep(250);
+          r.mas = { esperado: Math.min(max, antes + 1), ...fill(), modo: productTileColumnsMode };
+          await stepProductTileColumns(-1); await sleep(250);
+          r.menos = { esperado: Math.max(1, Math.min(max, antes + 1) - 1), ...fill(), modo: productTileColumnsMode };
+          // c) el numerito de la barra coincide con lo que se ve
+          await sleep(120);
+          updateProductTileColsCtl();
+          r.ctl = { existe: !!document.querySelector(".agent-tile-cols"), numero: document.querySelector(".agent-tile-cols-count")?.textContent, real: getProductGridColumnCount() };
+          // d) tope: pedir 12 nunca da mas columnas de las que caben con tarjetas legibles
+          productTileColumnsMode = 12; applyProductTileMinSizeCssVar(); await sleep(250);
+          r.tope = { cols: getProductGridColumnCount(), max, anchoTarjeta: Math.round(grid.querySelector(".product-tile").getBoundingClientRect().width) };
+          // e) 1 columna: el boton - queda desactivado
+          productTileColumnsMode = 1; applyProductTileMinSizeCssVar(); await sleep(250);
+          updateProductTileColsCtl(); // (en una ventana de prueba en segundo plano requestAnimationFrame va frenado)
+          r.una = { cols: getProductGridColumnCount(), menosDesactivado: !!document.querySelector(".agent-tile-cols-minus")?.disabled };
+          // f) arrastrar el tirador pasa a manual partiendo del ancho que tenia la tarjeta
+          productTileColumnsMode = 6; applyProductTileMinSizeCssVar(); await sleep(200);
+          productTileResizeMode = true; renderProducts(); await sleep(300);
+          const h = grid.querySelector(".product-tile-resize-handle");
+          r.tirador = !!h;
+          if (h) {
+            const anchoAntes = Math.round(h.closest(".product-tile").getBoundingClientRect().width);
+            h.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, pointerId: 7, clientX: 100, clientY: 100 }));
+            window.dispatchEvent(new PointerEvent("pointerup", { pointerId: 7, clientX: 100, clientY: 100 }));
+            await sleep(250);
+            r.arrastre = { modo: productTileColumnsMode, tamano: productTileMinSize, anchoAntes };
+          }
+        } catch (e) { r.error = String(e && e.message || e).slice(0, 300); }
+        finally {
+          productTileColumnsMode = prevMode; productTileMinSize = prevSize; productTileResizeMode = prevResize; MESAS_INLINE_ACTIVE = prevActive;
+          try { applyProductTileMinSizeCssVar(); renderProducts(); } catch (e) {}
+          // el arrastre guarda en el perfil: se devuelve tambien lo guardado (sin residuo en el perfil de pruebas)
+          try { await saveProductTileSizeSetting(); await saveProductTileColumnsSetting(); } catch (e) {}
+          try { await window.__clean(); } catch (e) {}
+        }
+        return r;
+      });
+    } catch (e) { out.t25.error = String(e && e.message || e).slice(0, 300); }
+
     // ---------- limpieza
     await win.evaluate(async () => { await window.__clean(); });
     out.limpio = await win.evaluate(() => __loc());
@@ -1070,7 +1141,7 @@ let kill = () => {};
     try { await Promise.race([app.evaluate(({ session }) => session.defaultSession.flushStorageData()), sleep(4000)]); } catch {}
     console.log(JSON.stringify(out, null, 1));
     const ok = (name, cond, extra) => [name, !!cond, extra === undefined ? "" : typeof extra === "string" ? extra : JSON.stringify(extra)];
-    const t1 = out.t1 || {}, t2 = out.t2 || {}, t3 = out.t3 || {}, t4 = out.t4 || {}, t5 = out.t5 || {}, t6 = out.t6 || {}, t7 = out.t7 || {}, t8 = out.t8 || {}, t9 = out.t9 || {}, t10 = out.t10 || {}, t11 = out.t11 || {}, t12 = out.t12 || {}, t13 = out.t13 || {}, t14 = out.t14 || {}, t15 = out.t15 || {}, t16 = out.t16 || {}, t17 = out.t17 || {}, t18 = out.t18 || {}, t19 = out.t19 || {}, t20 = out.t20 || {}, t21 = out.t21 || {}, t22 = out.t22 || {}, t23 = out.t23 || {}, t24 = out.t24 || {};
+    const t1 = out.t1 || {}, t2 = out.t2 || {}, t3 = out.t3 || {}, t4 = out.t4 || {}, t5 = out.t5 || {}, t6 = out.t6 || {}, t7 = out.t7 || {}, t8 = out.t8 || {}, t9 = out.t9 || {}, t10 = out.t10 || {}, t11 = out.t11 || {}, t12 = out.t12 || {}, t13 = out.t13 || {}, t14 = out.t14 || {}, t15 = out.t15 || {}, t16 = out.t16 || {}, t17 = out.t17 || {}, t18 = out.t18 || {}, t19 = out.t19 || {}, t20 = out.t20 || {}, t21 = out.t21 || {}, t22 = out.t22 || {}, t23 = out.t23 || {}, t24 = out.t24 || {}, t25 = out.t25 || {};
     const c5 = t4.c5 || {}, c9 = t4.c9 || {}, c11 = t4.c11 || {};
     const verdict = require("./battery/verdict.js").emitVerdict([
       ok("La prueba terminó sin errores", !out.ERROR, out.ERROR || ""),
@@ -1147,6 +1218,10 @@ let kill = () => {};
       ok("23d) La opcion «Tengo cajon conectado» esta en Opciones -> Caja y viene marcada por defecto", !t23.error && t23.opcion && t23.opcion.existe === true && t23.opcion.enCaja === true && t23.opcion.marcadaPorDefecto === true, t23),
       ok("24a) Tras cobrar, el toque que cierra el panel «Opciones del ticket» sobre un PRODUCTO cierra el panel y anade el producto a la vez (antes el primer toque se perdia y habia que repetirlo)", !t24.error && t24.hayProducto === true && t24.abierto === true && t24.sobreProducto && t24.sobreProducto.abierto === false && t24.sobreProducto.lineas === 1, t24),
       ok("24b) Un toque sobre otro boton (Vaciar) cierra el panel pero NUNCA se reenvia (no se vacia nada ni se abre ningun aviso); un toque sobre el propio panel no lo cierra", !t24.error && t24.sobreVaciar && t24.sobreVaciar.abierto === false && t24.sobreVaciar.lineas === 1 && t24.sobreVaciar.modalVaciar === false && t24.sobrePanel && t24.sobrePanel.abierto === true, t24),
+      ok("25a) Productos por fila en automatico: las tarjetas rellenan todo el ancho (sin hueco en blanco a la derecha)", !t25.error && t25.hayProductos === true && t25.auto && t25.auto.cols >= 1 && Math.abs(t25.auto.hueco) <= 1.5, t25),
+      ok("25b) El boton + sube una columna y el - la baja, siempre rellenando todo el ancho, y queda guardado el modo «N columnas»", !t25.error && t25.mas && t25.mas.cols === t25.mas.esperado && Math.abs(t25.mas.hueco) <= 1.5 && t25.mas.modo === t25.mas.cols && t25.menos && t25.menos.cols === t25.menos.esperado && Math.abs(t25.menos.hueco) <= 1.5, t25),
+      ok("25c) El numerito de la barra coincide con las columnas que se ven; pedir 12 nunca da tarjetas ilegibles (tope por ancho) y con 1 columna el - queda desactivado", !t25.error && t25.ctl && t25.ctl.existe === true && String(t25.ctl.numero) === String(t25.ctl.real) && t25.tope && t25.tope.cols <= t25.max && t25.tope.anchoTarjeta >= 85 && t25.una && t25.una.cols === 1 && t25.una.menosDesactivado === true, t25),
+      ok("25d) Arrastrar el tirador de tamano pasa al modo manual (0) partiendo del ancho que tenia la tarjeta", !t25.error && t25.tirador === true && t25.arrastre && t25.arrastre.modo === 0 && Math.abs(t25.arrastre.tamano - t25.arrastre.anchoAntes) <= 2, t25),
       ok("Al terminar las mesas de prueba quedan limpias", Array.isArray(out.limpio) && out.limpio.length === 0, out.limpio),
     ]);
     clearTimeout(hard); kill();

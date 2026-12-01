@@ -395,7 +395,8 @@ function isKioskMode() {
     // que ya tienen configuracion NO cambian (siguen con su valor, o con el de siempre: activo).
     if (cfg.kioskMode === undefined && Object.keys(cfg).length === 0) {
       try {
-        writeCfg({ kioskMode: false });
+        // Productos por fila en automatico (sin hueco en blanco a la derecha): solo instalaciones nuevas (2026-12-01).
+        writeCfg({ kioskMode: false, "ui.productTileColumns": -1 });
       } catch {}
       return false;
     }

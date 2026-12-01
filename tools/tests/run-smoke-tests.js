@@ -10548,7 +10548,7 @@ console.log("\n[SMOKE] Checking 2026-10-21 kiosko apagado en instalacion nueva y
   const indexHtml = fs.readFileSync(path.join(root, "index.html"), "utf8");
   if (
     main.includes("cfg.kioskMode === undefined && Object.keys(cfg).length === 0") &&
-    main.includes("writeCfg({ kioskMode: false });") &&
+    main.includes('writeCfg({ kioskMode: false, "ui.productTileColumns": -1 });') &&
     main.includes("return cfg.kioskMode !== false; // instalaciones existentes: activo salvo que se desactive") &&
     renderer.includes("async function performFactoryReset() {") &&
     renderer.includes("await performFactoryReset();") &&
@@ -12928,6 +12928,10 @@ mustContain(renderer, 'if (source === "AUTO" && !TPV_E2E_MODE && !getSavedPrinte
 mustContain(index, 'id="hasDrawerToggle"', "La opcion «Tengo cajon conectado» existe en Opciones -> Caja");
 mustContain(renderer, 'const tile = document.elementFromPoint(x, y)?.closest?.(".product-tile");', "Tras cobrar, el toque que cierra el panel «Opciones del ticket» no se pierde: si cae sobre un producto se anade en el acto (solo productos, solo tiendas); antes hacia falta tocar dos veces (jornada rapida, 30-nov-2026)");
 mustContain(styles, "NO poner 0 aqui: con muchas familias", "Columna de familias a la izquierda: el boton cuadrado lleva min-height auto (con 0 las filas se encogian y las familias se pisaban sin verse el nombre cuando habia mas de las que caben; Los_Remedios, 1-dic-2026)");
+mustContain(renderer, "async function stepProductTileColumns(delta) {", "Productos por fila: los botones - / + de la barra suben o bajan las columnas rellenando todo el ancho (sin hueco en blanco); instalacion nueva = automatico; el tirador de arrastrar pasa a manual (peticion de Sergi, 1-dic-2026)");
+mustContain(renderer, "productTileColumnsMode = -1;", "Restablecer el tamano de productos deja el modo automatico (sin hueco)");
+mustContain(renderer, 'grid.style.gridTemplateColumns = `repeat(${n}, minmax(0, 1fr))`;', "N columnas reparten todo el ancho, con tope por ancho minimo de tarjeta");
+mustContain(main, '"ui.productTileColumns": -1', "Una instalacion NUEVA arranca con los productos en automatico (rellenando el ancho), junto al kiosco apagado");
 mustContain(renderer, "function inheritSplitLineIds(keptLines, sourceLines) {", "Al dividir, las lineas que se quedan en el pedido original conservan su _lineId: otro TPV que subio la cantidad de esa linea justo antes de enterarse ya no pierde su cambio (1 unidad perdida en ~la mitad de las pruebas de Dividir con 2 TPV, 26-nov-2026)");
 mustContain(renderer, "const baseName = `Ticket #${displayNo}`;", "Preparar cuentas separadas nombra las cuentas con el numero corto de ticket (displayNo), no con el id interno larguisimo (27-nov-2026)");
 mustContain(renderer, "async function prepareSplitMesa(mesaUid, count) {", "«Preparar cuentas separadas»: una mesa libre se divide en N cuentas vacias antes de que se sienten los clientes (Lumi/Sergi, 26-nov-2026)");

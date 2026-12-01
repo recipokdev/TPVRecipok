@@ -3004,6 +3004,12 @@ const OPTIONS_PRINT_CAJA_AUTO_LOG_KEY = "ui.printCajaAutoLog";
 const OPTIONS_PRINT_CAJA_DRAWER_LOGS_KEY = "ui.printCajaDrawerOpenLogs";
 const OPTIONS_PRODUCT_TILE_SIZE_KEY = "ui.productTileMinSize";
 const OPTIONS_PRODUCT_TILE_RESIZE_MODE_KEY = "ui.productTileResizeMode";
+// Modo "productos por fila" (2026-12-01, peticion de Sergi): 0 = tamano manual en px (como siempre, el tirador de arrastrar), -1 = automatico (tantas
+// columnas como caben con el tamano minimo, repartiendo el sobrante: sin hueco en blanco), N = N columnas que ocupan todo el ancho. Los botones - / + de la
+// barra superior suben o bajan N. Una instalacion nueva arranca en -1 (main.js lo escribe junto al kiosco apagado); las existentes siguen en 0.
+const OPTIONS_PRODUCT_TILE_COLUMNS_KEY = "ui.productTileColumns";
+const PRODUCT_TILE_COLUMNS_MAX = 12;
+const PRODUCT_TILE_COLUMNS_MIN_TILE_PX = 90;
 const OPTIONS_SCALE_MANUAL_CAPTURE_MODE_KEY = "scale.manualCaptureMode";
 const OPTIONS_PRODUCT_MANUAL_ORDER_KEY = "ui.productManualOrderById";
 const OPTIONS_PRODUCT_SORT_MODE_KEY = "ui.productSortMode";
@@ -3108,6 +3114,7 @@ let tariffAssignedServerCodesByCode = {};
 let tariffEditBaselineByCode = {};
 let tariffInputKeyboardBound = false;
 let productTileMinSize = PRODUCT_TILE_MIN_SIZE_DEFAULT;
+let productTileColumnsMode = 0;
 let productNameFontSize = PRODUCT_NAME_FONT_SIZE_DEFAULT;
 let productTileResizeMode = false;
 let familyButtonFontSize = FAMILY_BUTTON_FONT_SIZE_DEFAULT;
@@ -4029,9 +4036,92 @@ function applyProductTileMinSizeCssVar() {
   const grid = document.getElementById("productsGrid");
   if (grid) {
     grid.style.setProperty("--product-tile-min-size", nextSizePx);
-    grid.style.gridTemplateColumns = `repeat(auto-fill, minmax(${nextSizePx}, ${nextSizePx}))`;
-    grid.style.justifyContent = "start";
+    if (productTileColumnsMode > 0) {
+      // N columnas que reparten TODO el ancho (sin hueco en blanco); nunca mas de las que caben con un minimo legible.
+      const n = Math.max(1, Math.min(productTileColumnsMode, getProductGridMaxColumns(grid)));
+      grid.style.gridTemplateColumns = `repeat(${n}, minmax(0, 1fr))`;
+      grid.style.justifyContent = "normal";
+    } else if (productTileColumnsMode < 0) {
+      grid.style.gridTemplateColumns = `repeat(auto-fill, minmax(${nextSizePx}, 1fr))`;
+      grid.style.justifyContent = "normal";
+    } else {
+      grid.style.gridTemplateColumns = `repeat(auto-fill, minmax(${nextSizePx}, ${nextSizePx}))`;
+      grid.style.justifyContent = "start";
+    }
   }
+  scheduleProductTileColsCtlUpdate();
+}
+
+function normalizeProductTileColumnsMode(raw) {
+  if (raw === "auto") return -1;
+  const n = Math.round(Number(raw));
+  if (!isFinite(n) || n === 0) return 0;
+  if (n < 0) return -1;
+  return Math.max(1, Math.min(PRODUCT_TILE_COLUMNS_MAX, n));
+}
+
+// Columnas maximas que caben en la cuadricula con un tamano de tarjeta minimo legible.
+function getProductGridMaxColumns(grid) {
+  try {
+    const w = grid?.clientWidth || 0;
+    if (!w) return PRODUCT_TILE_COLUMNS_MAX;
+    const gap = parseFloat(getComputedStyle(grid).columnGap) || 0;
+    return Math.max(
+      1,
+      Math.min(
+        PRODUCT_TILE_COLUMNS_MAX,
+        Math.floor((w + gap) / (PRODUCT_TILE_COLUMNS_MIN_TILE_PX + gap)),
+      ),
+    );
+  } catch {
+    return PRODUCT_TILE_COLUMNS_MAX;
+  }
+}
+
+// Columnas que se estan viendo ahora mismo (0 si la cuadricula esta oculta).
+function getProductGridColumnCount() {
+  const grid = document.getElementById("productsGrid");
+  if (!grid || !grid.getClientRects().length) return 0;
+  const cols = String(getComputedStyle(grid).gridTemplateColumns || "")
+    .split(" ")
+    .filter((x) => x && x !== "none");
+  return cols.length;
+}
+
+let __productTileColsCtlRaf = 0;
+function scheduleProductTileColsCtlUpdate() {
+  if (__productTileColsCtlRaf) return;
+  __productTileColsCtlRaf = requestAnimationFrame(() => {
+    __productTileColsCtlRaf = 0;
+    updateProductTileColsCtl();
+  });
+}
+
+function updateProductTileColsCtl() {
+  const grid = document.getElementById("productsGrid");
+  const count = getProductGridColumnCount();
+  const max = getProductGridMaxColumns(grid);
+  document.querySelectorAll(".agent-tile-cols").forEach((wrap) => {
+    const label = wrap.querySelector(".agent-tile-cols-count");
+    const minus = wrap.querySelector(".agent-tile-cols-minus");
+    const plus = wrap.querySelector(".agent-tile-cols-plus");
+    if (label) label.textContent = count ? String(count) : "-";
+    if (minus) minus.disabled = !count || count <= 1;
+    if (plus) plus.disabled = !count || count >= max;
+  });
+}
+
+// - / +: una columna menos / mas, rellenando siempre todo el ancho. Parte de las columnas que se ven ahora (aunque el modo
+// fuera el manual con hueco en blanco) y deja el modo "N columnas" guardado para este TPV.
+async function stepProductTileColumns(delta) {
+  const grid = document.getElementById("productsGrid");
+  const current = getProductGridColumnCount();
+  if (!grid || !current) return;
+  const next = Math.max(1, Math.min(getProductGridMaxColumns(grid), current + delta));
+  if (next === current && productTileColumnsMode > 0) return;
+  productTileColumnsMode = next;
+  applyProductTileMinSizeCssVar();
+  await saveProductTileColumnsSetting();
 }
 
 function clampProductNameFontSize(value) {
@@ -6363,7 +6453,23 @@ function refreshProductStockFilterUIState() {
   }
 }
 
+async function saveProductTileColumnsSetting() {
+  try {
+    await window.TPV_CFG?.set?.(OPTIONS_PRODUCT_TILE_COLUMNS_KEY, productTileColumnsMode);
+  } catch (e) {
+    console.warn("No se pudo guardar productos por fila:", e);
+  }
+}
+
+let __productTileColsObserver = null;
 async function loadProductTileSizeSetting() {
+  try {
+    productTileColumnsMode = normalizeProductTileColumnsMode(
+      await window.TPV_CFG?.get?.(OPTIONS_PRODUCT_TILE_COLUMNS_KEY),
+    );
+  } catch {
+    productTileColumnsMode = 0;
+  }
   const raw = await window.TPV_CFG?.get?.(OPTIONS_PRODUCT_TILE_SIZE_KEY);
   const parsed = Number(raw);
   if (isFinite(parsed)) {
@@ -6373,6 +6479,20 @@ async function loadProductTileSizeSetting() {
   }
 
   applyProductTileMinSizeCssVar();
+
+  // Si cambia el ancho de la cuadricula (ventana, panel del carrito) se reajusta el maximo de columnas y el numerito de la barra.
+  const gridEl = document.getElementById("productsGrid");
+  if (gridEl && !__productTileColsObserver && typeof ResizeObserver === "function") {
+    let lastW = 0;
+    __productTileColsObserver = new ResizeObserver(() => {
+      const w = gridEl.clientWidth;
+      if (w === lastW) return;
+      lastW = w;
+      if (productTileColumnsMode > 0) applyProductTileMinSizeCssVar();
+      else scheduleProductTileColsCtlUpdate();
+    });
+    __productTileColsObserver.observe(gridEl);
+  }
 }
 
 async function saveProductTileSizeSetting() {
@@ -7317,6 +7437,8 @@ function bindProductTileSizeResetButtonOnce() {
   if (!btn) return;
 
   btn.addEventListener("click", async () => {
+    productTileColumnsMode = -1;
+    await saveProductTileColumnsSetting();
     await setProductTileMinSize(PRODUCT_TILE_MIN_SIZE_DEFAULT, {
       persist: true,
       rerender: false,
@@ -7482,6 +7604,12 @@ function bindProductTileResizeHandle(handle) {
     const pointerId = ev.pointerId;
     const startX = ev.clientX;
     const startY = ev.clientY;
+    // Si se estaba en "productos por fila", arrastrar pasa al tamano manual partiendo del ancho que tiene la tarjeta ahora.
+    if (productTileColumnsMode !== 0) {
+      const w = handle.closest(".product-tile")?.getBoundingClientRect?.().width;
+      if (w) productTileMinSize = clampProductTileMinSize(w);
+      productTileColumnsMode = 0;
+    }
     const startSize = clampProductTileMinSize(productTileMinSize);
 
     try {
@@ -7506,6 +7634,7 @@ function bindProductTileResizeHandle(handle) {
       window.removeEventListener("pointerup", onPointerEnd);
       window.removeEventListener("pointercancel", onPointerEnd);
       saveProductTileSizeSetting().catch(() => {});
+      saveProductTileColumnsSetting().catch(() => {});
     };
 
     window.addEventListener("pointermove", onPointerMove);
@@ -26911,6 +27040,32 @@ function renderMainAgentBar() {
     return layoutBtn;
   };
 
+  // - 4 +: productos por fila (rellena todo el ancho). Ver stepProductTileColumns().
+  const createTileColsCtl = () => {
+    const wrap = document.createElement("div");
+    wrap.className = "agent-tile-cols";
+    wrap.title = "Productos por fila";
+    const mk = (cls, text, label, delta) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "agent-btn " + cls;
+      b.textContent = text;
+      b.title = label;
+      b.ariaLabel = label;
+      b.onclick = () => {
+        stepProductTileColumns(delta).catch(() => {});
+      };
+      return b;
+    };
+    const count = document.createElement("span");
+    count.className = "agent-tile-cols-count";
+    count.textContent = "-";
+    wrap.appendChild(mk("agent-tile-cols-minus", "\u2212", "Menos productos por fila", -1));
+    wrap.appendChild(count);
+    wrap.appendChild(mk("agent-tile-cols-plus", "+", "Más productos por fila", 1));
+    return wrap;
+  };
+
   const createTablesBtn = () => {
     const tablesBtn = document.createElement("button");
     tablesBtn.type = "button";
@@ -27004,6 +27159,7 @@ function renderMainAgentBar() {
   }
   agentActions.appendChild(createRefreshBtn());
   agentActions.appendChild(createDrawerBtn());
+  agentActions.appendChild(createTileColsCtl());
   agentActions.appendChild(createFamiliesLayoutBtn());
 
   // Real (2026-09-23), pedido directo de Sergi tras ver la barra con muchos
@@ -27017,6 +27173,7 @@ function renderMainAgentBar() {
     searchBarActionsSlot.appendChild(agentActions);
   }
   applyFamiliesLayoutUI();
+  scheduleProductTileColsCtlUpdate();
 
   // Con 0 o 1 agente no hay nada que elegir en esta barra -- el nombre del
   // agente activo ya se ve en la cabecera de info (#agentName) -- se

@@ -1584,6 +1584,49 @@ body:not(.mesas-inline-trans-mode):not(.mesas-inline-full-mode)
   transform: translateY(-1px);
 }
 
+/* Productos por fila: - 4 + (rellena todo el ancho de la cuadricula). */
+.search-bar-actions .agent-tile-cols {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  background: #eef3ff;
+  border-radius: 999px;
+  padding: 0 2px;
+  height: 32px;
+}
+.search-bar-actions .agent-tile-cols .agent-btn {
+  background: transparent;
+  color: #198cff;
+  border: none;
+  border-radius: 999px;
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.search-bar-actions .agent-tile-cols .agent-btn:hover:not(:disabled) {
+  background: #d9e6ff;
+}
+.search-bar-actions .agent-tile-cols .agent-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.search-bar-actions .agent-tile-cols-count {
+  min-width: 16px;
+  text-align: center;
+  font-size: 14px;
+  font-weight: 700;
+  color: #1f2a4d;
+}
+
 .search-bar-actions .agent-tables-btn.is-active,
 .search-bar-actions .agent-families-layout-btn.is-active {
   background: #198cff;
