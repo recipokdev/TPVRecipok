@@ -7604,13 +7604,11 @@ function bindProductTileResizeHandle(handle) {
     const pointerId = ev.pointerId;
     const startX = ev.clientX;
     const startY = ev.clientY;
-    // Si se estaba en "productos por fila", arrastrar pasa al tamano manual partiendo del ancho que tiene la tarjeta ahora.
-    if (productTileColumnsMode !== 0) {
-      const w = handle.closest(".product-tile")?.getBoundingClientRect?.().width;
-      if (w) productTileMinSize = clampProductTileMinSize(w);
-      productTileColumnsMode = 0;
-    }
-    const startSize = clampProductTileMinSize(productTileMinSize);
+    // Si se estaba en "productos por fila", ARRASTRAR pasa al tamano manual partiendo del ancho que tiene la tarjeta ahora. Un simple toque en el tirador
+    // (sin mover) no cambia nada: antes pasaba a manual solo con rozarlo y volvia el hueco en blanco a la derecha (1-dic-2026).
+    let moved = false;
+    let startSize = clampProductTileMinSize(productTileMinSize);
+    const startTileWidth = handle.closest(".product-tile")?.getBoundingClientRect?.().width || 0;
 
     try {
       handle.setPointerCapture(pointerId);
@@ -7621,6 +7619,15 @@ function bindProductTileResizeHandle(handle) {
       const dx = moveEv.clientX - startX;
       const dy = moveEv.clientY - startY;
       const delta = Math.abs(dx) >= Math.abs(dy) ? dx : dy;
+      if (!moved) {
+        if (Math.abs(delta) < 4) return;
+        moved = true;
+        if (productTileColumnsMode !== 0) {
+          if (startTileWidth) productTileMinSize = clampProductTileMinSize(startTileWidth);
+          productTileColumnsMode = 0;
+          startSize = clampProductTileMinSize(productTileMinSize);
+        }
+      }
       const next = clampProductTileMinSize(startSize + delta);
 
       setProductTileMinSize(next, { persist: false, rerender: false }).catch(
@@ -7633,6 +7640,7 @@ function bindProductTileResizeHandle(handle) {
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("pointerup", onPointerEnd);
       window.removeEventListener("pointercancel", onPointerEnd);
+      if (!moved) return; // un toque sin arrastrar no guarda ni cambia nada
       saveProductTileSizeSetting().catch(() => {});
       saveProductTileColumnsSetting().catch(() => {});
     };
@@ -33409,6 +33417,7 @@ async function loadDataFromApiImpl(opts = {}) {
     // Packs: carga normal (no forzada) para evitar reintentos agresivos.
     await warmupPacksData().catch(() => {});
     applyDerivedPackStockOverrides(products);
+    if (!PACKS_STATE.ready) schedulePacksRetry();
 
     // ===== Terminales -> terminals =====
     terminals = Array.isArray(tpvTerminales)
@@ -61877,6 +61886,32 @@ async function handleBarcodeScannerSubmit(barcode) {
   }
 }
 
+// Si la carga de packs del arranque no llego (servidor lento o caido un momento), se reintenta sola unas cuantas veces y, al llegar, se repintan los
+// productos (el naranja de los packs y su stock se calculan al pintar). Antes la tarjeta se quedaba azul hasta reiniciar o pulsar «Actualizar».
+let __packsRetryTimer = null;
+let __packsRetryAttempt = 0;
+function schedulePacksRetry(delays = [15000, 45000, 120000]) {
+  if (__packsRetryTimer || PACKS_STATE.ready) return;
+  if (__packsRetryAttempt >= delays.length) return;
+  const wait = delays[__packsRetryAttempt++];
+  __packsRetryTimer = setTimeout(async () => {
+    __packsRetryTimer = null;
+    let ok = false;
+    try {
+      ok = await warmupPacksData({ force: true });
+    } catch {}
+    if (ok && PACKS_STATE.ready) {
+      __packsRetryAttempt = 0;
+      try {
+        applyDerivedPackStockOverrides(products);
+        renderProducts?.();
+      } catch {}
+    } else {
+      schedulePacksRetry(delays);
+    }
+  }, wait);
+}
+
 async function warmupPacksData(opts = {}) {
   const force = opts.force === true;
 
@@ -61935,7 +61970,15 @@ async function warmupPacksData(opts = {}) {
         txt.includes("failed to fetch") ||
         txt.includes("timeout") ||
         txt.includes("abort") ||
-        txt.includes("429")
+        txt.includes("429") ||
+        // Servidor agobiado (1-dic-2026): 500/502/503/504, "bad gateway", "unavailable", deadlock... Antes contaban como "endpoint no soportado": dos seguidos
+        // y los packs se daban por inexistentes hasta reiniciar el programa (el pack «Pack oferta» dejaba de salir en naranja).
+        /http\s*5\d\d/.test(txt) ||
+        /(^|[^0-9])5(00|02|03|04)([^0-9]|$)/.test(txt) ||
+        txt.includes("bad gateway") ||
+        txt.includes("unavailable") ||
+        txt.includes("deadlock") ||
+        txt.includes("gateway")
       );
     };
 
