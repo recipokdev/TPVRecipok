@@ -128,6 +128,11 @@ const SUITES = [
     args: ["tools/tests/run-raster-print.js"], timeoutMs: 150000,
   },
   {
+    id: "instalacion-nueva", area: B, level: "standard", title: "Instalación nueva: kiosco apagado y productos en automático",
+    what: "Abre el TPV con un perfil nuevo y aislado (como una instalación recién hecha) y comprueba que el kiosco queda apagado (se ve la barra de tareas) y que los productos arrancan rellenando el ancho, y que esos valores no se pierden cuando las tareas de fondo escriben en la configuración. Caso real: una instalación nueva de Los_Remedios arrancó en kiosco. No toca la demo.",
+    args: ["tools/tests/run-fresh-install.js"], timeoutMs: 120000,
+  },
+  {
     id: "puerta-actualizacion", area: B, level: "full", title: "Arranque con GitHub caído o sin respuesta del servidor de la empresa",
     what: "Arranca un TPV empaquetado de pruebas contra un «GitHub» falso: con un 504 sale el aviso con contador y el botón «Entrar ahora» a los 10 s, no se abre solo con la versión vieja y al pulsar abre en segundos; si GitHub vuelve, se abre solo; sin novedades abre directo; y con el servidor de la empresa caído también hay contador y botón. Si una instalación de la versión nueva falló hace poco, abre con la actual sin volver a intentarlo en cada arranque; y si el servidor pone a ese cliente en «pausa de actualizaciones», abre con la actual sin pedir ni instalar nada (y, como control, sin pausa sí intenta instalar). No toca la demo ni los accesos directos del equipo. Necesita internet.",
     args: ["tools/tests/run-update-gate.js"], timeoutMs: 600000,

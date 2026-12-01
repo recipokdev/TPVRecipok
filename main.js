@@ -383,6 +383,20 @@ async function renderTicketPdf(html) {
   return pdfPath;
 }
 
+// Instalacion NUEVA = configuracion totalmente vacia AL EMPEZAR el arranque. Se decide aqui, lo primero de todo, y se guarda al momento: antes se decidia al crear la
+// ventana, y para entonces las tareas de fondo (consulta del antivirus, del control de Windows) o una actualizacion en el primer arranque ya habian escrito en la
+// configuracion, asi que una instalacion nueva ya no parecia nueva y arrancaba en kiosco (confiteriaochoa / Los_Remedios, 1-dic-2026: «Modo kiosk: sí → no»).
+// Las instalaciones existentes (configuracion no vacia al empezar) no se tocan.
+function applyFreshInstallDefaults() {
+  if (IS_E2E) return;
+  try {
+    const cfg = readCfg();
+    if (Object.keys(cfg).length === 0 && cfg.kioskMode === undefined) {
+      writeCfg({ kioskMode: false, "ui.productTileColumns": -1 });
+    }
+  } catch {}
+}
+
 function isKioskMode() {
   // E2E (incluidas las pruebas manuales multi-TPV) nunca en kiosco, para poder
   // ver y colocar las ventanas lado a lado.
@@ -4001,6 +4015,7 @@ app.whenReady().then(async () => {
     return;
   }
 
+  applyFreshInstallDefaults(); // lo primero: antes de que ninguna tarea de fondo escriba en la configuracion
   installUpdaterFileLogger();
   installPowerWatch();
   logUpdater(`arranque: version ${app.getVersion()}, pid ${process.pid}`);
