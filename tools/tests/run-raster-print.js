@@ -147,7 +147,17 @@ if (process.platform === "win32") {
   check("main.js: el tamaño de letra de la impresion directa se lee de la configuracion (1,2 / 1,35; normal = 1,1)", main.includes("[1.2, 1.35].includes(scaleCfg)"));
   check("main.js: la opcion viene apagada de fabrica (solo true la activa) y solo existe en Windows", /return readCfg\(\)\[DIRECT_RASTER_CFG_KEY\] === true;/.test(main) && /if \(process\.platform !== "win32"\) return false;/.test(main));
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
-  check("El instalador incluye raw-print.exe junto a los programas del cajon", (pkg.build.win.extraResources || []).some((x) => x.from === "assets/raw-print.exe"));
+  // El instalador REAL se construye con electron-builder.stable.json / .beta.json (la CI), NO con package.json: en la 0.2.78 raw-print.exe solo estaba en package.json y el
+  // instalador publicado salio sin el programa auxiliar («Falta el programa auxiliar de impresion directa»). Todo programa de assets/ debe estar en las tres listas.
+  for (const [nombre, lista] of [
+    ["package.json", pkg.build.win.extraResources || []],
+    ["electron-builder.stable.json", JSON.parse(fs.readFileSync(path.join(ROOT, "electron-builder.stable.json"), "utf8")).extraResources || []],
+    ["electron-builder.beta.json", JSON.parse(fs.readFileSync(path.join(ROOT, "electron-builder.beta.json"), "utf8")).extraResources || []],
+  ]) {
+    for (const exe of ["open-drawer.exe", "open-drawer-lite.exe", "raw-print.exe"]) {
+      check(`El instalador (${nombre}) incluye assets/${exe}`, lista.some((x) => x.from === "assets/" + exe && x.to === "assets/" + exe));
+    }
+  }
 }
 
 console.log(`\nRESULTADO: ${okN} OK, ${failN} FAIL`);

@@ -5,7 +5,9 @@
       "version": "actual",
       "date": "",
       "title": "",
-      "changes": []
+      "changes": [
+        "ARREGLO: la impresión directa no funcionaba en la 0.2.78 porque el instalador no incluía su programa auxiliar (raw-print.exe). Ahora se incluye."
+      ]
     },
     {
       "version": "0.2.78",
