@@ -242,3 +242,20 @@ contextBridge.exposeInMainWorld("TPV_SCALE", {
     return () => ipcRenderer.removeListener("scale:state", handler);
   },
 });
+
+// Cashlogy — only what Recipok needs: connect, charge (amount in euros), disconnect.
+// No backoffice / empty-machine call is exposed here, by design.
+contextBridge.exposeInMainWorld("TPV_CASHLOGY", {
+  getState: () => ipcRenderer.invoke("cashlogy:getState"),
+  connect: (config) => ipcRenderer.invoke("cashlogy:connect", config),
+  disconnect: () => ipcRenderer.invoke("cashlogy:disconnect"),
+  setEnabled: (enabled, config) =>
+    ipcRenderer.invoke("cashlogy:setEnabled", !!enabled, config || null),
+  getMachineStatus: () => ipcRenderer.invoke("cashlogy:getMachineStatus"),
+  charge: (amount, opts) => ipcRenderer.invoke("cashlogy:charge", amount, opts || null),
+  onState: (cb) => {
+    const handler = (_e, payload) => cb(payload);
+    ipcRenderer.on("cashlogy:state", handler);
+    return () => ipcRenderer.removeListener("cashlogy:state", handler);
+  },
+});

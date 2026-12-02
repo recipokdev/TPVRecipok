@@ -1,0 +1,271 @@
+const net = require("net");
+const {
+  buildSetupCommand,
+  parseSetupResponse,
+  buildCloseCommand,
+  buildStatusCommand,
+  parseStatusResponse,
+  buildChargeCommand,
+  parseChargeResponse,
+  ERROR_CODES,
+} = require("./cashlogy-protocol");
+
+// Mirrors the shape ScaleManager uses for its own config (js/tpv/scale/scale-manager.js):
+// a small, explicit default plus whatever the settings store overrides.
+function normalizeCashlogyConfig(raw = {}) {
+  return {
+    enabled: !!raw.enabled,
+    host: String(raw.host || "127.0.0.1").trim() || "127.0.0.1",
+    port: Number.isFinite(Number(raw.port)) ? Number(raw.port) : 8092,
+    tillCode: Number.isFinite(Number(raw.tillCode)) ? Number(raw.tillCode) : 1,
+    // The manual (6.4.1) treats charge as a human-paced operation: the customer has to
+    // find and insert cash. This is NOT a network timeout, it is "give up waiting for a
+    // person", so it defaults much longer than a normal API call.
+    connectTimeoutMs: Number.isFinite(Number(raw.connectTimeoutMs))
+      ? Number(raw.connectTimeoutMs)
+      : 5000,
+    chargeTimeoutMs: Number.isFinite(Number(raw.chargeTimeoutMs))
+      ? Number(raw.chargeTimeoutMs)
+      : 120000,
+  };
+}
+
+// CashlogyManager — TCP client for CashlogyConnector's "Express Integration" mode
+// (manual 5.2.1): only Setup (#I#), Status (#D#), Charge (#C#) and Close (#E#).
+// No Backoffice/Empty/RemoveCash here on purpose — see cashlogy-protocol.js header.
+//
+// One command in flight at a time: CashlogyConnector itself rejects a second command
+// with #ER:BUSY# while one is pending, and this text protocol carries no request id to
+// match a reply back to its request, so we never pipeline writes on the same socket.
+class CashlogyManager {
+  constructor() {
+    this.config = normalizeCashlogyConfig({});
+    this.socket = null;
+    this.onStateChange = null;
+    this._nextOperationNumber = 1;
+    this._pending = null; // { resolve, reject, timer, parse }
+
+    this.state = {
+      enabled: false,
+      connected: false,
+      connecting: false,
+      busy: false,
+      host: this.config.host,
+      port: this.config.port,
+      protocolVersion: "",
+      lastError: null,
+      updatedAt: 0,
+    };
+  }
+
+  setOnStateChange(fn) {
+    this.onStateChange = fn;
+  }
+
+  getState() {
+    return { ...this.state, config: this.config };
+  }
+
+  emitState() {
+    this.state.updatedAt = Date.now();
+    if (typeof this.onStateChange === "function") this.onStateChange(this.getState());
+  }
+
+  setStatePatch(patch = {}) {
+    this.state = { ...this.state, ...patch };
+    this.emitState();
+  }
+
+  async setEnabled(enabled, config) {
+    if (config) this.config = normalizeCashlogyConfig({ ...this.config, ...config });
+    if (!enabled) {
+      await this.disconnect();
+      this.setStatePatch({ enabled: false });
+      return this.getState();
+    }
+    this.setStatePatch({ enabled: true });
+    return this.connect(this.config);
+  }
+
+  connect(config) {
+    if (config) this.config = normalizeCashlogyConfig({ ...this.config, ...config });
+    if (this.socket && this.state.connected) return Promise.resolve(this.getState());
+    if (this.state.connecting) return Promise.resolve(this.getState());
+
+    this.setStatePatch({
+      connecting: true,
+      lastError: null,
+      host: this.config.host,
+      port: this.config.port,
+    });
+
+    return new Promise((resolve) => {
+      const socket = new net.Socket();
+      let settled = false;
+      let buffer = "";
+
+      const finish = (patch) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(connectTimer);
+        this.setStatePatch(patch);
+        resolve(this.getState());
+      };
+
+      const connectTimer = setTimeout(() => {
+        socket.destroy();
+        finish({ connecting: false, connected: false, lastError: "TIMEOUT_CONNECT" });
+      }, this.config.connectTimeoutMs);
+
+      socket.once("error", (err) => {
+        finish({ connecting: false, connected: false, lastError: err.message || String(err) });
+      });
+
+      socket.once("connect", () => {
+        this.socket = socket;
+        // #I# handshake, exactly once right after the socket opens (manual 6.4:
+        // "The first command we execute is set up #I#, ... except if we execute #E#").
+        this._sendAndAwait(buildSetupCommand(), parseSetupResponse, this.config.connectTimeoutMs)
+          .then((setup) => {
+            finish({
+              connecting: false,
+              connected: true,
+              protocolVersion: setup.protocolVersion,
+              lastError: setup.ok ? null : setup.errorCode,
+            });
+          })
+          .catch((err) => {
+            // Setup failed (timeout or bad reply): don't leave an orphaned open socket
+            // behind — only one TPV may hold a connection to a given Cashlogy (#ER:CLAIM).
+            socket.destroy();
+            finish({ connecting: false, connected: false, lastError: err.message || String(err) });
+          });
+      });
+
+      socket.on("data", (chunk) => {
+        buffer += chunk.toString("latin1");
+        this._drainBuffer(() => buffer, (v) => (buffer = v));
+      });
+
+      socket.on("close", () => {
+        this.socket = null;
+        if (this._pending) {
+          const { reject, timer } = this._pending;
+          clearTimeout(timer);
+          this._pending = null;
+          reject(new Error("SOCKET_CLOSED"));
+        }
+        this.setStatePatch({ connected: false, busy: false });
+      });
+
+      socket.connect(this.config.port, this.config.host);
+    });
+  }
+
+  async disconnect() {
+    if (!this.socket) return this.getState();
+    try {
+      await this._sendAndAwait(buildCloseCommand({ onTop: true }), (raw) => raw, 3000);
+    } catch {
+      // best-effort: closing should not throw even if the frame never comes back.
+    }
+    try {
+      this.socket.destroy();
+    } catch {
+      // ignore
+    }
+    this.socket = null;
+    this.setStatePatch({ connected: false, busy: false });
+    return this.getState();
+  }
+
+  async getMachineStatus({ onTop = true } = {}) {
+    return this._sendAndAwait(
+      buildStatusCommand({ onTop }),
+      parseStatusResponse,
+      this.config.connectTimeoutMs
+    );
+  }
+
+  // The one operation Recipok actually needs: send the sale amount, let CashlogyConnector
+  // drive its own on-screen wizard, and resolve with what was collected / returned.
+  async charge(amount, opts = {}) {
+    if (!this.state.connected || !this.socket) {
+      throw new Error("cashlogy: not connected");
+    }
+    if (this.state.busy) {
+      throw new Error("cashlogy: a charge is already in progress");
+    }
+
+    const operationNumber = this._nextOperationNumber;
+    this._nextOperationNumber = (this._nextOperationNumber % 99999) + 1;
+
+    const frame = buildChargeCommand({
+      operationNumber,
+      tillCode: this.config.tillCode,
+      amount,
+      ...opts,
+    });
+
+    this.setStatePatch({ busy: true });
+    try {
+      return await this._sendAndAwait(frame, parseChargeResponse, this.config.chargeTimeoutMs);
+    } finally {
+      this.setStatePatch({ busy: false });
+    }
+  }
+
+  // --- internals -----------------------------------------------------------
+
+  // Resolves with parse(rawFrame) once a full frame comes back, or rejects on timeout,
+  // write error, or the socket closing mid-wait. Only one call may be in flight (see
+  // class comment above) — a second one fails fast with ERROR_CODES.BUSY rather than
+  // queuing, since this text protocol has no request id to match a reply to its request.
+  _sendAndAwait(frame, parse, timeoutMs) {
+    if (this._pending) {
+      return Promise.reject(new Error(ERROR_CODES.BUSY));
+    }
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this._pending = null;
+        reject(new Error("TIMEOUT"));
+      }, timeoutMs);
+
+      this._pending = { resolve, reject, timer, parse };
+      this.socket.write(frame, "latin1", (err) => {
+        if (err && this._pending) {
+          clearTimeout(this._pending.timer);
+          this._pending = null;
+          reject(err);
+        }
+      });
+    });
+  }
+
+  // CashlogyConnector frames are always "#...#"-delimited text; a reply can arrive split
+  // across several TCP packets, so we only resolve once a full frame is buffered. Only
+  // one request is ever in flight (see class comment), so there is never more than one
+  // frame to extract at a time: trim anything before the opening "#" and wait until the
+  // buffer also ends in "#" with at least one more "#" in between.
+  _drainBuffer(getBuffer, setBuffer) {
+    const buffer = getBuffer();
+    const start = buffer.indexOf("#");
+    if (start === -1) return;
+    const frame = buffer.slice(start);
+    if (frame.length < 2 || !frame.endsWith("#") || frame.indexOf("#", 1) === -1) return;
+
+    setBuffer("");
+    if (this._pending) {
+      const { resolve, reject, timer, parse } = this._pending;
+      clearTimeout(timer);
+      this._pending = null;
+      try {
+        resolve(parse(frame));
+      } catch (err) {
+        reject(err);
+      }
+    }
+  }
+}
+
+module.exports = { CashlogyManager, normalizeCashlogyConfig };
