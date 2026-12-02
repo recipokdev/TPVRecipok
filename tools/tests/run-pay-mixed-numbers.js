@@ -113,12 +113,14 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
         r.factura = f ? { id: f.idfactura, codigo: f.codigo, total: f.total } : null;
         r.recibos = f ? await window.__recibos(f.idfactura) : [];
         const antes = await window.__cuentaFacturas();
+        const evs = []; const origEv = reportClientEvent; reportClientEvent = function (...a) { evs.push({ cat: a[0], code: a[1], msg: String(a[2] || ""), det: a[3] || null, sev: a[4] }); return origEv.apply(this, a); };
         let err = null; try { await changeTicketPaymentMethodByReissue({ facturaRow: f, newCodpago: "TARJETA" }); } catch (e) { err = String(e && e.message || e); }
         const origConfirm = confirmModal; let preguntas = 0; confirmModal = async function () { preguntas++; return false; };
         document.querySelectorAll("#msgOverlay").forEach((e) => e.classList.add("hidden"));
         await openPayEditForFactura(f);
         const ov = document.getElementById("msgOverlay");
-        r.aviso = { visible: !!ov && !ov.classList.contains("hidden"), texto: String(document.getElementById("msgText")?.textContent || "").slice(0, 200), preguntas };
+        r.aviso = { visible: !!ov && !ov.classList.contains("hidden"), texto: String(document.getElementById("msgText")?.textContent || "").slice(0, 600), preguntas };
+        reportClientEvent = origEv; r.eventos = evs.filter((e) => e.code === "cambio-metodo-bloqueado");
         confirmModal = origConfirm; ov && ov.classList.add("hidden");
         await window.__sleep(1000);
         r.cambio = { error: err, facturasAntes: antes, facturasDespues: await window.__cuentaFacturas() };
@@ -128,6 +130,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     check("Se cobra un ticket con DOS metodos de pago (queda con 2 recibos)", !mixto.error && mixto.recibos && mixto.recibos.length === 2 && new Set(mixto.recibos.map((x) => x.cod)).size === 2, mixto);
     check("Cambiar el metodo de pago de ese ticket se niega («varios metodos») y NO crea rectificativa ni ticket nuevo", !mixto.error && /varios métodos/.test((mixto.cambio && mixto.cambio.error) || "") && mixto.cambio.facturasAntes === mixto.cambio.facturasDespues, mixto.cambio);
     check("La pantalla avisa con un cuadro claro y no llega a pedir la confirmacion de «Atencion»", !mixto.error && mixto.aviso && mixto.aviso.visible === true && /varios métodos/.test(mixto.aviso.texto) && mixto.aviso.preguntas === 0, mixto.aviso);
+    check("El cuadro dice QUE HACER para corregirlo (devolver con ↩ y volver a cobrar, o avisar a gerencia)", !mixto.error && mixto.aviso && /Devolver/.test(mixto.aviso.texto) && /volver a cobrar|vuelve a cobrar/.test(mixto.aviso.texto) && /gerencia/.test(mixto.aviso.texto), mixto.aviso);
+    check("Cada vez que se niega un cambio queda un evento en el servidor («aviso» y «red»), solo con los codigos de forma de pago y sin importes", !mixto.error && Array.isArray(mixto.eventos) && mixto.eventos.some((e) => e.det && e.det.donde === "aviso") && mixto.eventos.some((e) => e.det && e.det.donde === "red") && mixto.eventos.every((e) => e.cat === "cobro" && e.sev === "info" && /^[A-Z0-9_+]+$/i.test(String(e.det.metodos || "")) && !/\d+[.,]\d{2}/.test(JSON.stringify(e))), mixto.eventos);
 
     // ---------- b) ticket de UN metodo: se puede cambiar y la caja queda bien
     const unico = await win.evaluate(async () => {
@@ -225,8 +229,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     // ---------- d) un solo terminal con el predictor atrasado: se pre-imprime mal, se detecta, avisa y se reimprime con el real
     const uno = await win.evaluate(async () => {
       const r = {};
-      const prevTerminals = terminals;
+      const prevTerminals = terminals; const prevSeenD = __presenceLiveSeen; const prevListD = apiListTerminalPresenceRemote;
       try {
+        // La demo es compartida: otro equipo conectado a la vez (visto el 2-dic-2026) cambiaria el resultado. Se anula el sondeo real y se fija «un solo equipo».
+        apiListTerminalPresenceRemote = async () => null;
+        __presenceLiveSeen = { count: 1, at: Date.now() };
         terminals = (Array.isArray(terminals) ? terminals : []).filter((t) => String(t?.id || "") === String(currentTerminal.id)).slice(0, 1);
         r.multi = isMultiTerminalCompany();
         const last = await window.__ultimaFactura();
@@ -242,13 +249,49 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
         r.real = f ? f.codigo : null;
         r.avisos = Array.from(document.querySelectorAll(".toast")).map((t) => String(t.innerText || "").slice(0, 160));
       } catch (e) { r.error = String(e && e.message || e).slice(0, 300); }
-      finally { terminals = prevTerminals; }
+      finally { terminals = prevTerminals; __presenceLiveSeen = prevSeenD; apiListTerminalPresenceRemote = prevListD; }
       return r;
     });
     const imp = (uno.venta && uno.venta.impresos) || [];
     check("Con un solo terminal NO se consulta al servidor antes de imprimir (sigue igual de rapido que siempre)", !uno.error && uno.multi === false && uno.confirmaciones === 0, uno);
     check("Con un solo terminal y el predictor atrasado se pre-imprime (numero que luego resulta equivocado)", !uno.error && uno.multi === false && imp.length >= 1 && imp[0].numero !== uno.real && imp[0].numero !== "", uno);
     check("... al llegar el numero real se detecta: avisa y se REIMPRIME con el numero correcto", !uno.error && imp.length >= 2 && imp[imp.length - 1].numero === uno.real && uno.avisos.some((a) => /el correcto es/.test(a)), uno);
+
+    // ---------- e) UN terminal pero con OTRO EQUIPO vivo en el mismo terminal (Asador el Gallo: TPV del mostrador + portatil del jefe, 2-dic-2026)
+    // La presencia (sondeo que ya existe) dice cuantos equipos vivos hay; con mas de uno se confirma el numero con el servidor igual que con 2 terminales.
+    const venderPresencia = (presencia) => win.evaluate(async (pres) => {
+      const r = { confirmaciones: 0 };
+      const prevTerminals = terminals; const prevSeen = __presenceLiveSeen; const prevListP = apiListTerminalPresenceRemote; const origCreate = createTicketInFacturaScripts; const hayConfirm = typeof confirmFastTicketNumberWithServer === "function"; const origConfirm = hayConfirm ? confirmFastTicketNumberWithServer : null;
+      try {
+        apiListTerminalPresenceRemote = async () => null; // el sondeo real no pisa lo que fija la prueba
+        terminals = (Array.isArray(terminals) ? terminals : []).filter((t) => String(t?.id || "") === String(currentTerminal.id)).slice(0, 1);
+        r.multiTerminales = isMultiTerminalCompany();
+        __presenceLiveSeen = pres === "otroEquipo" ? { count: 2, at: Date.now() } : pres === "caducado" ? { count: 2, at: Date.now() - 10 * 60 * 1000 } : { count: 1, at: Date.now() };
+        r.otrosEquipos = hasOtherLiveMachinesRecently();
+        const last = await window.__ultimaFactura();
+        const n = Number(String(last.codigo).match(/(\d+)(?!.*\d)/)[1]);
+        const w = (k) => String(last.codigo).replace(/(\d+)(?!.*\d)/, String(k).padStart(String(n).length, "0"));
+        setFastTicketNumberCache({});
+        updateFastTicketNumberByConfirmedCode({ codigo: w(n - 3), codserie: last.codserie || "S", numero2: "", idfactura: 1, terminalId: currentTerminal.id });
+        markFastTicketPredictorConfirmed();
+        if (hayConfirm) confirmFastTicketNumberWithServer = async function () { r.confirmaciones++; return await origConfirm.apply(this, arguments); };
+        createTicketInFacturaScripts = async function () { await window.__sleep(1500); const res = await origCreate.apply(this, arguments); r.createEnd = Math.round(performance.now()); return res; };
+        document.querySelectorAll(".toast").forEach((t) => t.remove());
+        r.venta = await window.__sell(2, null);
+        const f = await window.__ultimaFactura();
+        r.real = f ? f.codigo : null;
+        r.avisos = Array.from(document.querySelectorAll(".toast")).map((t) => String(t.innerText || "").slice(0, 160));
+      } catch (e) { r.error = String(e && e.message || e).slice(0, 300); }
+      finally { terminals = prevTerminals; __presenceLiveSeen = prevSeen; apiListTerminalPresenceRemote = prevListP; createTicketInFacturaScripts = origCreate; if (hayConfirm) confirmFastTicketNumberWithServer = origConfirm; }
+      return r;
+    }, presencia);
+    const pe = await venderPresencia("otroEquipo");
+    check("Un solo terminal pero la presencia ve OTRO EQUIPO vivo: se confirma el numero con el servidor, se imprime UNA vez con el numero REAL y sin avisos de desajuste", !pe.error && pe.multiTerminales === false && pe.otrosEquipos === true && pe.confirmaciones === 1 && pe.venta && pe.venta.impresos.length === 1 && pe.venta.impresos[0].numero === pe.real && !(pe.avisos || []).some((a) => /el correcto es/.test(a)), pe);
+    check("... y sigue imprimiendo ANTES de que termine de crearse la factura (no se espera a ella)", !pe.error && pe.venta && pe.venta.impresos.length === 1 && pe.createEnd && pe.venta.impresos[0].t < pe.createEnd - 1000, pe);
+    const pc = await venderPresencia("caducado");
+    check("Si el ultimo sondeo de presencia es viejo (10 min) no se supone nada: no se consulta al servidor (el dato caduca solo)", !pc.error && pc.otrosEquipos === false && pc.confirmaciones === 0, pc);
+    const p1 = await venderPresencia("solo");
+    check("Con un solo equipo vivo en presencia no se consulta al servidor (sigue igual de rapido que siempre)", !p1.error && p1.otrosEquipos === false && p1.confirmaciones === 0, p1);
   } catch (e) {
     check("La prueba termina sin errores", false, String((e && e.message) || e).slice(0, 300));
   } finally {

@@ -11436,6 +11436,8 @@ async function checkTerminalPresenceOnce({ notify = true } = {}) {
     const position = currentSessionVisible
       ? Math.max(1, Math.min(visibleCount, positionRaw || 1))
       : positionRaw;
+    // Para el numero de ticket pre-impreso (ver hasOtherLiveMachinesRecently): cuantos equipos vivos ve este sondeo.
+    __presenceLiveSeen = { count: visibleCount, at: Date.now() };
 
     if (!isTerminalPresenceSilentMode() && notify) {
       const sig = `${visibleCount}|${position}`;
@@ -28167,16 +28169,32 @@ function describeMixedPaymentMethods(byMethod) {
     .join(" + ");
 }
 
+// Deja rastro en el servidor cada vez que se niega un cambio de metodo (2-dic-2026): sirve para saber cuantos clientes lo encuentran y decidir si merece la pena
+// permitirlo por partes. Solo los codigos de forma de pago (CONT+TARJ), sin importes ni datos del ticket. `donde`: «aviso» (cuadro previo) o «red» (red de seguridad).
+function reportPayEditBlocked(byMethod, donde) {
+  try {
+    const codes = byMethod instanceof Map ? Array.from(byMethod.keys()).join("+").slice(0, 60) : "";
+    if (byMethod instanceof Map) {
+      reportClientEvent("cobro", "cambio-metodo-bloqueado", `cambio de metodo bloqueado: ticket cobrado con ${byMethod.size} metodos`, { metodos: codes, donde }, "info");
+    } else {
+      reportClientEvent("cobro", "cambio-metodo-sin-recibos", "cambio de metodo bloqueado: no se pudieron leer los recibos del ticket", { donde }, "warning");
+    }
+  } catch {}
+}
+
 async function openPayEditForFactura(facturaRow) {
   try {
     await ensurePayMethodsLoaded();
     const byMethod = await getFacturaReceiptMethods(Number(facturaRow?.idfactura || 0));
     if (byMethod && byMethod.size > 1) {
+      reportPayEditBlocked(byMethod, "aviso");
       showMessageModal(
         "No se puede cambiar el método de pago",
         `Este ticket se cobró con varios métodos de pago (${describeMixedPaymentMethods(byMethod)}).
 
-El cambio de método solo funciona con tickets cobrados con un único método: con varios, la caja y los totales quedarían descuadrados. Avisa a gerencia si hay que corregirlo.`,
+El cambio de método solo funciona con tickets cobrados con un único método: con varios, la caja y los totales quedarían descuadrados.
+
+Para corregirlo: devuelve el ticket con el botón ↩ (Devolver) y vuelve a cobrar la venta con los métodos correctos, o avisa a gerencia.`,
       );
       return;
     }
@@ -28413,9 +28431,11 @@ async function changeTicketPaymentMethodByReissue({ facturaRow, newCodpago }) {
   {
     const byMethod = await getFacturaReceiptMethods(originalId);
     if (!byMethod) {
+      reportPayEditBlocked(null, "red");
       throw new Error("No se pudo comprobar con qué se cobró el ticket. Inténtalo de nuevo.");
     }
     if (byMethod.size > 1) {
+      reportPayEditBlocked(byMethod, "red");
       throw new Error(`Este ticket se cobró con varios métodos de pago (${describeMixedPaymentMethods(byMethod)}): no se puede cambiar el método.`);
     }
   }
@@ -34714,8 +34734,22 @@ function isMultiTerminalCompany() {
   }
 }
 
+// Equipos VIVOS distintos en la empresa segun la presencia (2-dic-2026, Asador el Gallo): tienen UN terminal pero el jefe se conecta al MISMO terminal desde su
+// portatil y a veces cobra desde alli; isMultiTerminalCompany() cuenta TERMINALES, no equipos, asi que el numero predicho del TPV del mostrador se quedaba corto en
+// cuanto el portatil cobraba. Se apunta lo que vio el ultimo sondeo de presencia (checkTerminalPresenceOnce, ya existente: no hace ninguna llamada nueva). Sin un
+// sondeo reciente (5 min) no se supone nada: el dato caduca solo, y con un solo equipo vivo todo sigue igual de rapido que siempre.
+let __presenceLiveSeen = { count: 0, at: 0 };
+const PRESENCE_LIVE_FRESH_MS = 5 * 60 * 1000;
+function hasOtherLiveMachinesRecently() {
+  return __presenceLiveSeen.count > 1 && Date.now() - __presenceLiveSeen.at < PRESENCE_LIVE_FRESH_MS;
+}
+// Hay otro sitio que puede cobrar y gastar numeros de la misma serie: otro terminal o otro equipo vivo.
+function mayHaveOtherSellersForSameSeries() {
+  return isMultiTerminalCompany() || hasOtherLiveMachinesRecently();
+}
+
 function isFastTicketPredictorConfirmedThisSession() {
-  if (isMultiTerminalCompany()) return false;
+  if (mayHaveOtherSellersForSameSeries()) return false;
   return fastPreprintReadyThisSession;
 }
 
@@ -50502,7 +50536,7 @@ async function onPayButtonClick() {
     });
     let fastNumberConfirmedNow = isFastTicketPredictorConfirmedThisSession();
     // Varios terminales: el numero local no vale por si solo; se confirma con el servidor justo antes de imprimir (ver confirmFastTicketNumberWithServer).
-    if (!fastNumberConfirmedNow && isAutoPrintEnabled() && isMultiTerminalCompany()) {
+    if (!fastNumberConfirmedNow && isAutoPrintEnabled() && mayHaveOtherSellersForSameSeries()) {
       fastNumberConfirmedNow = await confirmFastTicketNumberWithServer({
         codserie: ticketPayload?.codserie || ticketPayload?.serie,
         numero2: ticketPayload?.numero2,

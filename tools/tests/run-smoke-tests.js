@@ -13135,7 +13135,7 @@ mustContain(renderer, "if (!currentTerminal && isMesasModeTicket(ticket)) {", "U
 mustContain(renderer, "const MESA_ADOPT_MAX_AGE_MS = 30 * 60 * 1000;", "El TPV solo se une a una cuenta de la misma caja y de hace menos de 30 min cuando el servidor dice «mesa ocupada»");
 mustContain(renderer, "!ticket?.paid && !ticket?.__noMesaGuard),", "Si la cuenta «existente» es vieja o de otra caja se guarda la nueva sin guardia");
 mustContain(renderer, "function isMultiTerminalCompany() {", "Con 2 o mas terminales no se pre-imprime con el numero de ticket adivinado");
-mustContain(renderer, "if (isMultiTerminalCompany()) return false;", "isFastTicketPredictorConfirmedThisSession es falso con varios terminales");
+mustContain(renderer, "if (mayHaveOtherSellersForSameSeries()) return false;", "isFastTicketPredictorConfirmedThisSession es falso con varios terminales o con otro equipo vivo");
 mustContain(renderer, "let reprintBecausePreprintMismatch = false;", "Si el numero pre-impreso no coincide con el real se reimprime con el real");
 mustContain(renderer, "(!didFastAutoPrint || reprintBecausePreprintMismatch)", "La reimpresion por desajuste de numero se hace en el flujo normal de impresion");
 mustContain(renderer, "async function getFacturaReceiptMethods(idfactura) {", "Se lee con que metodos se cobro un ticket antes de cambiar su metodo de pago");
@@ -13158,8 +13158,19 @@ mustContain(fs.readFileSync(path.join(root, "mesas", "mesas.js"), "utf8"), '<div
 // Varios terminales: el numero se CONFIRMA con el servidor justo antes de pre-imprimir (2-dic-2026), no se adivina ni se espera a la factura entera.
 mustContain(renderer, "async function confirmFastTicketNumberWithServer({ codserie, numero2, terminalId }) {", "Con varios terminales se confirma el ultimo numero con el servidor antes de pre-imprimir");
 mustContain(renderer, "const FAST_NUMBER_CONFIRM_TIMEOUT_MS = 1500;", "La consulta de confirmacion del numero tiene tope de 1,5 s (si no contesta no se adivina: se espera a la factura)");
-mustContain(renderer, "if (!fastNumberConfirmedNow && isAutoPrintEnabled() && isMultiTerminalCompany()) {", "La confirmacion solo se hace con varios terminales e impresion automatica (con un solo terminal no cambia nada)");
+mustContain(renderer, "if (!fastNumberConfirmedNow && isAutoPrintEnabled() && mayHaveOtherSellersForSameSeries()) {", "La confirmacion se hace con otro terminal O con otro equipo vivo, y con impresion automatica (con un solo equipo no cambia nada)");
 mustContain(renderer, "let fastNumberConfirmedNow = isFastTicketPredictorConfirmedThisSession();", "El pre-impreso exige que el numero este confirmado (de la sesion o con el servidor)");
+
+// Numero de ticket confirmado tambien con UN terminal y varios EQUIPOS vivos (2-dic-2026, Asador el Gallo: mostrador + portatil del jefe en el mismo terminal).
+mustContain(renderer, "function hasOtherLiveMachinesRecently() {", "Existe la comprobacion de «otro equipo vivo» segun la presencia (caduca a los 5 min)");
+mustContain(renderer, "function mayHaveOtherSellersForSameSeries() {", "Hay otro sitio que puede gastar numeros de la serie: otro terminal o otro equipo vivo");
+mustContain(renderer, "__presenceLiveSeen = { count: visibleCount, at: Date.now() };", "El sondeo de presencia que ya existe apunta cuantos equipos vivos ve (sin llamadas nuevas)");
+mustContain(renderer, "isAutoPrintEnabled() && mayHaveOtherSellersForSameSeries()) {", "Con otro terminal O con otro equipo vivo el numero se confirma con el servidor antes de pre-imprimir");
+mustNotContain(renderer, "isAutoPrintEnabled() && isMultiTerminalCompany()) {", "La confirmacion del numero ya no depende solo de contar terminales");
+
+// Cambio de metodo de pago con pago mixto (2-dic-2026): el aviso dice que hacer y se anota cada vez que se niega.
+mustContain(renderer, "function reportPayEditBlocked(byMethod, donde) {", "Cada vez que se niega el cambio de metodo de pago (ticket mixto o recibos ilegibles) se anota en el servidor, solo con codigos de forma de pago");
+mustContain(renderer, "Para corregirlo: devuelve el ticket con el botón ↩ (Devolver) y vuelve a cobrar la venta con los métodos correctos, o avisa a gerencia.", "El aviso de ticket con varios metodos dice que hacer para corregirlo");
 
 // Deshacer division (TPV normal): el servidor no devuelve grupo/parte/total fuera de Modo Mesas; al aceptar la copia remota se conserva la marca local (2-dic-2026).
 mustContain(renderer, "const remoteNameSplit = parseSplitInfoFromTicketName(ticket?.name || ticket?.label);", "Al aceptar la copia del servidor se conserva la marca de division de la parte (si el nombre remoto sigue siendo el de esa parte)");
