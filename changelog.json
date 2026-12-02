@@ -5,6 +5,12 @@
       "version": "actual",
       "date": "",
       "title": "",
+      "changes": []
+    },
+    {
+      "version": "0.2.81",
+      "date": "2026-12-02",
+      "title": "Release 0.2.81",
       "changes": [
         "MEJORA: el TPV mide ahora en segundo plano si va lento (bloqueos de pantalla, toques que tardan en responder y tiempo de respuesta del servidor) y, si va lento de verdad, avisa a Recipok para poder arreglarlo antes de que tenga que quejarse nadie. No muestra nada en pantalla, no toca ninguna venta y no manda datos de clientes ni de ventas.",
         "ARREGLO: en la ficha de una mesa libre del plano, el botón «Preparar cuentas separadas» ya no se sale de su recuadro (se partía en dos líneas fuera del rectángulo naranja): ahora ocupa toda la fila y los botones crecen si el texto necesita dos líneas.",
