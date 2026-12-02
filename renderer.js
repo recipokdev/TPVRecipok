@@ -12778,6 +12778,29 @@ function mergeMissingRemoteLinesIntoCart(ticket) {
 // 10s (refreshRemoteParkedReservationsOnlyImpl) para la mesa/aparcado que
 // este cargado AHORA MISMO en el carrito, asi que el refresco llega solo,
 // sin esperar a ninguna accion del cajero.
+// Avisos de «otro terminal ha modificado esta mesa» (2-dic-2026): Lumi los ve con UN solo TPV abierto (posible aviso falso al vender muy rapido) y el servidor no
+// sabia cuantas veces salen. Cada vez que sale uno se anota con su contexto (cuantas lineas tiene el carrito y el servidor, cuantos equipos ve la presencia).
+let __otherTerminalNoticeCount = 0;
+function reportOtherTerminalNotice(kind, { recovered = false, ticket = null } = {}) {
+  try {
+    __otherTerminalNoticeCount += 1;
+    reportClientEvent(
+      "mesas",
+      "aviso-otro-terminal",
+      `aviso de otro terminal (${kind})`,
+      {
+        kind,
+        n: __otherTerminalNoticeCount,
+        rec: recovered ? 1 : 0,
+        cart: Array.isArray(cart) ? cart.length : 0,
+        srv: Array.isArray(ticket?.items) ? ticket.items.length : 0,
+        tpv: String(__terminalPresenceLastSig || "").split("|")[0] || "?",
+      },
+      "info",
+    );
+  } catch {}
+}
+
 function mergeRemoteChangesIntoLoadedParkedTicketIfAny() {
   const idx = currentParkedTicketIndex;
   if (idx == null || !Array.isArray(parkedTickets) || !parkedTickets[idx]) {
@@ -12805,6 +12828,7 @@ function mergeRemoteChangesIntoLoadedParkedTicketIfAny() {
       !hasUnsavedChangesForLoadedParkedTicket(ticket);
     if (willAnnounceMove) return true;
   } catch {}
+  reportOtherTerminalNotice("sondeo", { recovered, ticket });
   toast?.(
     recovered
       ? "Otro terminal ha modificado esta mesa: se han añadido sus cambios a tu pedido."
@@ -22284,6 +22308,7 @@ async function parkCurrentCart(name = "", obs = "", opts = {}) {
       if (recovered) {
         renderCart();
         if (!silentAutoSave) {
+          reportOtherTerminalNotice("guardado", { recovered: true, ticket: parkedTickets[currentParkedTicketIndex] });
           toast?.(
             "Esta mesa se actualizó desde otro terminal; se han recuperado los productos añadidos antes de guardar.",
             "info",
@@ -34857,6 +34882,10 @@ function setHasDrawerEnabled(v) {
 // que molesta; avisar de vez en cuando sirve a quien cree tener la impresora bien puesta). Nunca abre el selector de impresora: eso queda para el boton manual.
 const DRAWER_NO_PRINTER_HINT_KEY = "tpv_drawerNoPrinterHintAt";
 let __drawerNoPrinterHintShown = false;
+// Un solo texto para «no hay impresora para el cajon» (2-dic-2026, Sergi: salian dos avisos distintos a la vez, «No hay impresora para abrir el cajon...» y «No hay
+// impresora seleccionada.»): con el mismo texto, el TPV no repite un aviso identico que ya esta en pantalla y sale uno solo.
+const DRAWER_NO_PRINTER_MSG =
+  "No hay impresora para abrir el cajón. Elige una en Opciones → Impresión o, si no tienes cajón, desactiva «Tengo cajón conectado» en Opciones → Caja.";
 function notifyNoPrinterForAutoDrawer() {
   if (__drawerNoPrinterHintShown) return;
   let last = 0;
@@ -34868,11 +34897,7 @@ function notifyNoPrinterForAutoDrawer() {
   try {
     localStorage.setItem(DRAWER_NO_PRINTER_HINT_KEY, String(Date.now()));
   } catch {}
-  toast(
-    "No hay impresora para abrir el cajón. Elige una en Opciones → Impresión o, si no tienes cajón, desactiva «Tengo cajón conectado» en Opciones → Caja.",
-    "warn",
-    "Cajón",
-  );
+  toast(DRAWER_NO_PRINTER_MSG, "warn", "Cajón");
 }
 function setOpenDrawerAlwaysEnabled(v) {
   localStorage.setItem(OPEN_DRAWER_ALWAYS_KEY, v ? "1" : "0");
@@ -67789,7 +67814,7 @@ async function openDrawerNow({ source = "MAIN" } = {}) {
     }
     const printerName = await ensurePrinterSelectedForPrint();
     if (!printerName) {
-      toast("No hay impresora seleccionada.", "warn", "Cajón");
+      toast(DRAWER_NO_PRINTER_MSG, "warn", "Cajón");
       return false;
     }
 
@@ -67838,7 +67863,9 @@ async function openDrawerNow({ source = "MAIN" } = {}) {
       } catch {}
     }
 
-    toast("Cajón abierto ✅", "ok", "Cajón");
+    // Al abrirse SOLO al cobrar (AUTO) no se avisa de que se abrio: se ve y se oye, y si falla ya sale el error; junto a «Venta cobrada» eran dos avisos de exito
+    // seguidos (2-dic-2026). Con el boton «Abrir cajon» (manual) se mantiene la confirmacion.
+    if (String(source).toUpperCase() !== "AUTO") toast("Cajón abierto ✅", "ok", "Cajón");
     return true;
   } catch (e) {
     console.warn("Error abriendo cajón:", e?.message || e);

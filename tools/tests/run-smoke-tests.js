@@ -13165,6 +13165,14 @@ mustContain(renderer, "let fastNumberConfirmedNow = isFastTicketPredictorConfirm
 mustContain(renderer, "const remoteNameSplit = parseSplitInfoFromTicketName(ticket?.name || ticket?.label);", "Al aceptar la copia del servidor se conserva la marca de division de la parte (si el nombre remoto sigue siendo el de esa parte)");
 mustContain(renderer, "merged.splitGroupId = prev.splitGroupId;", "La parte 1 no pierde su grupo de division al sincronizar (el servidor no lo devuelve en TPV normal)");
 
+// Avisos del cajon (2-dic-2026): un solo texto para «no hay impresora» y sin «Cajon abierto» cuando se abre solo al cobrar.
+mustContain(renderer, "const DRAWER_NO_PRINTER_MSG =", "El aviso de «no hay impresora para el cajon» tiene un unico texto (el del cobro y el del boton manual)");
+mustContain(renderer, "if (String(source).toUpperCase() !== \"AUTO\") toast(\"Cajón abierto ✅\", \"ok\", \"Cajón\");", "Al abrirse el cajon solo al cobrar no se avisa de exito (junto a «Venta cobrada» eran dos avisos seguidos)");
+
+// Aviso de «otro terminal» (2-dic-2026): se anota en el servidor para medir los avisos falsos con un solo TPV (Lumi).
+mustContain(renderer, "function reportOtherTerminalNotice(kind, { recovered = false, ticket = null } = {}) {", "Cada aviso de «otro terminal ha modificado esta mesa» se anota en el servidor con su contexto");
+mustContain(renderer, "reportOtherTerminalNotice(\"sondeo\", { recovered, ticket });", "El aviso del sondeo remoto se anota antes de mostrarse");
+
 if (process.exitCode) {
   console.error("\nSmoke tests failed.");
   process.exit(1);
