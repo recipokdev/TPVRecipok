@@ -695,13 +695,22 @@ body.embed-mode .mesas-main {
   gap: 6px;
 }
 
+/* Botones de accion solos en su fila (Preparar cuentas separadas, Mover / fusionar): ocupan todo el ancho de la ficha. */
+.gestion-tip-actions.is-wide {
+  grid-template-columns: 1fr;
+}
+
 .gestion-tip-actions.is-single {
   grid-template-columns: 1fr;
   margin-top: 8px;
 }
 
 .gestion-tip-btn {
-  height: 26px;
+  /* Alto minimo, no fijo (2-dic-2026): el boton "Preparar cuentas separadas" se partia en 2 lineas y el texto se salia del recuadro. */
+  min-height: 26px;
+  height: auto;
+  padding: 3px 6px;
+  line-height: 1.15;
   border: 1px solid rgba(255, 255, 255, 0.28);
   background: rgba(255, 255, 255, 0.14);
   color: #fff;

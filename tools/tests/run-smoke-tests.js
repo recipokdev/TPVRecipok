@@ -13144,6 +13144,17 @@ mustContain(renderer, "// El carrito pasa a la parte 1 AHORA, no al final:", "Al
 mustContain(renderer, "function purgeParkedModeRegistryOnce() {", "El registro de modos de aparcado ya no se escribe (crecia sin fin, nadie lo lee y cada refresco lo reescribia entero: el TPV de Lumi se quedaba bloqueado segundos) y se borra el que haya");
 mustContain(renderer, "function getParkedTombstoneSet() {", "La lista de pedidos borrados se parsea una vez por cambio, no una vez por pedido en cada refresco");
 
+// Medicion de rendimiento en cada cliente (2-dic-2026): js/tpv/perf-monitor.js + enganche en renderer.js (aviso perf-lento y resumen diario por client-other).
+{ const h = fs.readFileSync(path.join(root, "index.html"), "utf8"); const a = h.indexOf('<script src="js/tpv/perf-monitor.js"></script>'); const r = h.indexOf('src="renderer.js"'); if (a < 0 || a > r) { console.error("[FAIL] perf-monitor.js debe cargarse en index.html ANTES de renderer.js"); process.exitCode = 1; } else console.log("[OK] La medicion de rendimiento (perf-monitor.js) se carga antes de renderer.js"); }
+mustContain(renderer, "window.TPV_PERF_MONITOR.start({", "renderer.js arranca la medicion de rendimiento (despues del guarda de servicio para envolver su fetch)");
+mustContain(renderer, 'reportClientEvent("other", code, message, detail, severity, extra)', "Los avisos de rendimiento salen por el canal de eventos de cliente ya existente (perf-lento / perf-resumen)");
+mustContain(fs.readFileSync(path.join(root, "js", "tpv", "perf-monitor.js"), "utf8"), "const DIAG_MAX = 150;", "El detalle de rendimiento cabe en los 240 caracteres que guarda el servidor (si no llega cortado)");
+
+// Ficha de mesa (2-dic-2026): los botones no se salen de su recuadro.
+mustContain(fs.readFileSync(path.join(root, "mesas", "mesas.css"), "utf8"), ".gestion-tip-actions.is-wide {", "Los botones de accion solos en su fila de la ficha de mesa ocupan todo el ancho");
+mustContain(fs.readFileSync(path.join(root, "mesas", "mesas.css"), "utf8"), "min-height: 26px;", "El alto de los botones de la ficha de mesa es minimo, no fijo (el texto de dos lineas no se sale del recuadro)");
+mustContain(fs.readFileSync(path.join(root, "mesas", "mesas.js"), "utf8"), '<div class="gestion-tip-actions is-wide"><button type="button" class="gestion-tip-btn is-move" data-table-act="prepare-split"', "El boton Preparar cuentas separadas va en una fila de ancho completo");
+
 if (process.exitCode) {
   console.error("\nSmoke tests failed.");
   process.exit(1);

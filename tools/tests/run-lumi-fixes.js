@@ -506,6 +506,10 @@ let kill = () => {};
         b.click(); await sleep(300);
         const act = document.querySelector('.gestion-tooltip [data-table-act="prepare-split"]');
         const r = { b: true, hayPreparar: !!act };
+        // Ningun boton de la ficha debe salirse de su recuadro (2-dic-2026: «Preparar cuentas separadas» se partia en 2 lineas dentro de un boton de 26 px).
+        const tip = document.querySelector(".gestion-tooltip");
+        r.desbordan = tip ? Array.from(tip.querySelectorAll(".gestion-tip-btn, .gestion-tip-primary")).filter((x) => x.scrollHeight > x.clientHeight + 1 || x.scrollWidth > x.clientWidth + 1).map((x) => String(x.textContent || "").trim().slice(0, 40)) : ["sin ficha"];
+        r.botonesFicha = tip ? tip.querySelectorAll(".gestion-tip-btn").length : 0;
         closeMapTooltip(); return r;
       });
       // sobreviven a un refresco desde el servidor y estan en el servidor
@@ -1530,6 +1534,72 @@ let kill = () => {};
       });
     } catch (e) { out.t34.error = String(e && e.message || e).slice(0, 300); }
 
+    // ---------- 35) medicion de rendimiento en el cliente (2-dic-2026): bloqueos de pantalla y respuesta del servidor llegan a un aviso «perf-lento» (client-other)
+    out.t35 = {};
+    try {
+      out.t35 = await win.evaluate(async () => {
+        const r = {};
+        const sleep = (ms) => new Promise((x) => setTimeout(x, ms));
+        r.cargado = !!window.TPV_PERF_MONITOR;
+        r.arrancado = !!window.__TPV_PERF__ && typeof window.__TPV_PERF__.getStats === "function";
+        try { window.__TPV_PERF__.stop(); } catch (e) {}
+        delete window.__TPV_PERF__;
+        const eventos = [];
+        // Instancia de prueba con el MISMO enganche que renderer.js (reportClientEvent), sin calentamiento y con la ventana oculta permitida.
+        const inst = window.TPV_PERF_MONITOR.start({
+          noWarmup: true, ignoreVisibility: true,
+          report: (code, message, detail, sev, extra) => { eventos.push({ code, message, detail }); reportClientEvent("other", code, message, detail, sev, extra); },
+          canReport: () => true,
+        });
+        await refreshRemoteParkedReservationsOnly().catch(() => {});
+        await sleep(300);
+        r.apiClaves = Array.from(inst.getStats().cur.api.keys()).slice(0, 12);
+        for (let i = 0; i < 2; i++) { await sleep(800); const t = performance.now(); while (performance.now() - t < 1900) {} await sleep(800); } // dos bloqueos reales del hilo de ~1,9 s
+        const cur = inst.getStats().cur;
+        r.lagMax = Math.round(cur.lag.max);
+        r.lagOver1s = window.TPV_PERF_MONITOR.histOver(cur.lag, 1000);
+        const sum = inst.rollover();
+        r.reasons = sum && sum.reasons;
+        r.eventos = eventos.map((e) => e.code);
+        r.detailKeys = eventos[0] ? Object.keys(eventos[0].detail || {}).length : -1;
+        r.diagLen = eventos[0] ? String(eventos[0].detail.diag || "").length : -1; r.detailLen = eventos[0] ? JSON.stringify(eventos[0].detail || {}).length : -1;
+        inst.stop();
+        return r;
+      });
+    } catch (e) { out.t35.error = String(e && e.message || e).slice(0, 300); }
+
+    // ---------- 36) el carrito no se queda estrecho ni el nombre sale letra a letra en vertical (Lumi 25-nov; visto de nuevo 1-dic con un producto suelto)
+    out.t36 = {};
+    try {
+      out.t36 = await win.evaluate(async () => {
+        const sleep = (ms) => new Promise((x) => setTimeout(x, ms));
+        const r = { casos: [] };
+        const prevW = cartPanelWidthPx; const prevCart = cart;
+        try {
+          const mk = (id, name, price) => ({ id, baseProductId: id, name, descripcion: name, price, taxRate: 10, codimpuesto: "IVA10", stock: 99 });
+          const variantes = [
+            { n: "suelto", name: "Magdalenas", price: 1.5, qty: 1, disc: 0 },
+            { n: "decimal+descuento", name: "Magdalenas", price: 1234.56, qty: 0.5, disc: 15 },
+            { n: "largo", name: "Bizcocho de zanahoria con nueces y glaseado de limon", price: 3.2, qty: 12, disc: 0 },
+            { n: "grandes", name: "Cafe", price: 99999.99, qty: 1234, disc: 0 },
+          ];
+          for (const w of [0, 280, 320, 400, 520]) {
+            for (const v of variantes) {
+              cartPanelWidthPx = w; applyCartPanelWidth();
+              const line = buildCartLine(mk(9001, v.name, v.price), v.qty); if (v.disc) line.discount = v.disc;
+              cart = [line]; renderCart(); await sleep(250);
+              const card = document.querySelector(".cart-card").getBoundingClientRect();
+              const nm = document.querySelector(".cart-line-name"); const nr = nm ? nm.getBoundingClientRect() : null;
+              const lh = nm ? parseFloat(getComputedStyle(nm).lineHeight) || 16 : 16;
+              r.casos.push({ w, n: v.n, cartW: Math.round(card.width), nameW: nr ? Math.round(nr.width) : -1, lineas: nr ? Math.round(nr.height / lh) : -1 });
+            }
+          }
+        } catch (e) { r.error = String(e && e.message || e).slice(0, 200); }
+        finally { cartPanelWidthPx = prevW; try { applyCartPanelWidth(); } catch (e) {} cart = prevCart; try { renderCart(); } catch (e) {} }
+        return r;
+      });
+    } catch (e) { out.t36.error = String(e && e.message || e).slice(0, 300); }
+
     // ---------- limpieza
     await win.evaluate(async () => { await window.__clean(); });
     out.limpio = await win.evaluate(() => __loc());
@@ -1540,7 +1610,7 @@ let kill = () => {};
     try { await Promise.race([app.evaluate(({ session }) => session.defaultSession.flushStorageData()), sleep(4000)]); } catch {}
     console.log(JSON.stringify(out, null, 1));
     const ok = (name, cond, extra) => [name, !!cond, extra === undefined ? "" : typeof extra === "string" ? extra : JSON.stringify(extra)];
-    const t1 = out.t1 || {}, t2 = out.t2 || {}, t3 = out.t3 || {}, t4 = out.t4 || {}, t5 = out.t5 || {}, t6 = out.t6 || {}, t7 = out.t7 || {}, t8 = out.t8 || {}, t9 = out.t9 || {}, t10 = out.t10 || {}, t11 = out.t11 || {}, t12 = out.t12 || {}, t13 = out.t13 || {}, t14 = out.t14 || {}, t15 = out.t15 || {}, t16 = out.t16 || {}, t17 = out.t17 || {}, t18 = out.t18 || {}, t19 = out.t19 || {}, t20 = out.t20 || {}, t21 = out.t21 || {}, t22 = out.t22 || {}, t23 = out.t23 || {}, t24 = out.t24 || {}, t25 = out.t25 || {}, t26 = out.t26 || {}, t27 = out.t27 || {}, t28 = out.t28 || {}, t29 = out.t29 || {}, t30 = out.t30 || {}, t31 = out.t31 || {}, t32 = out.t32 || {}, t33 = out.t33 || {}, t34 = out.t34 || {};
+    const t1 = out.t1 || {}, t2 = out.t2 || {}, t3 = out.t3 || {}, t4 = out.t4 || {}, t5 = out.t5 || {}, t6 = out.t6 || {}, t7 = out.t7 || {}, t8 = out.t8 || {}, t9 = out.t9 || {}, t10 = out.t10 || {}, t11 = out.t11 || {}, t12 = out.t12 || {}, t13 = out.t13 || {}, t14 = out.t14 || {}, t15 = out.t15 || {}, t16 = out.t16 || {}, t17 = out.t17 || {}, t18 = out.t18 || {}, t19 = out.t19 || {}, t20 = out.t20 || {}, t21 = out.t21 || {}, t22 = out.t22 || {}, t23 = out.t23 || {}, t24 = out.t24 || {}, t25 = out.t25 || {}, t26 = out.t26 || {}, t27 = out.t27 || {}, t28 = out.t28 || {}, t29 = out.t29 || {}, t30 = out.t30 || {}, t31 = out.t31 || {}, t32 = out.t32 || {}, t33 = out.t33 || {}, t34 = out.t34 || {}, t35 = out.t35 || {}, t36 = out.t36 || {};
     const c5 = t4.c5 || {}, c9 = t4.c9 || {}, c11 = t4.c11 || {};
     const verdict = require("./battery/verdict.js").emitVerdict([
       ok("La prueba terminó sin errores", !out.ERROR, out.ERROR || ""),
@@ -1649,6 +1719,11 @@ let kill = () => {};
       ok("33c) Con un solo metodo pasa la comprobacion y sigue adelante como siempre; si no se pueden leer los recibos tampoco se reemite a ciegas", !t33.error && t33.unico && !/varios métodos/.test(t33.unico.error || "") && /líneas/.test(t33.unico.error || "") && t33.ilegible && /No se pudo comprobar/.test(t33.ilegible.error || "") && t33.ilegible.creados === 0, t33),
       ok("34a) Guardar la copia local de aparcados ya no reescribe el registro de modos (que crecia sin fin y nadie lee): el registro viejo se borra y tres guardados con 62 pedidos tardan menos de 150 ms (con un registro de 600 KB tardaban ~5 s)", !t34.error && t34.registroAntesKB > 100 && t34.registroDespues === null && t34.registroNoSeToca === true && t34.tresGuardadosMs < 150, t34),
       ok("34b) La lista de pedidos borrados se lee una sola vez por refresco pero sigue al dia: marcar un pedido como borrado se nota al instante y quitarlo tambien", !t34.error && t34.tombAntes === false && t34.tombTras === true && t34.tombPurgado === false, t34),
+      ok("35a) La medicion de rendimiento esta cargada y arrancada en el TPV (window.__TPV_PERF__), y ya mide las peticiones reales al servidor por nombre de accion", !t35.error && t35.cargado === true && t35.arrancado === true && Array.isArray(t35.apiClaves) && t35.apiClaves.some((k) => /^tpv:/.test(k)), t35),
+      ok("35b) Dos bloqueos reales del hilo de ~1,9 s se anotan como bloqueos de mas de 1 s y la ventana se considera lenta (aviso «perf-lento» con motivo «bloqueos»)", !t35.error && t35.lagMax >= 1500 && t35.lagOver1s >= 2 && Array.isArray(t35.reasons) && t35.reasons.includes("bloqueos") && Array.isArray(t35.eventos) && t35.eventos.includes("perf-lento"), t35),
+      ok("35c) Lo que se manda cabe en los limites del canal de eventos (como mucho 10 claves y 240 caracteres en total, que es lo que guarda el servidor: si no, llega cortado)", !t35.error && t35.detailKeys > 0 && t35.detailKeys <= 10 && t35.diagLen > 0 && t35.diagLen <= 150 && t35.detailLen > 0 && t35.detailLen <= 240, t35),
+      ok("13b) Ningun boton de la ficha de una mesa libre se sale de su recuadro (antes «Preparar cuentas separadas» se partia en 2 lineas fuera del rectangulo naranja)", !t13.error && (t13.boton || {}).botonesFicha > 0 && Array.isArray((t13.boton || {}).desbordan) && t13.boton.desbordan.length === 0, t13.boton),
+      ok("36) El carrito nunca queda estrecho: con 1 producto suelto, precio y cantidad enormes, descuento o nombre largo y cualquier ancho (280 a 520 px y el de por defecto) el carrito mide al menos 280 px y la columna del nombre al menos 90 px (el nombre nunca sale letra a letra en vertical)", !t36.error && Array.isArray(t36.casos) && t36.casos.length === 20 && t36.casos.every((c) => c.cartW >= 280 && c.nameW >= 90 && c.lineas >= 1 && c.lineas <= 6), (t36.casos || []).filter((c) => !(c.cartW >= 280 && c.nameW >= 90 && c.lineas >= 1 && c.lineas <= 6)).concat(t36.error ? [t36.error] : [])),
       ok("Al terminar las mesas de prueba quedan limpias", Array.isArray(out.limpio) && out.limpio.length === 0, out.limpio),
     ]);
     clearTimeout(hard); kill();

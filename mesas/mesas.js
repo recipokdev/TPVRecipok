@@ -2803,14 +2803,14 @@ function renderMapCards() {
     if (statusCode === "libre" && MESAS_EMBED_MODE) {
       rows.push(`<div class="gestion-tip-group-title">Preparar mesa</div>`);
       rows.push(
-        `<div class="gestion-tip-actions"><button type="button" class="gestion-tip-btn is-move" data-table-act="prepare-split" data-table-uid="${uid}">Preparar cuentas separadas</button></div>`,
+        `<div class="gestion-tip-actions is-wide"><button type="button" class="gestion-tip-btn is-move" data-table-act="prepare-split" data-table-uid="${uid}">Preparar cuentas separadas</button></div>`,
       );
     }
 
     if (statusCode === "ocupada" && MESAS_EMBED_MODE && ticket) {
       rows.push(`<div class="gestion-tip-group-title">Cambiar de sitio</div>`);
       rows.push(
-        `<div class="gestion-tip-actions"><button type="button" class="gestion-tip-btn is-move" data-table-act="move" data-table-uid="${uid}">Mover / fusionar</button></div>`,
+        `<div class="gestion-tip-actions is-wide"><button type="button" class="gestion-tip-btn is-move" data-table-act="move" data-table-uid="${uid}">Mover / fusionar</button></div>`,
       );
     }
 

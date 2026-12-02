@@ -45,6 +45,11 @@ const SUITES = [
     what: "Comprueba la lógica que junta los cambios de varios TPV sobre un mismo pedido sin pisarse ni duplicar líneas.",
     args: ["tools/tests/run-parked-ops-tests.js"], timeoutMs: 120000,
   },
+  {
+    id: "perf-monitor", area: A, level: "quick", title: "Medición de rendimiento en cada cliente",
+    what: "Comprueba la medición que hace el TPV de sus propios bloqueos de pantalla, toques lentos y tiempo de respuesta del servidor: que mide bien, que solo avisa cuando hay lentitud real (y como mucho una vez por hora), que manda un resumen al día, que no se confunde con el equipo dormido, la ventana oculta o el arranque, que no altera las peticiones y que lo que manda cabe entero en los 240 caracteres que guarda el servidor.",
+    args: ["tools/tests/run-perf-monitor-tests.js"], timeoutMs: 120000,
+  },
 
   // ---------------------------------------------------------------- nivel standard: TPV real, perfil aislado
   {

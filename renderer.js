@@ -1110,6 +1110,20 @@ function installServiceGuard() {
 }
 installServiceGuard();
 
+// Medicion de rendimiento en cada cliente (js/tpv/perf-monitor.js): bloqueos de pantalla, toques lentos y respuesta del servidor. Solo observa;
+// manda al servidor un aviso si hay lentitud real y un resumen al dia (audit client-other, codigos perf-lento y perf-resumen). Va DESPUES del guarda de servicio para envolver su fetch.
+try {
+  if (window.TPV_PERF_MONITOR && !TPV_E2E_MODE) {
+    window.TPV_PERF_MONITOR.start({
+      report: (code, message, detail, severity, extra) => reportClientEvent("other", code, message, detail, severity, extra),
+      canReport: () => !TPV_STATE?.offline && !!String(getCurrentSlugForReservations() || "").trim() && !!getTpvSyncApiKey(),
+      isSuppressed: () => !!TPV_STATE?.offline || (typeof isSafeTrainingModeEnabled === "function" && isSafeTrainingModeEnabled()),
+    });
+  }
+} catch {
+  /* solo diagnostico */
+}
+
 const TPV_DEBUG_LOGS = false;
 const BROKEN_PRODUCT_IMAGE_URLS = new Set();
 
