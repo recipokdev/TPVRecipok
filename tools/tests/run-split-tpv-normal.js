@@ -79,6 +79,17 @@ function buildChecks(out) {
     c.push(["Deshacer la división deja un solo pedido (sin partes)", out.tras_unificar?.partes === 0 && !/\(\d+\/\d+\)/.test(String(out.tras_unificar?.cargado || "")), String(out.tras_unificar?.cargado)]);
   } else {
     c.push(["Al cobrar la parte 1 se abre sola la parte 2", /2\/2/.test(String(out.tras_cobro1?.cargado || "")), String(out.tras_cobro1?.cargado)]);
+    // Totales de la parte 2 con la parte 1 ya cobrada (2-dic-2026): la cobrada debe seguir contando en «completa» y no en «Por cobrar».
+    // Antes la parte cobrada perdia su marca de division, ya no se reconocia como del grupo y la fila de totales desaparecia.
+    const tk = Array.isArray(out.tras_cobro1?.tickets) ? out.tras_cobro1.tickets.filter((t) => /\(\d+\/\d+\)/.test(String(t.name || ""))) : [];
+    const fmt = (n) => (Math.round(n * 100) / 100).toFixed(2).replace(".", ",");
+    const sumAll = tk.reduce((a, t) => a + (Number(t.total) || 0), 0);
+    const sumPend = tk.filter((t) => !t.paid).reduce((a, t) => a + (Number(t.total) || 0), 0);
+    const tot = out.tras_cobro1?.totales || {};
+    c.push(["Con la parte 1 cobrada, la parte 2 sigue mostrando «Tu parte: 2 de 2» y la fila de totales", tot.visible === true && /2 de 2/.test(String(tot.parte || "")), JSON.stringify(tot)]);
+    c.push(["«Cuenta completa» sigue sumando las dos partes (la cobrada no desaparece)", tk.length === 2 && String(tot.completa || "").includes(fmt(sumAll)), `${tot.completa} / esperado ${fmt(sumAll)}`]);
+    c.push(["«Por cobrar» cuenta solo la parte que falta", String(tot.porCobrar || "").includes(fmt(sumPend)) && sumPend < sumAll, `${tot.porCobrar} / esperado ${fmt(sumPend)}`]);
+    c.push(["La parte cobrada conserva su marca de division tras sincronizar con el servidor", tk.some((t) => t.paid && !!t.sgid), JSON.stringify(tk.map((t) => ({ n: t.name, paid: t.paid, sgid: t.sgid })))]);
   }
   c.push(["No queda ninguna parte pendiente tras cobrar todo", out.tras_cobro2?.pendientes === 0, `pendientes ${out.tras_cobro2?.pendientes}`]);
   st.forEach((s) => c.push([`El stock de «${s.nombre}» cuadra tras vender y cobrar`, s.DESCUADRE === 0, `descuadre ${s.DESCUADRE}`]));
@@ -288,8 +299,13 @@ function buildChecks(out) {
     const dump = () => A.win.evaluate((BASE) => ({
       cargado: getCurrentLoadedParkedTicket()?.name || null,
       cart: cart.map((l) => ({ n: String(l.name).slice(0, 14), q: l.qty })),
-      tickets: parkedTickets.filter((t) => String(t.name || "").startsWith(BASE) || (!t.paid && t.mesaUid === "tut-room-1::m3")).map((t) => ({ id: String(t.id).slice(-5), name: t.name, paid: !!t.paid, closing: !!t.closingInProgress, items: (t.items || []).map((l) => l.qty).join("+") })),
+      tickets: parkedTickets.filter((t) => String(t.name || "").startsWith(BASE) || (!t.paid && t.mesaUid === "tut-room-1::m3")).map((t) => ({ id: String(t.id).slice(-5), name: t.name, paid: !!t.paid, closing: !!t.closingInProgress, items: (t.items || []).map((l) => l.qty).join("+"), total: t.total, grupo: String(getTicketSplitMeta(t)?.groupId || "").slice(-24), sgid: String(t.splitGroupId || "").slice(-12) })),
+      cargadoMeta: (() => { const l = getCurrentLoadedParkedTicket(); const m = l ? getTicketSplitMeta(l) : null; return l ? { id: String(l.id).slice(-5), grupo: String(m?.groupId || "").slice(-24), part: m?.part, total: m?.total, sgid: String(l.splitGroupId || "").slice(-12) } : null; })(),
+      // fila de totales de la parte cargada («Tu parte», «Mesa/Cuenta completa», «Por cobrar»): tras cobrar una parte
+      // la cobrada debe seguir contando en «completa» y dejar de contar en «Por cobrar».
+      totales: (() => { const r = document.getElementById("splitMesaTotalsRow"); const n = (id) => document.getElementById(id)?.textContent || ""; return { visible: !!r && !r.classList.contains("hidden"), parte: n("cartTotalLabel"), completa: n("splitMesaTotalsAll"), porCobrar: n("splitMesaTotalsPending"), total: n("cartTotal") }; })(),
     }), String(out.ticket_origen?.name || "@@"));
+    await sleep(2500); // deja que la parte 2 termine de pintarse antes de leer los totales
     out.tras_cobro1 = await dump();
     if (TRACE) out.park_trace = await A.win.evaluate(() => window.__ptrace);
     if (SHOTS) await A.win.screenshot({ path: path.join(SHOTS, "split_4_parte2_auto.png") });

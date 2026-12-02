@@ -13163,6 +13163,9 @@ mustContain(renderer, "let fastNumberConfirmedNow = isFastTicketPredictorConfirm
 
 // Deshacer division (TPV normal): el servidor no devuelve grupo/parte/total fuera de Modo Mesas; al aceptar la copia remota se conserva la marca local (2-dic-2026).
 mustContain(renderer, "const remoteNameSplit = parseSplitInfoFromTicketName(ticket?.name || ticket?.label);", "Al aceptar la copia del servidor se conserva la marca de division de la parte (si el nombre remoto sigue siendo el de esa parte)");
+mustContain(renderer, "function keepLocalSplitMarkIfRemoteLacksIt(merged, prev, ticket) {", "La conservacion de la marca de division esta en una funcion compartida por los pendientes y los COBRADOS que trae el servidor (sin ella, al cobrar la parte 1 la parte 2 perdia la fila «Tu parte / Cuenta completa / Por cobrar»)");
+if ((renderer.match(/keepLocalSplitMarkIfRemoteLacksIt\(merged, prev, ticket\);/g) || []).length === 2) ok("La marca de division local se conserva tanto en los pedidos pendientes como en los cobrados que trae el servidor");
+else fail("La marca de division local debe conservarse en los pendientes Y en los cobrados que trae el servidor (2 llamadas a keepLocalSplitMarkIfRemoteLacksIt)");
 mustContain(renderer, "merged.splitGroupId = prev.splitGroupId;", "La parte 1 no pierde su grupo de division al sincronizar (el servidor no lo devuelve en TPV normal)");
 
 // Avisos del cajon (2-dic-2026): un solo texto para «no hay impresora» y sin «Cajon abierto» cuando se abre solo al cobrar.
