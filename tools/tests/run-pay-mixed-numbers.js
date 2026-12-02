@@ -2,7 +2,7 @@
 //   a) Un ticket cobrado con DOS metodos (efectivo + tarjeta): «Cambiar metodo de pago» se niega, con aviso, y no crea rectificativa ni ticket nuevo.
 //      (Antes pasaba TODO el importe a un solo metodo y descuadraba la caja: -19,91 EUR.)
 //   b) Un ticket de UN metodo si se puede cambiar, y la caja queda bien: por metodo, lo cobrado + la rectificativa + el nuevo suman lo que toca.
-//   c) Numero de ticket con varios terminales: el TPV no pre-imprime con un numero ADIVINADO (otro terminal pudo usarlo); lo impreso lleva el numero REAL.
+//   c) Numero de ticket con varios terminales: el TPV CONFIRMA el ultimo numero con el servidor justo antes de pre-imprimir (consulta minima, tope 1,5 s) y asi no imprime con un numero adivinado ni espera a la factura entera.
 //   d) Si aun asi el numero pre-impreso no coincide con el real (caso de un solo terminal registrado cuyo predictor se quedo atras), se avisa y se reimprime con el real.
 // No se puede arrancar un segundo TPV con sesion en la tienda de pruebas sin el PIN de admin, asi que «el otro terminal» se simula dejando atras el predictor de numeros de este TPV
 // (es exactamente lo que le pasa cuando el otro TPV cobra entre medias). Uso: node tools/tests/run-pay-mixed-numbers.js [--store=zz_bateria_tpv]
@@ -52,7 +52,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
         const sleep = window.__sleep;
         const out = { impresos: [] };
         const origPrint = printTicket, origAuto = isAutoPrintEnabled;
-        printTicket = async function (t) { out.impresos.push({ numero: String(t?.numero || ""), pre: !!t?._preprint }); };
+        printTicket = async function (t) { out.impresos.push({ numero: String(t?.numero || ""), pre: !!t?._preprint, t: Math.round(performance.now()) }); };
         isAutoPrintEnabled = function () { return true; };
         try {
           cart = []; renderCart(); closePostPayModal();
@@ -154,31 +154,73 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     check("Un ticket de UN solo metodo si se puede cambiar: se crean la rectificativa y el ticket nuevo (2 facturas mas)", !unico.error && !unico.cambio.error && unico.cambio.facturasDespues === unico.cambio.facturasAntes + 2, unico);
     check("... y la caja queda bien: el metodo de origen suma 0 (cobrado - rectificado) y el de destino suma el total", !unico.error && unico.cambio && Math.abs((unico.cambio.porMetodo[unico.cambio.origen] || 0)) < 0.01 && Math.abs((unico.cambio.porMetodo[unico.cambio.destino] || 0) - unico.cambio.total) < 0.01, unico.cambio);
 
-    // ---------- c) con VARIOS terminales no se pre-imprime con numero adivinado: lo impreso lleva el numero real
-    const dos = await win.evaluate(async () => {
-      const r = {};
-      const prevTerminals = terminals;
+    // ---------- c) con VARIOS terminales: el numero se CONFIRMA con el servidor justo antes de pre-imprimir (ya no se adivina ni se espera a la factura entera)
+    // Se retrasa la creacion de la factura 1,5 s para que el orden sea inequivoco: lo pre-impreso debe salir ANTES de que la factura exista.
+    const venderMulti = (prepara) => win.evaluate(async (prep) => {
+      const r = { confirmaciones: 0 };
+      const prevTerminals = terminals; const origCreate = createTicketInFacturaScripts; const hayConfirm = typeof confirmFastTicketNumberWithServer === "function"; const origConfirm = hayConfirm ? confirmFastTicketNumberWithServer : null; const origFetch = fetchApiResourceWithParams;
       try {
         const real = (Array.isArray(terminals) ? terminals : []).filter((t) => String(t?.id || "") && String(t.id) !== "demo");
         // dos terminales registrados (si la tienda de pruebas solo tiene uno, se anade uno de mentira solo en memoria)
         terminals = real.length > 1 ? real : [...real, { id: "9999", name: "Otro TPV (simulado)" }];
         r.multi = isMultiTerminalCompany();
-        // predictor DETRAS (como si el otro TPV hubiera cobrado entre medias)
         const last = await window.__ultimaFactura();
         const n = Number(String(last.codigo).match(/(\d+)(?!.*\d)/)[1]);
+        const w = (k) => String(last.codigo).replace(/(\d+)(?!.*\d)/, String(k).padStart(String(n).length, "0"));
+        r.ultimo = last.codigo;
         setFastTicketNumberCache({});
-        updateFastTicketNumberByConfirmedCode({ codigo: String(last.codigo).replace(/(\d+)(?!.*\d)/, String(n - 3).padStart(String(n).length, "0")), codserie: last.codserie || "S", numero2: "", idfactura: 1, terminalId: currentTerminal.id });
+        if (prep === "atrasado") updateFastTicketNumberByConfirmedCode({ codigo: w(n - 3), codserie: last.codserie || "S", numero2: "", idfactura: 1, terminalId: currentTerminal.id });
+        // contador de confirmaciones (se cuenta sin cambiar lo que hace)
+        if (hayConfirm) confirmFastTicketNumberWithServer = async function () { r.confirmaciones++; return await origConfirm.apply(this, arguments); };
+        if (prep === "otroTPVcobra" && hayConfirm) {
+          // el otro TPV cobra justo entre la consulta y la factura: la confirmacion llega con un numero que ya se quedo corto
+          confirmFastTicketNumberWithServer = async function (a) { r.confirmaciones++; updateFastTicketNumberByConfirmedCode({ codigo: w(n - 2), codserie: a.codserie, numero2: a.numero2 || "", idfactura: 1, terminalId: a.terminalId }); return true; };
+        }
+        if (prep === "sinRespuesta") {
+          fetchApiResourceWithParams = function (res, params) {
+            if (res === "facturaclientes" && params && params["filter[codserie]"] && params.limit === 1 && params["sort[idfactura]"] === "DESC") return new Promise(() => {}); // el servidor no contesta
+            return origFetch.apply(this, arguments);
+          };
+        }
+        createTicketInFacturaScripts = async function () { await window.__sleep(1500); const res = await origCreate.apply(this, arguments); r.createEnd = Math.round(performance.now()); return res; };
         document.querySelectorAll(".toast").forEach((t) => t.remove());
+        r.ini = Math.round(performance.now());
         r.venta = await window.__sell(2, null);
+        fetchApiResourceWithParams = origFetch;
         const f = await window.__ultimaFactura();
         r.real = f ? f.codigo : null;
-        r.avisoDesajuste = Array.from(document.querySelectorAll(".toast")).some((t) => /el correcto es/.test(String(t.innerText || "")));
+        r.avisos = Array.from(document.querySelectorAll(".toast")).map((t) => String(t.innerText || "").slice(0, 160));
       } catch (e) { r.error = String(e && e.message || e).slice(0, 300); }
-      finally { terminals = prevTerminals; }
+      finally { terminals = prevTerminals; createTicketInFacturaScripts = origCreate; if (hayConfirm) confirmFastTicketNumberWithServer = origConfirm; fetchApiResourceWithParams = origFetch; }
+      return r;
+    }, prepara);
+    const okMulti = (x) => !x.error && x.multi === true && x.venta && x.venta.impresos.length === 1 && x.venta.impresos[0].numero === x.real && !(x.avisos || []).some((a) => /el correcto es/.test(a));
+    const c1 = await venderMulti("atrasado");
+    check("Con 2 terminales y el numero local ATRASADO (el otro TPV cobro entre medias) se confirma con el servidor: se imprime UNA vez, con el numero REAL y sin avisos de desajuste", okMulti(c1) && c1.confirmaciones === 1, c1);
+    check("... y se imprime ANTES de que termine de crearse la factura (ya no se espera a ella: eso eran 1-6 s segun el cliente)", !c1.error && c1.venta && c1.venta.impresos.length === 1 && c1.createEnd && c1.venta.impresos[0].t < c1.createEnd - 1000, c1);
+    const c2 = await venderMulti("vacio");
+    check("Con 2 terminales y SIN numero previo (primer cobro de la sesion) tambien se pre-imprime con el numero confirmado, una sola vez y correcto", okMulti(c2) && c2.confirmaciones === 1 && c2.venta.impresos[0].t < c2.createEnd - 1000, c2);
+    const c3 = await venderMulti("sinRespuesta");
+    check("Si el servidor NO contesta a la consulta (tope de 1,5 s) no se adivina: se espera a la factura y se imprime UNA vez con el numero real", okMulti(c3) && c3.venta.impresos[0].t >= c3.createEnd - 50, c3);
+    check("... y el cobro no se retrasa mas que ese tope (1,5 s) respecto a una venta normal", !c3.error && c3.venta && c3.createEnd && c3.createEnd - c3.ini < 6000, c3);
+    const c4 = await venderMulti("otroTPVcobra");
+    check("Si el otro TPV cobra justo en medio (numero confirmado ya corto) se pre-imprime con un numero que resulta equivocado, y el TPV lo detecta: avisa y REIMPRIME con el correcto", !c4.error && c4.venta && c4.venta.impresos.length >= 2 && c4.venta.impresos[0].numero !== c4.real && c4.venta.impresos[c4.venta.impresos.length - 1].numero === c4.real && c4.avisos.some((a) => /el correcto es/.test(a)), c4);
+
+    // c5) sin conexion (el TPV ya sabe que esta offline): la confirmacion no espera ni consulta, devuelve false al instante y no se pre-imprime
+    const off = await win.evaluate(async () => {
+      const r = { llamadas: 0 };
+      const prevOffline = TPV_STATE.offline; const origFetch = fetchApiResourceWithParams;
+      try {
+        fetchApiResourceWithParams = function () { r.llamadas++; return origFetch.apply(this, arguments); };
+        TPV_STATE.offline = true;
+        const a = performance.now();
+        r.resultado = await confirmFastTicketNumberWithServer({ codserie: "S", numero2: "", terminalId: currentTerminal.id });
+        r.ms = Math.round(performance.now() - a);
+      } catch (e) { r.error = String(e && e.message || e).slice(0, 200); }
+      finally { TPV_STATE.offline = prevOffline; fetchApiResourceWithParams = origFetch; }
       return r;
     });
-    check("Con 2 terminales el TPV lo detecta y NO pre-imprime con un numero adivinado: se imprime UNA sola vez y sin avisos de desajuste", !dos.error && dos.multi === true && dos.venta && dos.venta.impresos.length === 1 && dos.avisoDesajuste === false, dos);
-    check("... y lo impreso lleva el numero REAL de la factura", !dos.error && dos.venta && dos.venta.impresos.length === 1 && dos.venta.impresos[0].numero === dos.real, dos);
+    check("Sin conexion (TPV offline) la confirmacion del numero no consulta ni espera: devuelve false al instante, asi que no se pre-imprime y la venta va a la cola", !off.error && off.resultado === false && off.llamadas === 0 && off.ms < 100, off);
 
     // ---------- d) un solo terminal con el predictor atrasado: se pre-imprime mal, se detecta, avisa y se reimprime con el real
     const uno = await win.evaluate(async () => {
@@ -194,7 +236,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
         updateFastTicketNumberByConfirmedCode({ codigo: w(n - 3), codserie: last.codserie || "S", numero2: "", idfactura: 1, terminalId: currentTerminal.id });
         markFastTicketPredictorConfirmed();
         document.querySelectorAll(".toast").forEach((t) => t.remove());
-        r.venta = await window.__sell(3, null);
+        r.confirmaciones = 0; const hayConfirm1 = typeof confirmFastTicketNumberWithServer === "function"; const origConfirm1 = hayConfirm1 ? confirmFastTicketNumberWithServer : null; if (hayConfirm1) confirmFastTicketNumberWithServer = async function () { r.confirmaciones++; return await origConfirm1.apply(this, arguments); };
+        try { r.venta = await window.__sell(3, null); } finally { if (hayConfirm1) confirmFastTicketNumberWithServer = origConfirm1; }
         const f = await window.__ultimaFactura();
         r.real = f ? f.codigo : null;
         r.avisos = Array.from(document.querySelectorAll(".toast")).map((t) => String(t.innerText || "").slice(0, 160));
@@ -203,6 +246,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       return r;
     });
     const imp = (uno.venta && uno.venta.impresos) || [];
+    check("Con un solo terminal NO se consulta al servidor antes de imprimir (sigue igual de rapido que siempre)", !uno.error && uno.multi === false && uno.confirmaciones === 0, uno);
     check("Con un solo terminal y el predictor atrasado se pre-imprime (numero que luego resulta equivocado)", !uno.error && uno.multi === false && imp.length >= 1 && imp[0].numero !== uno.real && imp[0].numero !== "", uno);
     check("... al llegar el numero real se detecta: avisa y se REIMPRIME con el numero correcto", !uno.error && imp.length >= 2 && imp[imp.length - 1].numero === uno.real && uno.avisos.some((a) => /el correcto es/.test(a)), uno);
   } catch (e) {

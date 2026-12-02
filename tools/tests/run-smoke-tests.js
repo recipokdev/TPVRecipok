@@ -13155,6 +13155,12 @@ mustContain(fs.readFileSync(path.join(root, "mesas", "mesas.css"), "utf8"), ".ge
 mustContain(fs.readFileSync(path.join(root, "mesas", "mesas.css"), "utf8"), "min-height: 26px;", "El alto de los botones de la ficha de mesa es minimo, no fijo (el texto de dos lineas no se sale del recuadro)");
 mustContain(fs.readFileSync(path.join(root, "mesas", "mesas.js"), "utf8"), '<div class="gestion-tip-actions is-wide"><button type="button" class="gestion-tip-btn is-move" data-table-act="prepare-split"', "El boton Preparar cuentas separadas va en una fila de ancho completo");
 
+// Varios terminales: el numero se CONFIRMA con el servidor justo antes de pre-imprimir (2-dic-2026), no se adivina ni se espera a la factura entera.
+mustContain(renderer, "async function confirmFastTicketNumberWithServer({ codserie, numero2, terminalId }) {", "Con varios terminales se confirma el ultimo numero con el servidor antes de pre-imprimir");
+mustContain(renderer, "const FAST_NUMBER_CONFIRM_TIMEOUT_MS = 1500;", "La consulta de confirmacion del numero tiene tope de 1,5 s (si no contesta no se adivina: se espera a la factura)");
+mustContain(renderer, "if (!fastNumberConfirmedNow && isAutoPrintEnabled() && isMultiTerminalCompany()) {", "La confirmacion solo se hace con varios terminales e impresion automatica (con un solo terminal no cambia nada)");
+mustContain(renderer, "let fastNumberConfirmedNow = isFastTicketPredictorConfirmedThisSession();", "El pre-impreso exige que el numero este confirmado (de la sesion o con el servidor)");
+
 if (process.exitCode) {
   console.error("\nSmoke tests failed.");
   process.exit(1);

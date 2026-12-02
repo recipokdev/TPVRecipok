@@ -34694,6 +34694,49 @@ function isFastTicketPredictorConfirmedThisSession() {
   return fastPreprintReadyThisSession;
 }
 
+// Con 2 o mas terminales el numero predicho solo vale si se confirma AHORA con el servidor (2-dic-2026, pregunta de Sergi: esperar a la factura entera son
+// ~1 s en Los Argentinos, 2-3 s en Lumi/Ben y 3-6 s en Asador, y los clientes se quejarian de que «antes iba mas rapido»). Se pregunta cual es el ULTIMO numero de la
+// serie (una consulta minima por clave primaria, ~0,1-0,3 s) y se pre-imprime con ese +1. Queda un hueco de unos decimas de segundo (otro TPV cobrando justo en ese
+// instante): lo cubre la comprobacion de siempre (si el numero real no coincide, aviso y reimpresion; evento preprint-code-mismatch). Si el servidor no contesta en
+// FAST_NUMBER_CONFIRM_TIMEOUT_MS NO se adivina: se espera a la factura real como hasta ahora. Devuelve true solo si el numero acaba de confirmarse.
+const FAST_NUMBER_CONFIRM_TIMEOUT_MS = 1500;
+async function confirmFastTicketNumberWithServer({ codserie, numero2, terminalId }) {
+  const serie = String(codserie || "S").trim().toUpperCase();
+  // Sin conexion (el TPV ya lo sabe): no se espera al tope de 1,5 s para nada. No hay numero confirmado, asi que no se pre-imprime: la venta va a la cola y el ticket
+  // sale como «OFFLINE» hasta que se sincronice y reciba su numero real (igual que desde la 0.2.80).
+  if (TPV_STATE?.offline) return false;
+  let timer = null;
+  try {
+    const rows = await Promise.race([
+      fetchApiResourceWithParams("facturaclientes", {
+        "filter[codserie]": serie,
+        limit: 1,
+        "sort[idfactura]": "DESC",
+      }),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error("timeout")), FAST_NUMBER_CONFIRM_TIMEOUT_MS);
+      }),
+    ]);
+    const last = Array.isArray(rows) ? rows[0] : null;
+    const code = String(last?.codigo || "").trim();
+    // Sin facturas previas en la serie o un codigo simulado (modo pruebas): no hay numero real en el que apoyarse.
+    if (!code || /^sim/i.test(code)) return false;
+    updateFastTicketNumberByConfirmedCode({
+      codigo: code,
+      codserie: serie,
+      numero2: String(numero2 || "").trim(),
+      idfactura: last?.idfactura || null,
+      terminalId,
+    });
+    return hasFastTicketPredictorHistory({ codserie: serie, numero2, terminalId });
+  } catch (e) {
+    logFeatureWarn("COBRO", "preprint-confirm-failed", { reason: String(e?.message || e).slice(0, 80), serie });
+    return false;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 // Al cerrar caja se olvida, para que el primer cobro de la siguiente sesion
 // (aunque se reabra la misma caja sin reiniciar la app) vuelva a re-sincronizar
 // el ultimo numero real antes de pre-imprimir.
@@ -50413,11 +50456,21 @@ async function onPayButtonClick() {
     ticketPayload.tpv_efectivo = Number(tpv_efectivo || 0);
     ticketPayload.tpv_cambio = Number(tpv_cambio || 0);
 
-    const hasFastPredictorHistory = hasFastTicketPredictorHistory({
+    let hasFastPredictorHistory = hasFastTicketPredictorHistory({
       codserie: ticketPayload?.codserie || ticketPayload?.serie,
       numero2: ticketPayload?.numero2,
       terminalId: ticketPayload?.idtpv || currentTerminal?.id,
     });
+    let fastNumberConfirmedNow = isFastTicketPredictorConfirmedThisSession();
+    // Varios terminales: el numero local no vale por si solo; se confirma con el servidor justo antes de imprimir (ver confirmFastTicketNumberWithServer).
+    if (!fastNumberConfirmedNow && isAutoPrintEnabled() && isMultiTerminalCompany()) {
+      fastNumberConfirmedNow = await confirmFastTicketNumberWithServer({
+        codserie: ticketPayload?.codserie || ticketPayload?.serie,
+        numero2: ticketPayload?.numero2,
+        terminalId: ticketPayload?.idtpv || currentTerminal?.id,
+      });
+      hasFastPredictorHistory = fastNumberConfirmedNow;
+    }
 
     // Preprint rapido: imprime antes de enviar a API usando numeracion local por serie/tipo.
     // Solo si en esta sesion de caja ya confirmamos un numero real (el primer cobro
@@ -50425,7 +50478,7 @@ async function onPayButtonClick() {
     if (
       isAutoPrintEnabled() &&
       hasFastPredictorHistory &&
-      isFastTicketPredictorConfirmedThisSession()
+      fastNumberConfirmedNow
     ) {
       try {
         const preApiDraft = buildFastPreApiTicketDraft(
