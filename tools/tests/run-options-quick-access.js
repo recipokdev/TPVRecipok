@@ -318,7 +318,7 @@ function check(label, cond, extra) {
       monedero: optSearchTerms("monedero"), cajonTilde: optSearchTerms(normalizeOptSearch("cajón")), cajon: optSearchTerms("cajon"),
       frase: optSearchTerms("abrir cajon"), corta: optSearchTerms("ca"), parcial: optSearchTerms("impres"), rara: optSearchTerms("xyzqq"), vacia: optSearchTerms(""),
     }));
-    check("Palabras parecidas: «monedero» busca tambien «cajon» (y la busqueda propia va la primera)", r.monedero[0] === "monedero" && r.monedero.includes("cajon") && r.monedero.length === 2, JSON.stringify(r.monedero));
+    check("Palabras parecidas: «monedero» busca tambien «cajon» (y la busqueda propia va la primera)", r.monedero[0] === "monedero" && r.monedero.includes("cajon") && r.monedero.includes("cashlogy") && r.monedero.length === 4, JSON.stringify(r.monedero));
     check("... da igual la tilde o las mayusculas («cajón» = «cajon»)", JSON.stringify(r.cajonTilde) === JSON.stringify(r.cajon) && r.cajon.includes("monedero"), JSON.stringify(r));
     check("... una frase no se amplia, ni una palabra de menos de 3 letras, ni una palabra que no esta en los grupos", r.frase.length === 1 && r.corta.length === 1 && r.rara.length === 1 && r.vacia.length === 1, JSON.stringify(r));
     check("... y al escribir el comienzo de una palabra («impres») ya se amplia a impresora, ticket...", r.parcial.includes("impresora") && r.parcial.includes("ticket"), JSON.stringify(r.parcial));

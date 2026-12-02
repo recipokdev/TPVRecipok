@@ -7974,7 +7974,7 @@ body.theme-dark .cart-batch-divider.cart-batch-divider--pending {
 }
 
 .pay-method-row.pay-method-row--cashlogy {
-  grid-template-columns: 140px 1fr 64px 64px 44px;
+  grid-template-columns: 140px 1fr 64px 84px 44px;
 }
 
 .pay-pill {
@@ -8021,7 +8021,7 @@ body.theme-dark .cart-batch-divider.cart-batch-divider--pending {
   padding: 8px 0;
   font-weight: 700;
   cursor: pointer;
-  font-size: 13px;
+  font-size: 12px;
 }
 
 .pay-cashlogy:disabled {

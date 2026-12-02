@@ -4642,7 +4642,11 @@ app.on("will-quit", () => {
   stopScaleReconnectMonitor();
   stopCashlogyReconnectMonitor();
   try {
-    cashlogyManager.disconnect();
+    // #E# cierra CashlogyConnector y su vigilante tarda hasta 2 min en relanzarlo: si el TPV se cierra para
+    // REINICIARSE (actualizacion, reinicio de emergencia) solo se suelta la conexion, igual que hace «Reconectar»
+    // en Opciones; asi el cajon vuelve a estar listo en cuanto arranca el TPV. En un cierre normal se manda #E#.
+    const restarting = appIsInstallingUpdate || forceRelaunchForUpdate || forceEmergencyRestart;
+    cashlogyManager.disconnect({ closeConnector: !restarting });
   } catch {}
 
   // Red de seguridad: al cerrar la app, nunca dejar viva la ventana cliente.

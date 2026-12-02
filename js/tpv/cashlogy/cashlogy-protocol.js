@@ -3,14 +3,25 @@
 // then "#"-separated fields, always closed with a trailing "#".
 // Pure functions only: no socket, no Electron. Keeps this file testable without hardware.
 
-const FRAME_RE = /^#([^#]*)#(.*)#$/;
+// Warning/error codes CashlogyConnector can return (manual, 6.3 "Error Codes").
+const ERROR_CODES = Object.freeze({
+  GENERIC: "ER:GENERIC", // Cashlogy failure.
+  LEVEL: "WR:LEVEL", // a coin/note out of its limit — a warning, not a stopping error.
+  BUSY: "ER:BUSY", // a new request arrived before the previous one finished.
+  BAD_DATA: "ER:BAD_DATA", // the POS sent malformed parameters.
+  CANCEL: "WR:CANCEL", // the user cancelled the operation.
+  CLAIM: "ER:CLAIM", // another POS is already using this Cashlogy (only one TPV per cajón).
+});
+
+// Los campos son opcionales: "#ER:BUSY#" es una respuesta valida solo con el codigo.
+const FRAME_RE = /^#([^#]*)#(?:(.*)#)?$/;
 
 function splitFrame(raw) {
   const text = String(raw || "").trim();
   const m = FRAME_RE.exec(text);
   if (!m) return { code: "", fields: [] };
   const code = m[1];
-  const rest = m[2];
+  const rest = m[2] || "";
   const fields = rest.length ? rest.split("#") : [];
   return { code, fields };
 }
@@ -120,7 +131,11 @@ function buildChargeCommand({
 function parseChargeResponse(raw) {
   const { code, fields } = splitFrame(raw);
   const cancelled = code === "WR:CANCEL";
-  const ok = code === "0";
+  // WR:LEVEL (una moneda/billete fuera de su limite) es un AVISO, no un error: el cobro se ha
+  // hecho igualmente y trae sus importes. Antes se trataba como fallo y el dinero recibido no
+  // se reflejaba en el TPV (revision 2-dic-2026).
+  const levelWarning = code === ERROR_CODES.LEVEL && fields.length >= CHARGE_AMOUNT_FIELDS;
+  const ok = code === "0" || levelWarning;
   const autoCharged = centsToAmount(fields[0]);
   const returned = centsToAmount(fields[1]);
   const manualEntered = centsToAmount(fields[2]);
@@ -128,6 +143,7 @@ function parseChargeResponse(raw) {
   return {
     ok,
     cancelled,
+    warning: levelWarning ? code : null,
     errorCode: ok ? null : code,
     autoCharged,
     returned,
@@ -140,15 +156,16 @@ function parseChargeResponse(raw) {
   };
 }
 
-// Warning/error codes CashlogyConnector can return (manual, 6.3 "Error Codes").
-const ERROR_CODES = Object.freeze({
-  GENERIC: "ER:GENERIC", // Cashlogy failure.
-  LEVEL: "WR:LEVEL", // a coin/note out of its limit — a warning, not a stopping error.
-  BUSY: "ER:BUSY", // a new request arrived before the previous one finished.
-  BAD_DATA: "ER:BAD_DATA", // the POS sent malformed parameters.
-  CANCEL: "WR:CANCEL", // the user cancelled the operation.
-  CLAIM: "ER:CLAIM", // another POS is already using this Cashlogy (only one TPV per cajón).
-});
+// Una respuesta de cobro "#0#a#b#c#d#" (o con WR:...) lleva SIEMPRE los 4 importes. Una trama
+// que acaba en "#" pero trae menos campos esta cortada a medias (el TCP puede partirla donde sea):
+// darla por buena calculaba mal lo cobrado (p. ej. 20 EUR en vez de 12,20). Los errores (ER:...)
+// pueden venir sin importes, asi que esos se aceptan en cuanto terminan.
+const CHARGE_AMOUNT_FIELDS = 4;
+function isChargeFrameComplete(raw) {
+  const { code, fields } = splitFrame(raw);
+  if (code === "0" || code.startsWith("WR:")) return fields.length >= CHARGE_AMOUNT_FIELDS;
+  return true;
+}
 
 function isRecoverableBusy(errorCode) {
   return errorCode === ERROR_CODES.BUSY || errorCode === ERROR_CODES.CLAIM;
@@ -166,6 +183,7 @@ module.exports = {
   parseStatusResponse,
   buildChargeCommand,
   parseChargeResponse,
+  isChargeFrameComplete,
   ERROR_CODES,
   isRecoverableBusy,
 };

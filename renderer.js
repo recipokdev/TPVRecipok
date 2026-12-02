@@ -56355,6 +56355,9 @@ let payModalState = {
   formas: [],
   values: {}, // seguimos guardando strings en inputs
   selectedCodpago: null,
+  // Efectivo (en centimos) que el cajon automatico ya ha cobrado en ESTA ventana de cobro. Evita cobrar dos veces
+  // la misma venta si se pulsa otra vez el boton, y avisa si se cierra la ventana con dinero ya dentro de la maquina.
+  cashlogyCents: 0,
 };
 let PAY_SERIES_CACHE = [];
 
@@ -56743,8 +56746,9 @@ function renderPayMethods() {
     const cashlogyBtn = document.createElement("button");
     cashlogyBtn.className = "pay-cashlogy";
     cashlogyBtn.type = "button";
-    cashlogyBtn.textContent = "Cajón";
-    cashlogyBtn.title = "Cobrar con el cajón automático";
+    // Se llama «Cashlogy» (no «Cajón») para no confundirlo con el cajón portamonedas normal.
+    cashlogyBtn.textContent = "Cashlogy";
+    cashlogyBtn.title = "Cobrar el efectivo con el cajón automático (Cashlogy)";
     cashlogyBtn.style.display = "none";
 
     if (isCashPago({ codpago: fp.codpago, descripcion: fp.descripcion })) {
@@ -56762,6 +56766,16 @@ function renderPayMethods() {
 
       cashlogyBtn.addEventListener("click", async () => {
         const cod = fp.codpago;
+        // Ya se cobro en la maquina en esta ventana: pulsar otra vez cobraria OTRA VEZ al cliente (el importe
+        // pendiente se recalcula con lo ya rellenado y salia lo mismo). Para otra cantidad: cerrar y reabrir el cobro.
+        if (payModalState.cashlogyCents > 0) {
+          toast(
+            `Ya se han cobrado ${(payModalState.cashlogyCents / 100).toFixed(2).replace(".", ",")} € con el cajón automático en esta venta. Si hay que cobrar otra cantidad, cierra el cobro y vuelve a abrirlo.`,
+            "warn",
+            "Cajón automático",
+          );
+          return;
+        }
         const neededC =
           remainingToPayCents() + euroStrToCents(payModalState.values[cod] || "");
         if (neededC <= 0) return;
@@ -56777,6 +56791,7 @@ function renderPayMethods() {
         }
         if (collected == null) return;
 
+        payModalState.cashlogyCents = toCents(collected);
         payModalState.values[cod] = centsToEuro2(toCents(collected));
         inp.value = payModalState.values[cod];
         selectPayInput(cod);
@@ -57060,6 +57075,7 @@ async function openPayModal(total) {
   payModalState.totalCents = toCents(total);
   payModalState.values = {};
   payModalState.selectedCodpago = null;
+  payModalState.cashlogyCents = 0;
 
   // Ticket a 0€ (descuento 100% / precio editado a 0): no hay importe que
   // escribir, asi que se bloquea el teclado/importes y se cambia el boton a
@@ -57166,6 +57182,19 @@ async function openPayModal(total) {
 
     const cancel = () => {
       if (paySaveBtn) paySaveBtn.disabled = false;
+      // Dinero ya cobrado en el cajon automatico y venta sin completar: la maquina se queda con el.
+      if (payModalState.cashlogyCents > 0) {
+        const c = (payModalState.cashlogyCents / 100).toFixed(2).replace(".", ",");
+        toast(
+          `Se cobraron ${c} € en el cajón automático pero la venta no se ha completado. Devuelve ese dinero al cliente desde la máquina o vuelve a cobrar la venta.`,
+          "error",
+          "Cajón automático",
+        );
+        try {
+          reportClientEvent("cobro", "cashlogy-cobro-sin-venta", `cobro de ${c} EUR en el cajon y cobro cancelado`, { cents: payModalState.cashlogyCents }, "warning", { trail: true });
+        } catch {}
+        payModalState.cashlogyCents = 0;
+      }
       cleanupBtns();
       closeModal();
       resolve(null);

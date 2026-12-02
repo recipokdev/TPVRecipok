@@ -7,6 +7,7 @@ const {
   parseStatusResponse,
   buildChargeCommand,
   parseChargeResponse,
+  isChargeFrameComplete,
   ERROR_CODES,
 } = require("./cashlogy-protocol");
 
@@ -20,13 +21,14 @@ function normalizeCashlogyConfig(raw = {}) {
     tillCode: Number.isFinite(Number(raw.tillCode)) ? Number(raw.tillCode) : 1,
     // The manual (6.4.1) treats charge as a human-paced operation: the customer has to
     // find and insert cash. This is NOT a network timeout, it is "give up waiting for a
-    // person", so it defaults much longer than a normal API call.
+    // person", so it defaults much longer than a normal API call (5 min; antes 2 min).
+    // Si se agota, la maquina puede seguir esperando: ver this._orphan y state.lateCharge.
     connectTimeoutMs: Number.isFinite(Number(raw.connectTimeoutMs))
       ? Number(raw.connectTimeoutMs)
       : 5000,
     chargeTimeoutMs: Number.isFinite(Number(raw.chargeTimeoutMs))
       ? Number(raw.chargeTimeoutMs)
-      : 120000,
+      : 300000,
   };
 }
 
@@ -43,7 +45,10 @@ class CashlogyManager {
     this.socket = null;
     this.onStateChange = null;
     this._nextOperationNumber = 1;
-    this._pending = null; // { resolve, reject, timer, parse, socket }
+    this._pending = null; // { resolve, reject, timer, parse, socket, isComplete }
+    // Cobro cuyo plazo se agoto sin respuesta pero que la maquina puede estar terminando todavia
+    // (cliente lento). Mientras exista, el cajon sigue "ocupado" y su respuesta tardia NO se descarta.
+    this._orphan = null; // { parse, requested, operationNumber, startedAt, socket }
 
     this.state = {
       enabled: false,
@@ -54,6 +59,9 @@ class CashlogyManager {
       port: this.config.port,
       protocolVersion: "",
       lastError: null,
+      // Resultado de un cobro que llego DESPUES de que el TPV dejara de esperar (o se perdio la conexion
+      // a medias): el dinero puede estar ya en la maquina sin venta. La interfaz lo avisa una vez por `at`.
+      lateCharge: null,
       updatedAt: 0,
     };
   }
@@ -123,6 +131,9 @@ class CashlogyManager {
         finish({ connecting: false, connected: false, lastError: err.message || String(err) });
       });
 
+      // Un error posterior a la conexion (p. ej. ECONNRESET) sin escuchador tumbaba el proceso principal.
+      socket.on("error", () => {});
+
       socket.once("connect", () => {
         this.socket = socket;
         // #I# handshake, exactly once right after the socket opens (manual 6.4:
@@ -157,6 +168,15 @@ class CashlogyManager {
           clearTimeout(timer);
           this._pending = null;
           reject(new Error("SOCKET_CLOSED"));
+        }
+        if (this._orphan && this._orphan.socket === socket) {
+          // Se cayo la conexion mientras la maquina podia estar cobrando: no sabemos que paso.
+          const { requested, operationNumber } = this._orphan;
+          this._orphan = null;
+          this.setStatePatch({
+            busy: false,
+            lateCharge: { at: Date.now(), unknown: true, requested, operationNumber },
+          });
         }
         if (this.socket === socket) {
           this.socket = null;
@@ -218,10 +238,25 @@ class CashlogyManager {
     });
 
     this.setStatePatch({ busy: true });
+    let timedOut = false;
     try {
-      return await this._sendAndAwait(frame, parseChargeResponse, this.config.chargeTimeoutMs);
+      return await this._sendAndAwait(frame, parseChargeResponse, this.config.chargeTimeoutMs, {
+        isComplete: isChargeFrameComplete,
+        onTimeout: () => {
+          timedOut = true;
+          this._orphan = {
+            parse: parseChargeResponse,
+            requested: Number(amount),
+            operationNumber,
+            startedAt: Date.now(),
+            socket: this.socket,
+          };
+        },
+      });
     } finally {
-      this.setStatePatch({ busy: false });
+      // Con el plazo agotado la maquina puede seguir cobrando: sigue ocupada hasta que conteste o
+      // se corte la conexion (si no, un segundo cobro chocaria con ER:BUSY).
+      if (!timedOut) this.setStatePatch({ busy: false });
     }
   }
 
@@ -231,17 +266,24 @@ class CashlogyManager {
   // write error, or the socket closing mid-wait. Only one call may be in flight (see
   // class comment above) — a second one fails fast with ERROR_CODES.BUSY rather than
   // queuing, since this text protocol has no request id to match a reply to its request.
-  _sendAndAwait(frame, parse, timeoutMs) {
+  _sendAndAwait(frame, parse, timeoutMs, { isComplete = null, onTimeout = null } = {}) {
     if (this._pending) {
       return Promise.reject(new Error(ERROR_CODES.BUSY));
     }
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this._pending = null;
-        reject(new Error("TIMEOUT"));
+        if (onTimeout) {
+          try {
+            onTimeout();
+          } catch {
+            // ignore
+          }
+        }
+        reject(new Error(onTimeout ? "TIMEOUT_CHARGE" : "TIMEOUT"));
       }, timeoutMs);
 
-      this._pending = { resolve, reject, timer, parse, socket: this.socket };
+      this._pending = { resolve, reject, timer, parse, socket: this.socket, isComplete };
       this.socket.write(frame, "latin1", (err) => {
         if (err && this._pending) {
           clearTimeout(this._pending.timer);
@@ -263,8 +305,27 @@ class CashlogyManager {
     if (start === -1) return;
     const frame = buffer.slice(start);
     if (frame.length < 2 || !frame.endsWith("#") || frame.indexOf("#", 1) === -1) return;
+    // Trama cortada a medias (acaba en "#" pero faltan campos): se espera al resto.
+    const check = this._pending ? this._pending.isComplete : this._orphan ? isChargeFrameComplete : null;
+    if (check && !check(frame)) return;
 
     setBuffer("");
+    if (!this._pending && this._orphan) {
+      // Respuesta tardia de un cobro que el TPV ya habia dado por perdido: se conserva, no se tira.
+      const { parse, requested, operationNumber } = this._orphan;
+      this._orphan = null;
+      let result = null;
+      try {
+        result = parse(frame);
+      } catch {
+        // ignore
+      }
+      this.setStatePatch({
+        busy: false,
+        lateCharge: { at: Date.now(), requested, operationNumber, result },
+      });
+      return;
+    }
     if (this._pending) {
       const { resolve, reject, timer, parse } = this._pending;
       clearTimeout(timer);

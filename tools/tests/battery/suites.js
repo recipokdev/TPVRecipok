@@ -46,6 +46,11 @@ const SUITES = [
     args: ["tools/tests/run-parked-ops-tests.js"], timeoutMs: 120000,
   },
   {
+    id: "cashlogy", area: A, level: "quick", title: "Cajón automático Cashlogy: cobro, errores y solo para Confitería Ochoa",
+    what: "Con un cajón falso por red comprueba el protocolo y el gestor (pagar de más, cancelar, cliente lento que contesta después del plazo, aviso de nivel, respuesta cortada, conexión perdida, no cerrar el conector al reiniciar) y la ventana de cobro (no cobra dos veces la misma venta, avisa con el importe cuando la máquina se queda con dinero, solo aparece en las empresas permitidas: ahora Confitería Ochoa).",
+    args: ["tools/tests/run-cashlogy.js"], timeoutMs: 120000,
+  },
+  {
     id: "perf-monitor", area: A, level: "quick", title: "Medición de rendimiento en cada cliente",
     what: "Comprueba la medición que hace el TPV de sus propios bloqueos de pantalla, toques lentos y tiempo de respuesta del servidor: que mide bien, que solo avisa cuando hay lentitud real (y como mucho una vez por hora), que manda un resumen al día, que no se confunde con el equipo dormido, la ventana oculta o el arranque, que no altera las peticiones y que lo que manda cabe entero en los 240 caracteres que guarda el servidor.",
     args: ["tools/tests/run-perf-monitor-tests.js"], timeoutMs: 120000,

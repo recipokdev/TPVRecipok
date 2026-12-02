@@ -147,7 +147,21 @@
     }
   }
 
+  // La seccion solo existe para el administrador de una empresa a la que se le ofrece el cajon automatico
+  // (de momento solo Confiteria Ochoa, ver CASHLOGY_ALLOWED_SLUGS en cashlogy-payment-ui.js). Mismo patron que
+  // Encargos: data-feature-off la saca tambien del buscador, de los resumenes y de las favoritas.
+  function applyAvailabilityUI() {
+    const sec = document.querySelector('#optionsAccordion .opt-sec[data-sec="cashlogy"]');
+    if (!sec) return false;
+    const available = !!window.TPV_CASHLOGY_PAYMENT?.isCashlogyAvailableForCompany?.();
+    sec.toggleAttribute("data-feature-off", !available);
+    sec.style.display = available && window.TPV_STATE?.isAdmin ? "" : "none";
+    if (typeof syncOptionsGroupTitles === "function") syncOptionsGroupTitles();
+    return available;
+  }
+
   async function initCashlogyOptionsUI() {
+    if (!applyAvailabilityUI()) return;
     const enabledEl = $id("cashlogyEnabledToggle");
     const hostEl = $id("cashlogyHostInput");
     const portEl = $id("cashlogyPortInput");

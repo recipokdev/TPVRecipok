@@ -1,9 +1,28 @@
 // Bridges the payment modal (renderer.js, renderPayMethods) to the Cashlogy manager
 // (main process) without renderer.js needing to know anything about the wire protocol.
-// renderer.js only calls the two functions exposed at the bottom of this file — same
+// renderer.js only calls the functions exposed at the bottom of this file — same
 // pattern already used for the scale (window.TPV_SCALE_CART.resolveScaleQuantityIfNeeded).
 (function () {
-  function safeToast(msg, type = "info", title = "Cajón") {
+  // Empresas (slug de su URL de Recipok) a las que se ofrece el cajon automatico. De momento SOLO
+  // Confiteria Ochoa (decision del jefe, 2-dic-2026): para abrirlo a otra empresa basta anadirla aqui
+  // y publicar una version. Aunque alguien active la clave cashlogy.enabled a mano en otra empresa,
+  // ni el boton de cobro ni la seccion de Opciones aparecen.
+  const CASHLOGY_ALLOWED_SLUGS = ["confiteriaochoa"];
+
+  function currentSlug() {
+    try {
+      return String(window.getCurrentSlugForReservations?.() || "").trim().toLowerCase();
+    } catch (_) {
+      return "";
+    }
+  }
+
+  function isCashlogyAvailableForCompany() {
+    const slug = currentSlug();
+    return !!slug && CASHLOGY_ALLOWED_SLUGS.includes(slug);
+  }
+
+  function safeToast(msg, type = "info", title = "Cajón automático") {
     try {
       if (typeof toast === "function") {
         toast(msg, type, title);
@@ -13,10 +32,23 @@
     console.log(`[${title}] ${msg}`);
   }
 
+  function eur(n) {
+    return `${(Math.round((Number(n) || 0) * 100) / 100).toFixed(2).replace(".", ",")} €`;
+  }
+
+  // Deja rastro en el servidor de cada cobro del cajon (importe pedido y cobrado, codigo, aviso) para poder
+  // reconstruir despues una diferencia entre la maquina y el ticket. Sin dedup (trail).
+  function trace(code, message, detail, severity = "info") {
+    try {
+      window.reportClientEvent?.("cobro", code, message, detail, severity, { trail: true });
+    } catch (_) {}
+  }
+
   // Used to decide whether to even show the "Cajón" button on a cash row: no point
   // offering it if Cashlogy isn't configured/reachable on this terminal.
   async function isCashlogyReady() {
     try {
+      if (!isCashlogyAvailableForCompany()) return false;
       const r = await window.TPV_CASHLOGY?.getState?.();
       return !!(r?.ok && r.state?.enabled && r.state?.connected);
     } catch (_) {
@@ -28,8 +60,10 @@
   // Returns the euros to put in the payment row's input (already net of any change the
   // machine gave back), or null if nothing should be filled in (cancelled, error, or a
   // non-positive amount) — the cashier can still type the amount by hand in that case.
+  // Siempre que la maquina haya recibido dinero y no se devuelva importe, el aviso dice CUANTO.
   async function chargeViaCashlogy(amountEuros) {
     if (!(amountEuros > 0)) return null;
+    if (!isCashlogyAvailableForCompany()) return null;
     if (!window.TPV_CASHLOGY?.charge) {
       safeToast("El cajón automático no está disponible en este terminal.", "error");
       return null;
@@ -39,28 +73,86 @@
     try {
       response = await window.TPV_CASHLOGY.charge(amountEuros);
     } catch (e) {
+      trace("cashlogy-error", `cobro ${eur(amountEuros)}: ${e?.message || e}`, { amount: amountEuros }, "error");
       safeToast(`No se pudo hablar con el cajón: ${e?.message || e}`, "error");
       return null;
     }
 
     if (!response?.ok) {
-      safeToast(`El cajón no pudo cobrar: ${response?.error || "error desconocido"}`, "error");
+      const err = String(response?.error || "error desconocido");
+      trace("cashlogy-error", `cobro ${eur(amountEuros)}: ${err}`, { amount: amountEuros }, "error");
+      if (/TIMEOUT_CHARGE/.test(err)) {
+        // El plazo se agoto pero la maquina puede seguir esperando al cliente: NO cobrar otra vez.
+        safeToast(
+          "El cajón no ha respondido a tiempo. Si el cliente ya ha metido dinero, está dentro de la máquina: no cobres otra vez. En cuanto la máquina termine se avisará aquí.",
+          "error",
+        );
+      } else if (/already in progress/i.test(err)) {
+        safeToast("Hay un cobro en marcha en el cajón. Termínalo en la máquina antes de empezar otro.", "warn");
+      } else if (/SOCKET_CLOSED/.test(err)) {
+        safeToast(
+          "Se ha perdido la conexión con el cajón a mitad del cobro. Comprueba en la máquina cuánto se ha cobrado antes de seguir.",
+          "error",
+        );
+      } else {
+        safeToast(`El cajón no pudo cobrar: ${err}`, "error");
+      }
       return null;
     }
 
-    const result = response.result;
+    const result = response.result || {};
+    const net = Number(result.netCollected) || 0;
+    const detail = {
+      requested: amountEuros,
+      net,
+      auto: result.autoCharged,
+      manual: result.manualEntered,
+      returned: result.returned,
+      code: result.errorCode || result.warning || "",
+    };
+
     if (result.cancelled) {
-      safeToast("Cobro cancelado en el cajón.", "warn");
+      if (net > 0.004) {
+        trace("cashlogy-cancel-con-dinero", `cancelado con ${eur(net)} cobrados`, detail, "warning");
+        safeToast(
+          `Cobro cancelado en el cajón, pero la máquina se ha quedado con ${eur(net)}. Revísalo en la máquina antes de seguir.`,
+          "error",
+        );
+      } else {
+        trace("cashlogy-cancelado", `cobro ${eur(amountEuros)} cancelado`, detail);
+        safeToast("Cobro cancelado en el cajón.", "warn");
+      }
       return null;
     }
     if (!result.ok) {
-      safeToast(`El cajón devolvió un error (${result.errorCode || "?"}).`, "error");
+      trace("cashlogy-error", `cobro ${eur(amountEuros)}: error ${result.errorCode || "?"}`, detail, "error");
+      if (net > 0.004) {
+        safeToast(
+          `El cajón dio un error (${result.errorCode || "?"}) y se ha quedado con ${eur(net)}. Revísalo en la máquina antes de seguir.`,
+          "error",
+        );
+      } else {
+        safeToast(`El cajón devolvió un error (${result.errorCode || "?"}).`, "error");
+      }
       return null;
+    }
+
+    trace("cashlogy-cobro", `cobrado ${eur(net)} de ${eur(amountEuros)}`, detail);
+    if (result.warning) {
+      // WR:LEVEL: el cobro esta hecho; solo avisa de que alguna moneda o billete esta fuera de su nivel.
+      safeToast(
+        "El cajón avisa de que alguna moneda o billete está fuera de su nivel (poco o demasiado). El cobro se ha hecho; revisa el cajón cuando puedas.",
+        "warn",
+      );
+    }
+    if (!(net > 0.004)) return null;
+    if (Math.abs(net - amountEuros) > 0.004) {
+      safeToast(`El cajón ha cobrado ${eur(net)} de ${eur(amountEuros)}. Completa el resto con otra forma de pago.`, "warn");
     }
 
     // netCollected ya resta el cambio que el propio cajón ha devuelto físicamente:
     // es exactamente lo que un cajero escribiría a mano tras cobrar en efectivo.
-    return result.netCollected;
+    return net;
   }
 
   // La comprobación de renderPayMethods se hace al abrir la ventana de cobro. Si en ese
@@ -76,14 +168,45 @@
       row.classList.toggle("pay-method-row--cashlogy", ready);
     });
   }
+
+  // Cobro que la maquina termino DESPUES de que el TPV dejara de esperar (cliente lento) o cuya conexion se
+  // corto a mitad: el dinero puede estar ya dentro sin venta. Se avisa una sola vez por cobro y con el importe.
+  const loadedAt = Date.now();
+  let lastLateAt = 0;
+  function announceLateCharge(late) {
+    if (!late || !late.at || late.at <= lastLateAt || late.at < loadedAt) return;
+    lastLateAt = late.at;
+    const req = Number(late.requested) || 0;
+    if (late.unknown || !late.result) {
+      trace("cashlogy-cobro-tardio", `conexion perdida a mitad de un cobro de ${eur(req)}`, { requested: req }, "error");
+      safeToast(
+        `Se perdió la conexión con el cajón durante un cobro de ${eur(req)}. Comprueba en la máquina cuánto se cobró y, si hace falta, registra la venta a mano.`,
+        "error",
+      );
+      return;
+    }
+    const net = Number(late.result.netCollected) || 0;
+    trace("cashlogy-cobro-tardio", `cobro tardio ${eur(net)} de ${eur(req)}`, { requested: req, net, code: late.result.errorCode || "" }, "warning");
+    if (late.result.cancelled || net <= 0.004) {
+      safeToast("El cajón ha terminado el cobro que se quedó sin respuesta: no se cobró nada.", "info");
+    } else {
+      safeToast(
+        `El cajón ha terminado un cobro que se quedó sin respuesta: se cobraron ${eur(net)} (pedido ${eur(req)}). Si no hay una venta por ese importe, regístrala a mano.`,
+        "error",
+      );
+    }
+  }
+
   try {
     window.TPV_CASHLOGY?.onState?.((state) => {
-      const ready = !!(state?.enabled && state?.connected);
-      if (ready === lastReady) return;
-      lastReady = ready;
-      applyReadyToOpenDialog(ready);
+      const ready = !!(state?.enabled && state?.connected) && isCashlogyAvailableForCompany();
+      if (ready !== lastReady) {
+        lastReady = ready;
+        applyReadyToOpenDialog(ready);
+      }
+      announceLateCharge(state?.lateCharge);
     });
   } catch (_) {}
 
-  window.TPV_CASHLOGY_PAYMENT = { isCashlogyReady, chargeViaCashlogy };
+  window.TPV_CASHLOGY_PAYMENT = { isCashlogyReady, chargeViaCashlogy, isCashlogyAvailableForCompany };
 })();
