@@ -46723,6 +46723,17 @@ function syncParkedTicketsFromRemote(list) {
           if (prev && prev[k] !== undefined) merged[k] = prev[k];
         }
         merged.localRevisionAt = localRevTs || Date.now();
+      } else if (prev && String(prev.splitGroupId || "").trim() && !String(ticket?.splitGroupId || "").trim()) {
+        // Si se acepta la copia del servidor (porque su hora es igual o posterior) y esa copia NO trae la marca de division, se conserva la local: el
+        // servidor solo devuelve grupo/parte/total de los pedidos de MODO MESAS, asi que en el TPV normal la parte 1 perdia su marca (le quedaba solo el
+        // nombre «(1/2)») y «Deshacer la division» no la unia con la parte 2, que quedaba suelta (fallo intermitente, 2-dic-2026). Solo si el nombre remoto
+        // sigue siendo el de ESA parte (n/m igual): si otro terminal deshizo la division, el nombre ya no tiene sufijo y la marca se va como debe.
+        const remoteNameSplit = parseSplitInfoFromTicketName(ticket?.name || ticket?.label);
+        if (remoteNameSplit && remoteNameSplit.part === Number(prev.splitPart || 0) && remoteNameSplit.total === Number(prev.splitTotal || 0)) {
+          merged.splitGroupId = prev.splitGroupId;
+          merged.splitPart = prev.splitPart;
+          merged.splitTotal = prev.splitTotal;
+        }
       }
 
       // Real de cliente 2026-09-22 (aviso de CamarerosTPV): si esta es la mesa

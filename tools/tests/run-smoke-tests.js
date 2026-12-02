@@ -13161,6 +13161,10 @@ mustContain(renderer, "const FAST_NUMBER_CONFIRM_TIMEOUT_MS = 1500;", "La consul
 mustContain(renderer, "if (!fastNumberConfirmedNow && isAutoPrintEnabled() && isMultiTerminalCompany()) {", "La confirmacion solo se hace con varios terminales e impresion automatica (con un solo terminal no cambia nada)");
 mustContain(renderer, "let fastNumberConfirmedNow = isFastTicketPredictorConfirmedThisSession();", "El pre-impreso exige que el numero este confirmado (de la sesion o con el servidor)");
 
+// Deshacer division (TPV normal): el servidor no devuelve grupo/parte/total fuera de Modo Mesas; al aceptar la copia remota se conserva la marca local (2-dic-2026).
+mustContain(renderer, "const remoteNameSplit = parseSplitInfoFromTicketName(ticket?.name || ticket?.label);", "Al aceptar la copia del servidor se conserva la marca de division de la parte (si el nombre remoto sigue siendo el de esa parte)");
+mustContain(renderer, "merged.splitGroupId = prev.splitGroupId;", "La parte 1 no pierde su grupo de division al sincronizar (el servidor no lo devuelve en TPV normal)");
+
 if (process.exitCode) {
   console.error("\nSmoke tests failed.");
   process.exit(1);
