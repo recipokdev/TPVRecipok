@@ -266,6 +266,8 @@ function buildChecks(out) {
       await sleep(2500);
       out.tras_unificar = await A.win.evaluate(() => ({
         partes: parkedTickets.filter((t) => !t.paid && getTicketSplitMeta(t)).length,
+        // que partes quedan vivas (para diagnosticar una resurreccion): id, nombre, quien es el cargado y marca de tiempo
+        restos: parkedTickets.filter((t) => !t.paid && getTicketSplitMeta(t)).map((t) => ({ id: t.id, name: t.name, cargado: String(t.id) === String(getCurrentLoadedParkedTicket()?.id || ""), tumba: !!isParkedTicketTombstoned?.(t), clave: getParkedTicketSyncKey(t), marcasDeEseId: Array.from(getParkedTombstoneSet()).filter((k) => k.endsWith("|" + String(t.id))), upd: String(t.updatedAt || "").slice(0, 24), srv: String(t._serverUpdatedAtIso || "") })),
         cargado: getCurrentLoadedParkedTicket()?.name || null,
         cart: cart.map((l) => ({ n: String(l.name).slice(0, 14), q: l.qty })),
       }));

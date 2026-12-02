@@ -924,6 +924,19 @@ let kill = () => {};
           created.push(idO1, idO2);
           r.otraMesa = po.map((x) => x.status);
           await del(idO1); await del(idO2); await sleep(600);
+          // d2) cuenta SIN COBRAR de OTRA CAJA en la misma mesa (Lumi 1-dic-2026: 14 cuentas olvidadas de cajas anteriores hacian dar 409 «mesa-ocupada» a cada mesa nueva):
+          // no bloquea; y otra de la MISMA caja si bloquea (asi se prueba que la regla sigue activa, no que este apagada)
+          const idC1 = base + 11, idC2 = base + 12, idC3 = base + 13;
+          const pc1 = await post(mk(idC1, { mesaGuard: true, cajaId: "OTRA-" + String(base).slice(-6) }));
+          created.push(idC1);
+          const pc2 = await post(mk(idC2, { mesaGuard: true }));
+          created.push(idC2);
+          const pc3 = await post(mk(idC3, { mesaGuard: true }));
+          created.push(idC3);
+          r.otraCaja = { vieja: pc1.status, mismaCajaPrimera: pc2.status, mismaCajaSegunda: pc3.status, codigoSegunda: pc3.code };
+          // la de otra caja se borra con SU caja (con la actual no se encuentra y se quedaria en la tienda de pruebas)
+          await apiDeleteParkedReservation({ id: String(idC1), slug, cajaId: "OTRA-" + String(base).slice(-6) }).catch(() => {});
+          await del(idC2); await del(idC3); await sleep(600);
 
           // e) cliente: otro TPV ya creo el pedido de la mesa (el servidor lo tiene) y este TPV guarda UN PEDIDO NUEVO para la misma mesa sin saberlo -> se une al existente
           const idY = base + 9, idX = base + 10;
@@ -1681,6 +1694,7 @@ let kill = () => {};
       ok("22a) Dos pedidos nuevos para la MISMA mesa creados a la vez: el servidor deja entrar a uno (201) y al otro le dice 409 «mesa-ocupada» con el pedido que ya existe", !t22.error && t22.carrera && JSON.stringify(t22.carrera.estados) === JSON.stringify([201, 409]) && t22.carrera.codigo409 === "mesa-ocupada" && t22.carrera.ids.includes(t22.carrera.ganador), t22),
       ok("22b) No afecta a lo demas: partes de una cuenta dividida, peticiones sin la marca (apps viejas) y mesas distintas siguen entrando todas", !t22.error && JSON.stringify(t22.divididas) === JSON.stringify([201, 201]) && JSON.stringify(t22.sinMarca) === JSON.stringify([201, 201]) && JSON.stringify(t22.otraMesa) === JSON.stringify([201, 201]), t22),
       ok("22c) Un pedido nuevo en una mesa que ya tiene uno en el servidor se UNE a el: queda un solo pedido (el que ya existia, con las lineas de los dos), el plano apunta a el y sale el aviso", !t22.error && t22.pedidoPrevio === 201 && t22.guardado === true && t22.union && t22.union.locales.length === 1 && t22.union.locales[0].id === t22.union.esperadoId && t22.union.locales[0].lineas === 2 && t22.union.servidor.length === 1 && t22.union.servidor[0].id === t22.union.esperadoId && t22.union.servidor[0].lineas === 2 && t22.union.enlace === t22.union.esperadoId && t22.union.aviso === 1, t22),
+      ok("22d) Una cuenta SIN COBRAR de OTRA CAJA en la misma mesa (como las 14 olvidadas de Lumi) NO bloquea la mesa (201), mientras que una de la misma caja SI (409 mesa-ocupada)", !t22.error && t22.otraCaja && t22.otraCaja.vieja === 201 && t22.otraCaja.mismaCajaPrimera === 201 && t22.otraCaja.mismaCajaSegunda === 409 && t22.otraCaja.codigoSegunda === "mesa-ocupada", t22),
       ok("23a) Cajon al cobrar: por defecto abre solo con efectivo, con «todos los pagos» abre con cualquiera, y con «Tengo cajon conectado» apagado NUNCA se intenta abrir (ni con todos los pagos)", !t23.error && t23.porDefecto && t23.porDefecto.tiene === true && t23.porDefecto.efectivo === true && t23.porDefecto.tarjeta === false && t23.todos.efectivo === true && t23.todos.tarjeta === true && t23.sinCajon.tiene === false && t23.sinCajon.efectivo === false && t23.sinCajon.tarjeta === false, t23),
       ok("23b) Al cobrar sin impresora guardada NO se abre el selector de impresora y el aviso sale UNA vez (no en cada cobro) y explica como desactivar el cajon", !t23.error && t23.auto && t23.auto.selectores === 0 && t23.auto.avisos === 1 && t23.auto.avisoMencionaOpcion === true && t23.auto.resultados.every((x) => x === false), t23),
       ok("23c) El boton manual «Abrir cajon» SI abre el selector (para poder elegir impresora); el aviso no se repite antes de 6 h aunque sea otra sesion y vuelve a salir pasadas 6 h", !t23.error && t23.manual && t23.manual.selectores === 1 && t23.otraSesionPronto.avisos === 0 && t23.otraSesionPronto.selectores === 0 && t23.tras6h.avisos === 1, t23),
