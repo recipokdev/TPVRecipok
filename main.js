@@ -18,6 +18,7 @@ const ticketRaster = require("./ticket_raster");
 // Diagnostico remoto (foto del equipo, boton «Enviar diagnostico», errores del proceso principal): ver diagnostics.js
 const diagnostics = require("./diagnostics");
 const { openDrawerViaHelpers } = drawerHelpers;
+const { CashlogyManager } = require("./js/tpv/cashlogy/cashlogy-manager");
 
 // Feedback real (pruebas de desarrollo, 2026-09-15): pararlo con Ctrl+C
 // (npm start) mataba el proceso en seco, sin pasar por el cierre normal de
@@ -50,9 +51,13 @@ let forceRelaunchForUpdate = false;
 // ver tpv:emergencyRestart.
 let forceEmergencyRestart = false;
 const scaleManager = new ScaleManager();
+const cashlogyManager = new CashlogyManager();
 let scaleReconnectMonitorTimer = null;
 let scaleReconnectInFlight = false;
 let lastScaleReconnectAttemptAt = 0;
+let cashlogyReconnectMonitorTimer = null;
+let cashlogyReconnectInFlight = false;
+let lastCashlogyReconnectAttemptAt = 0;
 const IS_E2E = String(process.env.TPV_E2E || "") === "1";
 const IS_E2E_BACKGROUND =
   IS_E2E && String(process.env.TPV_E2E_BACKGROUND || "") === "1";
@@ -3939,6 +3944,21 @@ function readStoredScaleConfigFromCfg() {
   };
 }
 
+function readStoredCashlogyConfigFromCfg() {
+  const cfg = readCfg();
+
+  return {
+    enabled: !!cfg["cashlogy.enabled"],
+    host: String(cfg["cashlogy.host"] || "127.0.0.1").trim() || "127.0.0.1",
+    port: Number.isFinite(Number(cfg["cashlogy.port"]))
+      ? Number(cfg["cashlogy.port"])
+      : 8092,
+    tillCode: Number.isFinite(Number(cfg["cashlogy.tillCode"]))
+      ? Number(cfg["cashlogy.tillCode"])
+      : 1,
+  };
+}
+
 async function tryReconnectScaleFromMain(reason = "timer") {
   if (scaleReconnectInFlight) return;
 
@@ -3986,11 +4006,67 @@ function stopScaleReconnectMonitor() {
   scaleReconnectMonitorTimer = null;
 }
 
+async function tryReconnectCashlogyFromMain(reason = "timer") {
+  if (cashlogyReconnectInFlight) return;
+
+  const now = Date.now();
+  if (now - lastCashlogyReconnectAttemptAt < 5000) return;
+  lastCashlogyReconnectAttemptAt = now;
+
+  const cfg = readStoredCashlogyConfigFromCfg();
+  if (!cfg.enabled) return;
+
+  const state = cashlogyManager.getState();
+  if (state?.enabled && state?.connected) return;
+
+  cashlogyReconnectInFlight = true;
+  try {
+    await cashlogyManager.setEnabled(true, cfg);
+    console.log("[CASHLOGY] Reconexion OK desde main (", reason, ")");
+  } catch (e) {
+    console.log(
+      "[CASHLOGY] Reconexion pendiente desde main (",
+      reason,
+      "):",
+      e?.message || e,
+    );
+  } finally {
+    cashlogyReconnectInFlight = false;
+  }
+}
+
+function startCashlogyReconnectMonitor() {
+  if (cashlogyReconnectMonitorTimer) return;
+
+  setTimeout(() => {
+    tryReconnectCashlogyFromMain("startup-delay").catch(() => {});
+  }, 2500);
+
+  cashlogyReconnectMonitorTimer = setInterval(() => {
+    tryReconnectCashlogyFromMain("interval").catch(() => {});
+  }, 20000);
+}
+
+function stopCashlogyReconnectMonitor() {
+  if (!cashlogyReconnectMonitorTimer) return;
+  clearInterval(cashlogyReconnectMonitorTimer);
+  cashlogyReconnectMonitorTimer = null;
+}
+
 scaleManager.setOnStateChange((payload) => {
   for (const win of BrowserWindow.getAllWindows()) {
     try {
       if (!win || win.isDestroyed()) continue;
       win.webContents.send("scale:state", payload);
+    } catch (_) {}
+  }
+});
+
+cashlogyManager.setOnStateChange((payload) => {
+  for (const win of BrowserWindow.getAllWindows()) {
+    try {
+      if (!win || win.isDestroyed()) continue;
+      win.webContents.send("cashlogy:state", payload);
     } catch (_) {}
   }
 });
@@ -4052,6 +4128,7 @@ app.whenReady().then(async () => {
   ensureAppShortcuts(); // verifica/repara acceso directo escritorio + Inicio
   setTimeout(() => maybeSendDiagSnapshot("arranque"), 45000);
   startScaleReconnectMonitor();
+  startCashlogyReconnectMonitor();
   startPreCashUpdateRetries();
 
   if (isCustomerDisplayEnabled()) ensureCustomerWindow();
@@ -4563,6 +4640,10 @@ ipcMain.handle("tpv:attemptQuit", async () => {
 
 app.on("will-quit", () => {
   stopScaleReconnectMonitor();
+  stopCashlogyReconnectMonitor();
+  try {
+    cashlogyManager.disconnect();
+  } catch {}
 
   // Red de seguridad: al cerrar la app, nunca dejar viva la ventana cliente.
   try {
@@ -4767,6 +4848,64 @@ ipcMain.handle("scale:setEnabled", async (_e, enabled, config) => {
 ipcMain.handle("scale:consumeWeight", async () => {
   try {
     return scaleManager.consumeWeight();
+  } catch (e) {
+    return { ok: false, error: e?.message || String(e) };
+  }
+});
+
+// Cashlogy — Express Integration only (see js/tpv/cashlogy/cashlogy-protocol.js header):
+// setup/status/charge/close. No backoffice or empty-machine command is reachable from
+// here on purpose.
+ipcMain.handle("cashlogy:getState", async () => {
+  try {
+    return { ok: true, state: cashlogyManager.getState() };
+  } catch (e) {
+    return { ok: false, error: e?.message || String(e), state: null };
+  }
+});
+
+ipcMain.handle("cashlogy:setEnabled", async (_e, enabled, config) => {
+  try {
+    const state = await cashlogyManager.setEnabled(!!enabled, config || null);
+    return { ok: true, state };
+  } catch (e) {
+    return { ok: false, error: e?.message || String(e) };
+  }
+});
+
+ipcMain.handle("cashlogy:connect", async (_e, config) => {
+  try {
+    const state = await cashlogyManager.connect(config || null);
+    return { ok: true, state };
+  } catch (e) {
+    return { ok: false, error: e?.message || String(e) };
+  }
+});
+
+ipcMain.handle("cashlogy:disconnect", async () => {
+  try {
+    const state = await cashlogyManager.disconnect();
+    return { ok: true, state };
+  } catch (e) {
+    return { ok: false, error: e?.message || String(e) };
+  }
+});
+
+ipcMain.handle("cashlogy:getMachineStatus", async () => {
+  try {
+    const status = await cashlogyManager.getMachineStatus();
+    return { ok: true, status };
+  } catch (e) {
+    return { ok: false, error: e?.message || String(e) };
+  }
+});
+
+// amount goes in euros (units, not cents) — cashlogy-protocol.js converts to the cents
+// the wire protocol actually uses. opts covers the optional #C# screen flags.
+ipcMain.handle("cashlogy:charge", async (_e, amount, opts) => {
+  try {
+    const result = await cashlogyManager.charge(amount, opts || {});
+    return { ok: true, result };
   } catch (e) {
     return { ok: false, error: e?.message || String(e) };
   }

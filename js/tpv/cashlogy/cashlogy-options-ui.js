@@ -1,0 +1,201 @@
+// "Cajón automático (Cashlogy)" section of the Options overlay (admin only).
+// Same shape as the scale section (js/tpv/scale/scale-ui.js): the form saves its values into
+// tpv-config.json (cashlogy.*) — which the main process reads to reconnect on its own at
+// startup — and then applies them to the live manager through window.TPV_CASHLOGY.
+(function () {
+  const CFG_KEYS = {
+    enabled: "cashlogy.enabled",
+    host: "cashlogy.host",
+    port: "cashlogy.port",
+  };
+  const DEFAULT_HOST = "127.0.0.1";
+  const DEFAULT_PORT = 8092;
+
+  let uiInitialized = false;
+
+  function $id(id) {
+    return document.getElementById(id);
+  }
+
+  function safeToast(msg, type = "warn", title = "Cajón automático") {
+    try {
+      if (typeof toast === "function") {
+        toast(msg, type, title);
+        return;
+      }
+    } catch (_) {}
+    console.log(`[${title}] ${msg}`);
+  }
+
+  function normalizePort(value) {
+    const n = Math.trunc(Number(value));
+    return Number.isFinite(n) && n >= 1 && n <= 65535 ? n : DEFAULT_PORT;
+  }
+
+  function normalizeHost(value) {
+    return String(value || "").trim() || DEFAULT_HOST;
+  }
+
+  async function getStoredConfig() {
+    const [enabled, host, port] = await Promise.all([
+      window.TPV_CFG.get(CFG_KEYS.enabled),
+      window.TPV_CFG.get(CFG_KEYS.host),
+      window.TPV_CFG.get(CFG_KEYS.port),
+    ]);
+    return {
+      enabled: !!enabled,
+      host: normalizeHost(host),
+      port: normalizePort(port ?? DEFAULT_PORT),
+    };
+  }
+
+  async function saveStoredConfig(cfg) {
+    await Promise.all([
+      window.TPV_CFG.set(CFG_KEYS.enabled, !!cfg.enabled),
+      window.TPV_CFG.set(CFG_KEYS.host, cfg.host),
+      window.TPV_CFG.set(CFG_KEYS.port, cfg.port),
+    ]);
+  }
+
+  function readConfigFromForm() {
+    return {
+      enabled: !!$id("cashlogyEnabledToggle")?.checked,
+      host: normalizeHost($id("cashlogyHostInput")?.value),
+      port: normalizePort($id("cashlogyPortInput")?.value),
+    };
+  }
+
+  function applyConfigToForm(cfg) {
+    const enabledEl = $id("cashlogyEnabledToggle");
+    const hostEl = $id("cashlogyHostInput");
+    const portEl = $id("cashlogyPortInput");
+    if (enabledEl) enabledEl.checked = !!cfg.enabled;
+    if (hostEl) hostEl.value = cfg.host;
+    if (portEl) portEl.value = String(cfg.port);
+  }
+
+  function updateStatusUi(payload) {
+    const state = payload?.state || payload || null;
+    const statusEl = $id("cashlogyStatusText");
+    if (!statusEl || !state) return;
+
+    const where = `${state.host || DEFAULT_HOST}:${state.port || DEFAULT_PORT}`;
+    if (!state.enabled) {
+      statusEl.textContent = "Cajón automático desactivado.";
+    } else if (state.connected) {
+      const version = state.protocolVersion ? ` (protocolo ${state.protocolVersion})` : "";
+      statusEl.textContent = `Conectado a CashlogyConnector en ${where}${version}.`;
+    } else if (state.connecting) {
+      statusEl.textContent = "Conectando con CashlogyConnector…";
+    } else if (state.lastError) {
+      statusEl.textContent = `Sin conexión: ${state.lastError}. Se reintenta solo cada pocos segundos.`;
+    } else {
+      statusEl.textContent = "Activado, sin conexión. Se reintenta solo cada pocos segundos.";
+    }
+  }
+
+  async function refreshStatus() {
+    try {
+      const res = await window.TPV_CASHLOGY.getState();
+      if (res?.ok && res.state) updateStatusUi(res.state);
+    } catch (_) {}
+  }
+
+  // True while the machine is in the middle of a charge: dropping the socket then would
+  // leave the cashier at the machine with the TPV no longer listening.
+  async function isMachineBusy() {
+    try {
+      const res = await window.TPV_CASHLOGY.getState();
+      return !!(res?.ok && res.state?.busy);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  // Saves the form and applies it to the live connection. forceReconnect drops the current
+  // connection first (host/port changed, or the "Reconectar" button) — otherwise connect()
+  // would reuse the existing socket and ignore the new address.
+  async function applyConfigFromForm({ forceReconnect = false } = {}) {
+    if (await isMachineBusy()) {
+      safeToast("Hay un cobro en marcha en el cajón. Termínalo antes de cambiar esto.", "warn");
+      applyConfigToForm(await getStoredConfig());
+      return;
+    }
+
+    const cfg = readConfigFromForm();
+    applyConfigToForm(cfg);
+    await saveStoredConfig(cfg);
+
+    let res;
+    if (!cfg.enabled) {
+      res = await window.TPV_CASHLOGY.setEnabled(false, { host: cfg.host, port: cfg.port });
+    } else {
+      if (forceReconnect) {
+        await window.TPV_CASHLOGY.setEnabled(false, { host: cfg.host, port: cfg.port });
+      }
+      res = await window.TPV_CASHLOGY.setEnabled(true, { host: cfg.host, port: cfg.port });
+    }
+
+    if (res?.state) updateStatusUi(res.state);
+    if (!res?.ok) {
+      safeToast(res?.error || "No se pudo aplicar la configuración del cajón.", "error");
+    } else if (cfg.enabled && !res.state?.connected) {
+      safeToast(
+        "No se pudo conectar con CashlogyConnector. Comprueba que está abierto en este equipo.",
+        "warn",
+      );
+    }
+  }
+
+  async function initCashlogyOptionsUI() {
+    const enabledEl = $id("cashlogyEnabledToggle");
+    const hostEl = $id("cashlogyHostInput");
+    const portEl = $id("cashlogyPortInput");
+    const reconnectBtn = $id("cashlogyReconnectBtn");
+
+    if (!enabledEl || !hostEl || !portEl || !reconnectBtn || !window.TPV_CASHLOGY) {
+      console.warn("[CASHLOGY UI] No encuentro los elementos de la sección de Opciones.");
+      return;
+    }
+
+    if (!uiInitialized) {
+      uiInitialized = true;
+
+      enabledEl.addEventListener("change", () => {
+        applyConfigFromForm().catch((e) =>
+          safeToast(e?.message || String(e), "error"),
+        );
+      });
+
+      const onAddressChange = () => {
+        const cfg = readConfigFromForm();
+        applyConfigToForm(cfg);
+        // Disabled: just remember the address, nothing to reconnect.
+        const task = cfg.enabled
+          ? applyConfigFromForm({ forceReconnect: true })
+          : saveStoredConfig(cfg);
+        task.catch((e) => safeToast(e?.message || String(e), "error"));
+      };
+      hostEl.addEventListener("change", onAddressChange);
+      portEl.addEventListener("change", onAddressChange);
+
+      reconnectBtn.addEventListener("click", () => {
+        reconnectBtn.disabled = true;
+        applyConfigFromForm({ forceReconnect: true })
+          .catch((e) => safeToast(e?.message || String(e), "error"))
+          .finally(() => {
+            reconnectBtn.disabled = false;
+          });
+      });
+
+      try {
+        window.TPV_CASHLOGY.onState((payload) => updateStatusUi(payload));
+      } catch (_) {}
+    }
+
+    applyConfigToForm(await getStoredConfig());
+    await refreshStatus();
+  }
+
+  window.initCashlogyOptionsUI = initCashlogyOptionsUI;
+})();

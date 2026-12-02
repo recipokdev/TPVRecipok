@@ -3715,6 +3715,81 @@
             </div>
           </section>
 
+          <!-- CAJON AUTOMATICO CASHLOGY (ADMIN ONLY) -->
+          <section class="opt-sec" data-sec="cashlogy" data-admin-only>
+            <button type="button" class="opt-sec-h">
+              <span>Cajón automático (Cashlogy) <span class="opt-admin-pill">ADMIN</span></span>
+              <span class="opt-sec-chev">▾</span>
+            </button>
+            <div class="opt-sec-preview">
+              <span
+                class="opt-preview-item"
+                data-toggle-id="cashlogyEnabledToggle"
+                >Activar</span
+              >, dirección de CashlogyConnector, estado de la conexión
+            </div>
+            <div class="opt-sec-b">
+              <div class="opt-row">
+                <div class="opt-row-txt">
+                  <div class="opt-row-title">Activar cajón automático</div>
+                  <div class="opt-row-sub">
+                    Con efectivo, el botón «Cajón» de la ventana de cobro envía
+                    el importe al Cashlogy, que recibe el dinero y devuelve el
+                    cambio. Requiere CashlogyConnector abierto en este equipo.
+                  </div>
+                </div>
+                <label class="switch">
+                  <input type="checkbox" id="cashlogyEnabledToggle" />
+                  <span class="slider"></span>
+                </label>
+              </div>
+
+              <div class="opt-row">
+                <div class="opt-row-txt">
+                  <div class="opt-row-title">Dirección de CashlogyConnector</div>
+                  <div class="opt-row-sub">
+                    Déjalo como está (127.0.0.1 y 8092) salvo que el instalador
+                    haya indicado otro puerto.
+                  </div>
+                </div>
+                <div class="opt-row-actions">
+                  <input
+                    id="cashlogyHostInput"
+                    type="text"
+                    class="opt-input"
+                    style="width: 130px"
+                    value="127.0.0.1"
+                    autocomplete="off"
+                    spellcheck="false"
+                  />
+                  <input
+                    id="cashlogyPortInput"
+                    type="number"
+                    class="opt-input"
+                    style="width: 80px"
+                    min="1"
+                    max="65535"
+                    value="8092"
+                  />
+                </div>
+              </div>
+
+              <div class="opt-row">
+                <div class="opt-row-txt">
+                  <div class="opt-row-title">Estado</div>
+                  <div class="opt-row-sub" id="cashlogyStatusText">
+                    Cajón automático desactivado.
+                  </div>
+                </div>
+                <div class="opt-row-actions">
+                  <button type="button" id="cashlogyReconnectBtn" class="small-btn">
+                    Reconectar
+                  </button>
+                </div>
+              </div>
+            </div>
+          </section>
+
           <!-- CIERRE DE CAJA (ADMIN ONLY) -->
           <section class="opt-sec" data-sec="cierre-caja" data-admin-only>
             <button type="button" class="opt-sec-h">
@@ -5329,6 +5404,8 @@
     <script src="tutoriales/tutoriales.js"></script>
     <script src="./js/tpv/scale/scale-ui.js"></script>
     <script src="./js/tpv/scale/scale-cart.js"></script>
+    <script src="./js/tpv/cashlogy/cashlogy-payment-ui.js"></script>
+    <script src="./js/tpv/cashlogy/cashlogy-options-ui.js"></script>
     <script src="./js/tpv/quit-shortcut.js"></script>
     <link
       rel="stylesheet"

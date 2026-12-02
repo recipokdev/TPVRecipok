@@ -35553,6 +35553,16 @@ const OPT_PREVIEW_DEFS = {
     OPT_PV.V("Cobrar en", "scaleChargeUnitSelect"),
     OPT_PV.V("Modo", "scaleConsumeModeSelect"),
   ],
+  cashlogy: [
+    OPT_PV.X("Cajón automático", "cashlogyEnabledToggle", (el) => {
+      if (!el.checked) return { text: "Cajón automático", state: "off" };
+      const st = optPvText(document.getElementById("cashlogyStatusText"));
+      if (/sin conexi[oó]n/i.test(st))
+        return { text: "Cajón automático sin conexión", state: "warn" };
+      return { text: "Cajón automático", state: "on" };
+    }),
+    OPT_PV.A("Reconectar", "cashlogyReconnectBtn"),
+  ],
   carrito: [
     OPT_PV.T("Desagrupar líneas", "groupLinesToggle"),
     OPT_PV.T("Descuentos manuales", "cartDiscountToolsToggle"),
@@ -36212,7 +36222,7 @@ const normalizeOptSearch = (s) =>
 // el comienzo de un termino («impres» -> impresora). Cuando se ha ampliado, se avisa debajo del buscador.
 const OPT_SEARCH_SYNONYMS = [
   ["impresora", "impresoras", "ticket", "tickets", "imprimir", "impresion", "papel", "termica", "recibo"],
-  ["cajon", "monedero"],
+  ["cajon", "monedero", "cashlogy", "recicladora"],
   ["bascula", "balanza", "peso", "pesar"],
   ["pantalla", "monitor", "display", "resolucion"],
   ["kiosco", "kiosk", "pantalla completa"],
@@ -37626,6 +37636,7 @@ async function openOptions() {
   await applyOptionsAccordionState(st);
 
   await window.initScaleOptionsUI?.();
+  await window.initCashlogyOptionsUI?.();
   updateThemeButtonsUI();
 
   bindTerminalDefaultCustomerSave();
@@ -56723,6 +56734,58 @@ function renderPayMethods() {
       setPayError("");
     });
 
+    // Cajón automático (Cashlogy): solo en filas de efectivo, y solo si el
+    // terminal lo tiene configurado y conectado (ver
+    // js/tpv/cashlogy/cashlogy-payment-ui.js, mismo patrón que
+    // window.TPV_SCALE_CART para la báscula). Rellena el importe como si el
+    // cajero lo hubiera tecleado a mano tras cobrar; no cambia nada del
+    // cálculo de cambio/pagos que sigue debajo.
+    const cashlogyBtn = document.createElement("button");
+    cashlogyBtn.className = "pay-cashlogy";
+    cashlogyBtn.type = "button";
+    cashlogyBtn.textContent = "Cajón";
+    cashlogyBtn.title = "Cobrar con el cajón automático";
+    cashlogyBtn.style.display = "none";
+
+    if (isCashPago({ codpago: fp.codpago, descripcion: fp.descripcion })) {
+      // Marca de fila de efectivo: permite que cashlogy-payment-ui.js muestre u
+      // oculte el botón en vivo si el cajón conecta o se desconecta con la
+      // ventana de cobro ya abierta (no solo al abrirla).
+      cashlogyBtn.dataset.cash = "1";
+      window.TPV_CASHLOGY_PAYMENT?.isCashlogyReady?.().then((ready) => {
+        if (!ready) return;
+        cashlogyBtn.style.display = "";
+        // 5ª columna solo cuando el botón realmente se muestra -- una fila
+        // normal (sin Cashlogy) conserva su rejilla de 4 columnas de siempre.
+        row.classList.add("pay-method-row--cashlogy");
+      });
+
+      cashlogyBtn.addEventListener("click", async () => {
+        const cod = fp.codpago;
+        const neededC =
+          remainingToPayCents() + euroStrToCents(payModalState.values[cod] || "");
+        if (neededC <= 0) return;
+
+        cashlogyBtn.disabled = true;
+        let collected = null;
+        try {
+          collected = await window.TPV_CASHLOGY_PAYMENT?.chargeViaCashlogy?.(
+            fromCents(neededC),
+          );
+        } finally {
+          cashlogyBtn.disabled = false;
+        }
+        if (collected == null) return;
+
+        payModalState.values[cod] = centsToEuro2(toCents(collected));
+        inp.value = payModalState.values[cod];
+        selectPayInput(cod);
+        clampNonCashValue(cod);
+        renderPayHeaderTotals();
+        setPayError("");
+      });
+    }
+
     const trashBtn = document.createElement("button");
     trashBtn.className = "pay-trash";
     trashBtn.type = "button";
@@ -56740,6 +56803,7 @@ function renderPayMethods() {
     row.appendChild(pill);
     row.appendChild(inp);
     row.appendChild(maxBtn);
+    row.appendChild(cashlogyBtn);
     row.appendChild(trashBtn);
 
     payMethodsList.appendChild(row);

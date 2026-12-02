@@ -7973,6 +7973,10 @@ body.theme-dark .cart-batch-divider.cart-batch-divider--pending {
   align-items: center;
 }
 
+.pay-method-row.pay-method-row--cashlogy {
+  grid-template-columns: 140px 1fr 64px 64px 44px;
+}
+
 .pay-pill {
   background: #eef2f7;
   border-radius: 999px;
@@ -8007,6 +8011,22 @@ body.theme-dark .cart-batch-divider.cart-batch-divider--pending {
   font-weight: 700;
   cursor: pointer;
   font-size: 13px;
+}
+
+.pay-cashlogy {
+  border: 2px solid #16a34a;
+  color: #16a34a;
+  background: #fff;
+  border-radius: 10px;
+  padding: 8px 0;
+  font-weight: 700;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.pay-cashlogy:disabled {
+  opacity: 0.6;
+  cursor: default;
 }
 
 .pay-trash {
@@ -11186,6 +11206,12 @@ body.theme-dark .pay-trash {
   background: #111827;
   color: #93c5fd;
   border-color: #3b82f6;
+}
+
+body.theme-dark .pay-cashlogy {
+  background: #111827;
+  color: #4ade80;
+  border-color: #16a34a;
 }
 
 body.theme-dark .pay-key {
