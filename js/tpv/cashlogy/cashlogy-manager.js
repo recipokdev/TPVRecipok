@@ -43,7 +43,7 @@ class CashlogyManager {
     this.socket = null;
     this.onStateChange = null;
     this._nextOperationNumber = 1;
-    this._pending = null; // { resolve, reject, timer, parse }
+    this._pending = null; // { resolve, reject, timer, parse, socket }
 
     this.state = {
       enabled: false,
@@ -79,7 +79,9 @@ class CashlogyManager {
   async setEnabled(enabled, config) {
     if (config) this.config = normalizeCashlogyConfig({ ...this.config, ...config });
     if (!enabled) {
-      await this.disconnect();
+      // Apagarlo (p. ej. desde Opciones) no debe cerrar CashlogyConnector: #E# termina el
+      // programa y su vigilante tarda hasta 2 min en relanzarlo. Solo se suelta la conexión.
+      await this.disconnect({ closeConnector: false });
       this.setStatePatch({ enabled: false });
       return this.getState();
     }
@@ -148,26 +150,34 @@ class CashlogyManager {
       });
 
       socket.on("close", () => {
-        this.socket = null;
-        if (this._pending) {
+        // Un socket viejo (p. ej. tras reconectar desde Opciones) cierra tarde: no debe tocar
+        // la conexión nueva ni su petición en curso.
+        if (this._pending && this._pending.socket === socket) {
           const { reject, timer } = this._pending;
           clearTimeout(timer);
           this._pending = null;
           reject(new Error("SOCKET_CLOSED"));
         }
-        this.setStatePatch({ connected: false, busy: false });
+        if (this.socket === socket) {
+          this.socket = null;
+          this.setStatePatch({ connected: false, busy: false });
+        }
       });
 
       socket.connect(this.config.port, this.config.host);
     });
   }
 
-  async disconnect() {
+  // closeConnector=true (al cerrar el TPV) manda #E#, que el manual pide al terminar la
+  // sesión y que cierra CashlogyConnector. Con false solo se suelta la conexión TCP.
+  async disconnect({ closeConnector = true } = {}) {
     if (!this.socket) return this.getState();
-    try {
-      await this._sendAndAwait(buildCloseCommand({ onTop: true }), (raw) => raw, 3000);
-    } catch {
-      // best-effort: closing should not throw even if the frame never comes back.
+    if (closeConnector) {
+      try {
+        await this._sendAndAwait(buildCloseCommand({ onTop: true }), (raw) => raw, 3000);
+      } catch {
+        // best-effort: closing should not throw even if the frame never comes back.
+      }
     }
     try {
       this.socket.destroy();
@@ -231,7 +241,7 @@ class CashlogyManager {
         reject(new Error("TIMEOUT"));
       }, timeoutMs);
 
-      this._pending = { resolve, reject, timer, parse };
+      this._pending = { resolve, reject, timer, parse, socket: this.socket };
       this.socket.write(frame, "latin1", (err) => {
         if (err && this._pending) {
           clearTimeout(this._pending.timer);

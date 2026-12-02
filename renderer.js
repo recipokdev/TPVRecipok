@@ -35471,6 +35471,16 @@ const OPT_PREVIEW_DEFS = {
     OPT_PV.V("Cobrar en", "scaleChargeUnitSelect"),
     OPT_PV.V("Modo", "scaleConsumeModeSelect"),
   ],
+  cashlogy: [
+    OPT_PV.X("Cajón automático", "cashlogyEnabledToggle", (el) => {
+      if (!el.checked) return { text: "Cajón automático", state: "off" };
+      const st = optPvText(document.getElementById("cashlogyStatusText"));
+      if (/sin conexi[oó]n/i.test(st))
+        return { text: "Cajón automático sin conexión", state: "warn" };
+      return { text: "Cajón automático", state: "on" };
+    }),
+    OPT_PV.A("Reconectar", "cashlogyReconnectBtn"),
+  ],
   carrito: [
     OPT_PV.T("Desagrupar líneas", "groupLinesToggle"),
     OPT_PV.T("Descuentos manuales", "cartDiscountToolsToggle"),
@@ -36130,7 +36140,7 @@ const normalizeOptSearch = (s) =>
 // el comienzo de un termino («impres» -> impresora). Cuando se ha ampliado, se avisa debajo del buscador.
 const OPT_SEARCH_SYNONYMS = [
   ["impresora", "impresoras", "ticket", "tickets", "imprimir", "impresion", "papel", "termica", "recibo"],
-  ["cajon", "monedero"],
+  ["cajon", "monedero", "cashlogy", "recicladora"],
   ["bascula", "balanza", "peso", "pesar"],
   ["pantalla", "monitor", "display", "resolucion"],
   ["kiosco", "kiosk", "pantalla completa"],
@@ -37544,6 +37554,7 @@ async function openOptions() {
   await applyOptionsAccordionState(st);
 
   await window.initScaleOptionsUI?.();
+  await window.initCashlogyOptionsUI?.();
   updateThemeButtonsUI();
 
   bindTerminalDefaultCustomerSave();
