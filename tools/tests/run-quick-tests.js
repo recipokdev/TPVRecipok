@@ -18,6 +18,7 @@ const filesToCheck = [
   "js/tpv/cashlogy/cashlogy-options-ui.js",
   "js/tpv/cashlogy/cashlogy-payment-ui.js",
   "js/tpv/cashlogy/cashlogy-protocol.js",
+  "js/tpv/cashlogy/cashlogy-refund-ui.js",
   "js/tpv/config.js",
   "js/tpv/fsApi.js",
   "js/tpv/lockClient.js",
