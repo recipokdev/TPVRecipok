@@ -226,6 +226,16 @@ async function newManager(fake, extra) {
   ui.stateListeners.forEach((cb) => cb({ enabled: true, connected: false, connecting: false, lastError: "TIMEOUT_CONNECT", host: "127.0.0.1", port: 8092 }));
   check("Conexion fallida: queda rastro en el servidor (una vez por error distinto)", ui.events.filter((e) => e[1] === "cashlogy-conexion-error").length === 1, ui.events);
 
+  // Cliente que paga de mas (3-dic-2026): el ticket debe decir lo que METIO (10), no solo el neto (7)
+  ui = loadPaymentUi("confiteriaochoa", async () => ({ ok: true, result: { ok: true, autoCharged: 10, manualEntered: 0, returned: 3, netCollected: 7 } }));
+  const netPaid = await ui.api.chargeViaCashlogy(7);
+  const lc = ui.api.getLastCharge && ui.api.getLastCharge();
+  check("Paga de mas (10 por 7): el cobro devuelve el neto 7 y recuerda que el cliente entrego 10 y la maquina devolvio 3", netPaid === 7 && lc && lc.net === 7 && lc.given === 10 && lc.returned === 3 && ui.toasts.length === 0, { netPaid, lc, toasts: ui.toasts });
+  ui = loadPaymentUi("confiteriaochoa", async () => ({ ok: true, result: { ok: true, autoCharged: 7, manualEntered: 0, returned: 0, netCollected: 7 } }));
+  await ui.api.chargeViaCashlogy(7);
+  const lc2 = ui.api.getLastCharge();
+  check("Importe justo: entregado = neto y nada devuelto", lc2 && lc2.given === 7 && lc2.returned === 0, lc2);
+
   // ---------------------------------------------------------------- textos del programa (guardas)
   const rend = fs.readFileSync(path.join(ROOT, "renderer.js"), "utf8");
   const mainJs = fs.readFileSync(path.join(ROOT, "main.js"), "utf8");
@@ -234,6 +244,7 @@ async function newManager(fake, extra) {
   check("Cobro: pulsar «Cashlogy» otra vez con un cobro ya hecho en la ventana NO vuelve a cobrar", /if \(payModalState\.cashlogyCents > 0\) \{[\s\S]{0,400}return;\s*\}\s*const neededC =/.test(rend) && /payModalState\.cashlogyCents = toCents\(collected\);/.test(rend) && /payModalState\.cashlogyCents = 0;\s*\n\s*\n\s*\/\/ Ticket a 0/.test(rend.replace(/\r/g, "")));
   check("Cobro: cerrar la ventana con dinero ya cobrado en el cajon avisa y deja rastro", /cashlogy-cobro-sin-venta/.test(rend) && /Se cobraron \$\{c\} € en el cajón automático pero la venta no se ha completado/.test(rend));
   check("Cobro: cobrado ENTERO en la maquina (importe exacto) la venta se confirma sola y deja rastro; cobro parcial o con ventana cerrada no", /Math\.abs\(toCents\(collected\) - neededC\) <= 1\) \{[\s\S]{0,700}cashlogy-confirmacion-automatica[\s\S]{0,300}paySaveBtn\.onclick\(\);/.test(rend) && /ya estaba cerrada y la venta no se ha completado/.test(rend));
+  check("Cobro: con cambio devuelto por el cajon se rellena lo ENTREGADO (el ticket dice entregado 10 / cambio 3) y el panel post-pago avisa de que el cambio YA esta devuelto", /window\.TPV_CASHLOGY_PAYMENT\?\.getLastCharge\?\.\(\)/.test(rend) && /filledC = toCents\(lc\.given\)/.test(rend) && /__CASHLOGY_CHANGE_RETURNED__ = \{ cambio: lc\.returned/.test(rend) && /Cambio \(YA devuelto por el cajón\)/.test(rend));
   check("Devoluciones: tras una devolucion con efectivo se avisa del importe a entregar a mano (el cajon aun no devuelve solo)", /window\.TPV_CASHLOGY_PAYMENT\?\.noteCashRefund\?\.\(cashRefundAbs\)/.test(rend));
   check("Cobro: el boton se llama «Cashlogy» (no «Cajon», que se confunde con el cajon portamonedas)", /cashlogyBtn\.textContent = "Cashlogy";/.test(rend));
   check("Reinicio: al cerrar el TPV para reiniciarse (actualizacion o emergencia) NO se manda #E#", /const restarting = appIsInstallingUpdate \|\| forceRelaunchForUpdate \|\| forceEmergencyRestart;\s*\n\s*cashlogyManager\.disconnect\(\{ closeConnector: !restarting \}\);/.test(mainJs.replace(/\r/g, "")));

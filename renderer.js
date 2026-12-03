@@ -34696,6 +34696,15 @@ function updatePostPayModal({ docCode, total, cambio, enablePrint }) {
   if (postPayDocEl) postPayDocEl.textContent = docCode || "—";
   if (postPayTotalEl) postPayTotalEl.textContent = euro2esUI(total);
   if (postPayChangeEl) postPayChangeEl.textContent = euro2esUI(cambio);
+  // Cobro con el cajon automatico: la maquina YA ha devuelto ese cambio; que el cajero no lo entregue otra vez.
+  try {
+    const lbl = postPayChangeEl?.parentElement?.querySelector?.(".postpay-kpi-lbl");
+    if (lbl) {
+      const cg = window.__CASHLOGY_CHANGE_RETURNED__;
+      const cgOk = !!(cg && cg.cambio > 0.004 && Date.now() - cg.at < 180000 && Math.abs(Number(cg.cambio) - Number(cambio || 0)) < 0.006);
+      lbl.textContent = cgOk ? "Cambio (YA devuelto por el cajón)" : "Cambio";
+    }
+  } catch {}
 
   if (enablePrint !== undefined) setPostPayPrintEnabled(!!enablePrint);
 
@@ -56955,7 +56964,19 @@ function renderPayMethods() {
         }
 
         payModalState.cashlogyCents = toCents(collected);
-        payModalState.values[cod] = centsToEuro2(toCents(collected));
+        // Se rellena lo que el cliente ENTREGO (10), no solo el neto (7): el cambio (3) lo calcula el cobro como siempre y el ticket y la
+        // factura dicen "entregado 10 / cambio 3". El cajon ya devolvio ese cambio fisicamente: se recuerda para avisarlo en el panel post-pago.
+        let filledC = toCents(collected);
+        try {
+          const lc = window.TPV_CASHLOGY_PAYMENT?.getLastCharge?.();
+          if (lc && Date.now() - lc.at < 30000 && Math.abs(toCents(lc.net) - filledC) <= 1 && toCents(lc.given) > filledC && toCents(lc.returned) > 0) {
+            filledC = toCents(lc.given);
+            window.__CASHLOGY_CHANGE_RETURNED__ = { cambio: lc.returned, at: Date.now() };
+          } else {
+            window.__CASHLOGY_CHANGE_RETURNED__ = null;
+          }
+        } catch {}
+        payModalState.values[cod] = centsToEuro2(filledC);
         inp.value = payModalState.values[cod];
         selectPayInput(cod);
         clampNonCashValue(cod);

@@ -150,10 +150,21 @@
       safeToast(`El cajón ha cobrado ${eur(net)} de ${eur(amountEuros)}. Completa el resto con otra forma de pago.`, "warn");
     }
 
-    // netCollected ya resta el cambio que el propio cajón ha devuelto físicamente:
-    // es exactamente lo que un cajero escribiría a mano tras cobrar en efectivo.
+    // Lo que el cliente METIO de verdad (billetes/monedas contados + manual) y lo que la maquina le devolvio: el TPV lo usa para
+    // que el ticket diga "entregado 10 / cambio 3" y no "entregado 7 / cambio 0" (peticion de Sergi, 3-dic-2026).
+    lastCharge = {
+      net,
+      given: Math.round(((Number(result.autoCharged) || 0) + (Number(result.manualEntered) || 0) + Number.EPSILON) * 100) / 100,
+      returned: Number(result.returned) || 0,
+      at: Date.now(),
+    };
+
+    // netCollected ya resta el cambio que el propio cajón ha devuelto físicamente.
     return net;
   }
+
+  let lastCharge = null;
+  function getLastCharge() { return lastCharge ? { ...lastCharge } : null; }
 
   // La comprobación de renderPayMethods se hace al abrir la ventana de cobro. Si en ese
   // momento el cajón aún no había conectado (arranque, reconexión), el botón se quedaba
@@ -235,5 +246,5 @@
     } catch (_) {}
   }
 
-  window.TPV_CASHLOGY_PAYMENT = { isCashlogyReady, chargeViaCashlogy, isCashlogyAvailableForCompany, noteCashRefund };
+  window.TPV_CASHLOGY_PAYMENT = { isCashlogyReady, chargeViaCashlogy, isCashlogyAvailableForCompany, noteCashRefund, getLastCharge };
 })();
