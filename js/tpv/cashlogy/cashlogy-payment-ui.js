@@ -166,11 +166,93 @@
   let lastCharge = null;
   function getLastCharge() { return lastCharge ? { ...lastCharge } : null; }
 
+  // ---- Devoluciones: el cajon ENTREGA dinero al cliente (manual 6.2.14) -----------------------------------
+  // El mismo filtro de empresa que el cobro, mas la clave cashlogy.payoutEnabled (apagada hasta probarlo en
+  // la maquina real) y que la maquina este conectada y libre.
+  // { available: la empresa lo tiene, enabled: encendido + clave de devoluciones activa, ready: ademas conectado y libre }
+  async function getPayoutStatus() {
+    try {
+      if (!isCashlogyAvailableForCompany()) return { available: false, enabled: false, ready: false };
+      const r = await window.TPV_CASHLOGY?.getState?.();
+      const s = r?.state;
+      const enabled = !!(r?.ok && s?.enabled && s?.config?.payoutEnabled);
+      return { available: true, enabled, ready: enabled && !!s?.connected && !s?.busy };
+    } catch (_) {
+      return { available: false, enabled: false, ready: false };
+    }
+  }
+
+  async function isPayoutReady() {
+    return (await getPayoutStatus()).ready;
+  }
+
+  // La maquina esta en mitad de una operacion de dinero (o espera una respuesta tardia): no se manda nada mas.
+  async function isMachineBusy() {
+    try {
+      const r = await window.TPV_CASHLOGY?.getState?.();
+      return !!(r?.ok && r.state?.busy);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  // Errores que el gestor lanza ANTES de escribir nada en el socket: la maquina no ha recibido ninguna orden,
+  // asi que "no se entrego nada" es seguro. Cualquier otro fallo (plazo, conexion cortada, escritura) es
+  // ambiguo: la maquina pudo empezar a entregar.
+  const NOT_SENT_RE = /not connected|already in progress|payouts are disabled|not wired yet|invalid payout amount|^ER:BUSY$/i;
+
+  // Pide al cajon que entregue amountEuros. NUNCA lanza. Devuelve
+  //   { status: "paid"|"partial"|"nothing"|"unknown", paid (euros), requested, code, warning, operationNumber, error }
+  // con la clasificacion conservadora de classifyPayout (solo "paid" si se entrego EXACTAMENTE lo pedido).
+  async function payoutViaCashlogy(amountEuros) {
+    const requested = Math.round((Number(amountEuros) || 0) * 100) / 100;
+    const out = (status, extra) => ({ status, paid: 0, requested, code: "", warning: null, operationNumber: null, error: "", ...extra });
+    if (!(requested > 0)) return out("nothing", { error: "invalid amount" });
+    if (!isCashlogyAvailableForCompany()) return out("nothing", { error: "not available" });
+    if (!window.TPV_CASHLOGY?.payout) return out("nothing", { error: "not available" });
+
+    trace("cashlogy-entrega-inicio", `entregar ${eur(requested)}`, { amount: requested });
+    let response;
+    try {
+      response = await window.TPV_CASHLOGY.payout(requested);
+    } catch (e) {
+      // El IPC fallo sin respuesta: no sabemos si la orden llego a la maquina.
+      const msg = String(e?.message || e);
+      trace("cashlogy-entrega-error", `entrega ${eur(requested)}: ${msg}`, { amount: requested }, "error");
+      return out("unknown", { error: msg });
+    }
+
+    if (!response?.ok) {
+      const err = String(response?.error || "error desconocido");
+      const op = response?.operationNumber ?? null;
+      if (NOT_SENT_RE.test(err)) {
+        trace("cashlogy-entrega-error", `entrega ${eur(requested)} no enviada: ${err}`, { amount: requested }, "warning");
+        return out("nothing", { error: err, operationNumber: op });
+      }
+      trace("cashlogy-entrega-error", `entrega ${eur(requested)} sin resultado: ${err}`, { amount: requested, op }, "error");
+      return out("unknown", { error: err, operationNumber: op });
+    }
+
+    // El gestor (main) ya clasifica la respuesta: result.status / result.paidCents (ver classifyPayout).
+    const result = response.result || {};
+    const status = ["paid", "partial", "nothing", "unknown"].includes(result.status) ? result.status : "unknown";
+    const paid = Number.isFinite(Number(result.paidCents)) ? Number(result.paidCents) / 100 : 0;
+    const detail = { requested, paid, status, op: result.operationNumber ?? null, code: result.errorCode || result.warning || "" };
+    trace("cashlogy-entrega", `entregado ${eur(paid)} de ${eur(requested)} (${status})`, detail, status === "paid" ? "info" : "warning");
+    return out(status, {
+      paid,
+      code: result.errorCode || "",
+      warning: result.warning || null,
+      operationNumber: result.operationNumber ?? null,
+    });
+  }
+
   // La comprobación de renderPayMethods se hace al abrir la ventana de cobro. Si en ese
   // momento el cajón aún no había conectado (arranque, reconexión), el botón se quedaba
   // oculto hasta cerrar y volver a abrir el cobro. Aquí se sigue el estado en vivo y se
   // muestra u oculta en las filas de efectivo (las que renderer.js marca con data-cash).
   let lastReady = null;
+  let surfacedOnConnect = false;
   function applyReadyToOpenDialog(ready) {
     document.querySelectorAll(".pay-method-row").forEach((row) => {
       const btn = row.querySelector('.pay-cashlogy[data-cash="1"]');
@@ -184,9 +266,44 @@
   // corto a mitad: el dinero puede estar ya dentro sin venta. Se avisa una sola vez por cobro y con el importe.
   const loadedAt = Date.now();
   let lastLateAt = 0;
+  // Una ENTREGA (devolucion) que termino tarde o cuya conexion se corto: el aviso nunca puede decir "cobro"
+  // (el dinero salio de la maquina, no entro) y el resultado se pasa a la devolucion pendiente.
+  function announceLatePayout(late) {
+    const req = Number(late.requested) || 0;
+    const base = { at: late.at, requested: req, operationNumber: late.operationNumber ?? null };
+    let info;
+    if (late.unknown || !late.result) {
+      info = { ...base, status: "unknown", paid: null, unknown: true };
+      trace("cashlogy-entrega-tardia", `conexion perdida a mitad de una entrega de ${eur(req)}`, { requested: req }, "error");
+      safeToast(
+        `Se perdió la conexión con el cajón durante una entrega de ${eur(req)}. No repitas la entrega: comprueba en la máquina cuánto se entregó.`,
+        "err",
+      );
+    } else {
+      const status = ["paid", "partial", "nothing", "unknown"].includes(late.result.status) ? late.result.status : "unknown";
+      const paid = Number.isFinite(Number(late.result.paidCents)) ? Number(late.result.paidCents) / 100 : null;
+      info = { ...base, status, paid, unknown: false };
+      trace("cashlogy-entrega-tardia", `entrega tardia ${eur(paid || 0)} de ${eur(req)} (${status})`, { requested: req, paid: paid || 0, status }, "warning");
+      if (status === "paid") {
+        safeToast(`El cajón ha terminado la entrega que se quedó sin respuesta: entregó ${eur(paid)} (pedido ${eur(req)}).`, "info");
+      } else if (status === "nothing") {
+        safeToast("El cajón ha terminado la entrega que se quedó sin respuesta: no se entregó nada.", "warn");
+      } else {
+        safeToast(
+          `El cajón ha terminado una entrega que se quedó sin respuesta: ${paid == null ? "no se sabe cuánto" : `entregó ${eur(paid)}`} de ${eur(req)}. Comprueba la devolución pendiente en la máquina.`,
+          "err",
+        );
+      }
+    }
+    try {
+      window.TPV_CASHLOGY_REFUND?.onLatePayout?.(info);
+    } catch (_) {}
+  }
+
   function announceLateCharge(late) {
     if (!late || !late.at || late.at <= lastLateAt || late.at < loadedAt) return;
     lastLateAt = late.at;
+    if (late.kind === "payout") return announceLatePayout(late);
     const req = Number(late.requested) || 0;
     if (late.unknown || !late.result) {
       trace("cashlogy-cobro-tardio", `conexion perdida a mitad de un cobro de ${eur(req)}`, { requested: req }, "error");
@@ -223,6 +340,16 @@
       if (ready !== lastReady) {
         lastReady = ready;
         applyReadyToOpenDialog(ready);
+        // Primera vez que el cajon conecta en esta sesion: si quedaron devoluciones con efectivo sin entregar
+        // (cashlogy-refund-ui.js), se ofrece resolverlas. Una sola vez por sesion y sin interrumpir el arranque.
+        if (ready && !surfacedOnConnect) {
+          surfacedOnConnect = true;
+          setTimeout(() => {
+            try {
+              window.TPV_CASHLOGY_REFUND?.surfacePending?.({ reason: "connected" });
+            } catch (_) {}
+          }, 3000);
+        }
       }
       announceLateCharge(state?.lateCharge);
     });
@@ -237,6 +364,9 @@
       if (!(amount > 0.004) || !isCashlogyAvailableForCompany()) return;
       const r = await window.TPV_CASHLOGY?.getState?.();
       if (!(r?.ok && r.state?.enabled)) return;
+      // Con las devoluciones por el cajon ACTIVADAS (cashlogy.payoutEnabled) este aviso sobra y confunde: la entrega la
+      // gestiona cashlogy-refund-ui.js (que avisa por su cuenta cuando el efectivo hay que darlo a mano).
+      if (r.state?.config?.payoutEnabled) return;
       trace("cashlogy-devolucion-manual", `devolucion en efectivo de ${eur(amount)}: hay que entregarla a mano`, { amount }, "info");
       safeToast(
         `Devolución en efectivo: entrega ${eur(amount)} al cliente. El cajón automático todavía no devuelve dinero por sí solo: sácalo de la máquina o de la caja y entrégalo a mano.`,
@@ -246,5 +376,15 @@
     } catch (_) {}
   }
 
-  window.TPV_CASHLOGY_PAYMENT = { isCashlogyReady, chargeViaCashlogy, isCashlogyAvailableForCompany, noteCashRefund, getLastCharge };
+  window.TPV_CASHLOGY_PAYMENT = {
+    isCashlogyReady,
+    chargeViaCashlogy,
+    isCashlogyAvailableForCompany,
+    noteCashRefund,
+    getLastCharge,
+    getPayoutStatus,
+    isPayoutReady,
+    isMachineBusy,
+    payoutViaCashlogy,
+  };
 })();

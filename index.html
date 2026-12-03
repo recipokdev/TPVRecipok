@@ -1341,6 +1341,22 @@
       </div>
     </div>
 
+    <!-- Cajón automático (Cashlogy): cuadro con varias salidas para las entregas de devoluciones (cashlogy-refund-ui.js) -->
+    <div id="cashlogyChoiceOverlay" class="simple-overlay critical-overlay hidden" role="alertdialog" aria-modal="true">
+      <div class="simple-dialog">
+        <h2 id="cashlogyChoiceTitle">Devolución en efectivo</h2>
+        <div id="cashlogyChoiceText" style="margin: 10px 0; font-size: 14px; white-space: pre-line"></div>
+        <div id="cashlogyChoiceAmountWrap" class="hidden" style="margin: 8px 0">
+          <label style="font-size: 14px">
+            Importe entregado (€)
+            <input id="cashlogyChoiceAmount" type="text" inputmode="decimal" class="opt-input" style="width: 110px" autocomplete="off" />
+          </label>
+          <div id="cashlogyChoiceError" class="dialog-error"></div>
+        </div>
+        <div id="cashlogyChoiceButtons" style="display: flex; flex-direction: column; gap: 8px"></div>
+      </div>
+    </div>
+
     <!-- Servicio desactivado: la clave de API de FacturaScripts ya no vale. No se puede cerrar; se reanuda solo. -->
     <div id="serviceSuspendedOverlay" class="simple-overlay hidden" role="alertdialog" aria-modal="true">
       <div class="simple-dialog service-suspended-dialog">
@@ -2109,6 +2125,22 @@
             <div id="refundLines" style="margin-top: 10px"></div>
           </div>
         </div>
+
+          <div
+            id="refundCashRow"
+            class="hidden"
+            style="
+              padding: 8px 14px;
+              border-top: 1px solid #e7e7e7;
+              font-size: 14px;
+              flex: 0 0 auto;
+            "
+          >
+            <label style="display: flex; align-items: center; gap: 8px">
+              <input type="checkbox" id="refundCashUseMachine" checked />
+              <span id="refundCashText"></span>
+            </label>
+          </div>
 
           <div
             style="
@@ -3776,6 +3808,21 @@
 
               <div class="opt-row">
                 <div class="opt-row-txt">
+                  <div class="opt-row-title">Devoluciones por el cajón</div>
+                  <div class="opt-row-sub">
+                    Al devolver un ticket pagado en efectivo, el Cashlogy
+                    entrega el dinero al cliente. Actívalo solo después de
+                    probarlo con la máquina real.
+                  </div>
+                </div>
+                <label class="switch">
+                  <input type="checkbox" id="cashlogyPayoutToggle" />
+                  <span class="slider"></span>
+                </label>
+              </div>
+
+              <div class="opt-row">
+                <div class="opt-row-txt">
                   <div class="opt-row-title">Estado</div>
                   <div class="opt-row-sub" id="cashlogyStatusText">
                     Cajón automático desactivado.
@@ -5405,6 +5452,7 @@
     <script src="./js/tpv/scale/scale-ui.js"></script>
     <script src="./js/tpv/scale/scale-cart.js"></script>
     <script src="./js/tpv/cashlogy/cashlogy-payment-ui.js"></script>
+    <script src="./js/tpv/cashlogy/cashlogy-refund-ui.js"></script>
     <script src="./js/tpv/cashlogy/cashlogy-options-ui.js"></script>
     <script src="./js/tpv/quit-shortcut.js"></script>
     <link

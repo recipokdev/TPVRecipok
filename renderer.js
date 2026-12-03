@@ -29923,22 +29923,15 @@ async function fetchRecibosByFactura(idfactura) {
   return list.filter((r) => String(r.idfactura) === String(idfactura));
 }
 
-async function buildRefundBreakdownFromOriginalFactura(
-  originalId,
-  refundTotalAbs,
-  fallbackCodpago = "",
-) {
+// Reparto de una devolucion entre los metodos de pago del ticket ORIGINAL (proporcional a sus recibos, exacto en
+// centimos). Parte pura: recibe los recibos ya leidos. `fromReceipts` es false cuando NO salio de recibos reales
+// (no habia, no se pudieron leer o suman 0) y se uso el metodo de pago de respaldo: en ese caso el reparto es una
+// suposicion y no sirve para decidir cuanto efectivo entregar (un fallo de red convertiria un ticket de tarjeta
+// en una devolucion en efectivo).
+function computeRefundSplitFromRecibos(recibos, refundTotalAbs, fallbackCodpago = "") {
   const totalAbs =
     Math.round((Number(refundTotalAbs || 0) + Number.EPSILON) * 100) / 100;
-  if (!(totalAbs > 0)) return [];
-
-  let recibos = [];
-  try {
-    recibos = await fetchRecibosByFactura(originalId);
-  } catch (e) {
-    console.warn("No pude leer recibos originales:", e?.message || e);
-    recibos = [];
-  }
+  if (!(totalAbs > 0)) return { breakdown: [], fromReceipts: false };
 
   // Nos quedamos solo con importes positivos reales
   const valid = (Array.isArray(recibos) ? recibos : []).filter((r) => {
@@ -29969,12 +29962,15 @@ async function buildRefundBreakdownFromOriginalFactura(
       String(fallbackCodpago || "")
         .trim()
         .toUpperCase() || "CONT";
-    return [
-      {
-        codpago: code,
-        importe: -totalAbs,
-      },
-    ];
+    return {
+      breakdown: [
+        {
+          codpago: code,
+          importe: -totalAbs,
+        },
+      ],
+      fromReceipts: false,
+    };
   }
 
   const originalSum = methods.reduce((s, x) => s + Number(x.importe || 0), 0);
@@ -29983,12 +29979,15 @@ async function buildRefundBreakdownFromOriginalFactura(
       String(fallbackCodpago || "")
         .trim()
         .toUpperCase() || "CONT";
-    return [
-      {
-        codpago: code,
-        importe: -totalAbs,
-      },
-    ];
+    return {
+      breakdown: [
+        {
+          codpago: code,
+          importe: -totalAbs,
+        },
+      ],
+      fromReceipts: false,
+    };
   }
 
   // Reparto proporcional exacto en céntimos
@@ -30013,7 +30012,39 @@ async function buildRefundBreakdownFromOriginalFactura(
     };
   });
 
-  return out.filter((x) => Math.abs(Number(x.importe || 0)) > 0.00001);
+  return {
+    breakdown: out.filter((x) => Math.abs(Number(x.importe || 0)) > 0.00001),
+    fromReceipts: true,
+  };
+}
+
+async function buildRefundSplitFromOriginalFactura(
+  originalId,
+  refundTotalAbs,
+  fallbackCodpago = "",
+) {
+  let recibos = [];
+  try {
+    recibos = await fetchRecibosByFactura(originalId);
+  } catch (e) {
+    console.warn("No pude leer recibos originales:", e?.message || e);
+    recibos = [];
+  }
+  return computeRefundSplitFromRecibos(recibos, refundTotalAbs, fallbackCodpago);
+}
+
+async function buildRefundBreakdownFromOriginalFactura(
+  originalId,
+  refundTotalAbs,
+  fallbackCodpago = "",
+) {
+  return (
+    await buildRefundSplitFromOriginalFactura(
+      originalId,
+      refundTotalAbs,
+      fallbackCodpago,
+    )
+  ).breakdown;
 }
 
 async function replaceFacturaRecibosWithBreakdown(idfactura, breakdown) {
@@ -32282,6 +32313,18 @@ if (cashOpenOkBtn) {
         }
 
         closeWithParkedPreConfirmed = false;
+      }
+
+      // Devoluciones con efectivo sin entregar al cliente (cajon automatico): se resuelven antes de cerrar y,
+      // si quedan, se avisa en la pregunta de cierre.
+      try {
+        await window.TPV_CASHLOGY_REFUND?.surfacePending?.({ reason: "close" });
+        const openPayouts = window.TPV_CASHLOGY_REFUND?.listOpen?.() || [];
+        if (openPayouts.length > 0) {
+          closeQuestion += `\n\nOjo: hay ${openPayouts.length} devolución(es) con efectivo sin entregar al cliente.`;
+        }
+      } catch (e) {
+        console.warn("No se pudo comprobar entregas pendientes del cajón:", e?.message || e);
       }
 
       const ok = await confirmCashCloseModal(closeQuestion);
@@ -35714,6 +35757,7 @@ const OPT_PREVIEW_DEFS = {
         return { text: "Cajón automático sin conexión", state: "warn" };
       return { text: "Cajón automático", state: "on" };
     }),
+    OPT_PV.T("Devoluciones por el cajón", "cashlogyPayoutToggle"),
     OPT_PV.A("Reconectar", "cashlogyReconnectBtn"),
   ],
   carrito: [
@@ -66224,6 +66268,11 @@ let refundState = {
   mode: "refund",
   recibosOriginales: [],
   infoFixedTotal: null,
+  // Con una devolucion en marcha (sobre todo mientras el cajon entrega dinero) la ventana no se cierra ni se
+  // confirma otra vez: confirmBtn se vuelve a habilitar en el finally, asi que no basta con disabled.
+  busy: false,
+  // Estado del cajon automatico al abrir la ventana: { available, enabled, ready } (ver preflight).
+  cashlogy: { available: false, enabled: false, ready: false },
 };
 
 function eurES(n) {
@@ -66276,6 +66325,7 @@ function setRefundOverlayMode(mode, opts = {}) {
   const amountRow = amountEl?.parentElement || null;
 
   refundState.mode = normalized;
+  if (normalized === "info") document.getElementById("refundCashRow")?.classList.add("hidden");
 
   if (titleEl) {
     titleEl.textContent =
@@ -66658,6 +66708,80 @@ function updateRefundAmount() {
   });
 
   el.textContent = eurES(total);
+  updateRefundCashlogyRow(total);
+}
+
+// Fila «Entregar con Cashlogy» de la ventana de devolucion: solo si el cajon automatico esta disponible y activado
+// para devoluciones y el ticket tiene parte en efectivo. El importe es una ESTIMACION (el definitivo sale del
+// documento ya creado; por eso el «≈»): reparto por los recibos del ticket original, el mismo calculo que luego
+// decide cuanto efectivo se entrega.
+function updateRefundCashlogyRow(estimatedTotal) {
+  const row = document.getElementById("refundCashRow");
+  if (!row) return;
+  const chk = document.getElementById("refundCashUseMachine");
+  const txt = document.getElementById("refundCashText");
+  const confirmBtn = document.getElementById("refundConfirmBtn");
+  const info = refundState.cashlogy || {};
+  const resetLabel = () => {
+    if (confirmBtn && !refundState.busy) confirmBtn.textContent = "Confirmar devolución";
+  };
+
+  if (refundState.mode !== "refund" || !info.available || !info.enabled) {
+    row.classList.add("hidden");
+    resetLabel();
+    return;
+  }
+
+  const codpagoOrig = String(
+    refundState.factura?._raw?.codpago || refundState.factura?.codpago || "",
+  )
+    .trim()
+    .toUpperCase();
+  const split = computeRefundSplitFromRecibos(
+    refundState.recibosOriginales,
+    estimatedTotal,
+    codpagoOrig,
+  );
+  const cash = split.breakdown
+    .filter((x) => isCashCodpago(x.codpago))
+    .reduce((s, x) => s + Math.abs(Number(x.importe || 0)), 0);
+
+  if (!(estimatedTotal > 0) || (split.fromReceipts && cash < 0.005)) {
+    row.classList.add("hidden");
+    resetLabel();
+    return;
+  }
+
+  row.classList.remove("hidden");
+  if (!split.fromReceipts) {
+    if (chk) {
+      chk.checked = false;
+      chk.disabled = true;
+    }
+    if (txt) txt.textContent = "No se ha podido comprobar cómo se pagó el ticket: el Cashlogy no entregará dinero; si hay efectivo, entrégalo a mano.";
+    resetLabel();
+    return;
+  }
+  if (!info.ready) {
+    if (chk) {
+      chk.checked = false;
+      chk.disabled = true;
+    }
+    if (txt) txt.textContent = `El Cashlogy no está conectado: el efectivo (≈ ${eurES(cash)}) se entrega a mano.`;
+    resetLabel();
+    return;
+  }
+  if (chk) {
+    chk.disabled = false;
+    chk.checked = refundState.useMachine !== false;
+  }
+  const mixed = cash + 0.005 < estimatedTotal;
+  if (txt) {
+    txt.textContent = `Entregar con el Cashlogy ≈ ${eurES(cash)} en efectivo${mixed ? ` (de ${eurES(estimatedTotal)}; el resto vuelve por la otra forma de pago)` : ""}`;
+  }
+  if (confirmBtn && !refundState.busy) {
+    confirmBtn.textContent = chk?.checked ? "Confirmar y entregar con Cashlogy" : "Confirmar devolución";
+  }
 }
 
 function bindRefundLineClicks() {
@@ -66829,6 +66953,24 @@ async function openRefundForFactura(facturaRow) {
     ? recibosOriginales
     : [];
   refundState.infoFixedTotal = null;
+  refundState.busy = false;
+  refundState.useMachine = true;
+  refundState.cashlogy = { available: false, enabled: false, ready: false };
+  try {
+    // Solo mira el estado del cajon automatico (no manda ninguna orden a la maquina).
+    refundState.cashlogy =
+      (await window.TPV_CASHLOGY_REFUND?.preflight?.()) || refundState.cashlogy;
+  } catch {}
+  {
+    const chk = document.getElementById("refundCashUseMachine");
+    if (chk && !chk.dataset.bound) {
+      chk.dataset.bound = "1";
+      chk.addEventListener("change", () => {
+        refundState.useMachine = chk.checked;
+        updateRefundAmount();
+      });
+    }
+  }
 
   // Cabecera
   const n = document.getElementById("refundTicketNum");
@@ -66850,18 +66992,43 @@ async function openRefundForFactura(facturaRow) {
   const all = document.getElementById("refundSelectAllBtn");
   const none = document.getElementById("refundSelectNoneBtn");
 
-  if (x) x.onclick = () => overlay.classList.add("hidden");
-  if (cancel) cancel.onclick = () => overlay.classList.add("hidden");
+  // Mientras hay una devolucion en marcha (sobre todo si el cajon esta entregando dinero) no se puede cerrar.
+  if (x) x.onclick = () => { if (!refundState.busy) overlay.classList.add("hidden"); };
+  if (cancel) cancel.onclick = () => { if (!refundState.busy) overlay.classList.add("hidden"); };
   if (all) all.onclick = refundSelectAll;
   if (none) none.onclick = refundSelectNone;
 
   const confirmBtn = document.getElementById("refundConfirmBtn");
   if (confirmBtn) {
     confirmBtn.onclick = async () => {
+      if (refundState.busy) return;
+      refundState.busy = true;
+      const cashText = document.getElementById("refundCashText");
+      let created = null;
       try {
         confirmBtn.disabled = true;
 
-        await createRefundInFacturaScriptsPackAware(
+        // Cajon automatico (Cashlogy): el cajero decide en la propia ventana. Si quiere que entregue el
+        // efectivo y la maquina ya no esta lista, se pregunta ANTES de crear nada (cancelar no deja documento).
+        const cashRowVisible = !document.getElementById("refundCashRow")?.classList.contains("hidden");
+        const wantMachine = !!(
+          refundState.cashlogy?.available &&
+          refundState.cashlogy?.enabled &&
+          cashRowVisible &&
+          document.getElementById("refundCashUseMachine")?.checked
+        );
+        if (wantMachine) {
+          const live = await window.TPV_CASHLOGY_REFUND?.preflight?.();
+          if (!live?.ready) {
+            const go = await confirmModal(
+              "Cashlogy no disponible",
+              "El Cashlogy no está conectado ahora.\n\nLa devolución se registrará igualmente y tendrás que entregar el efectivo a mano.\n\n¿Continuar?",
+            );
+            if (!go) return;
+          }
+        }
+
+        created = await createRefundInFacturaScriptsPackAware(
           facturaRow,
           refundState.qtyByLineId,
           refundState.lineas,
@@ -66873,18 +67040,75 @@ async function openRefundForFactura(facturaRow) {
         // ticket" para que la proxima vez que se abra se pidan frescos.
         TICKET_INFO_CACHE.delete(Number(facturaRow?.idfactura || 0));
 
-        toast("Devolución creada ✅", "ok", "Devolución");
+        // Entrega del efectivo. El documento YA existe: nada de aqui puede acabar en «Error en devolución»
+        // (settle no lanza y, aun asi, se protege). Solo si el cajon automatico esta activado en esta empresa.
+        let payout = null;
+        if (
+          created &&
+          refundState.cashlogy?.available &&
+          refundState.cashlogy?.enabled &&
+          created.cashRefundCents > 0
+        ) {
+          try {
+            if (wantMachine) {
+              confirmBtn.textContent = "Entregando con Cashlogy…";
+              if (cashText) cashText.textContent = "Sigue las indicaciones de la máquina: el cliente debe recoger el dinero. No cierres esta ventana.";
+            }
+            payout = await window.TPV_CASHLOGY_REFUND?.settle?.({
+              rectId: created.rectId,
+              rectCode: created.rectCode,
+              origId: Number(facturaRow?.idfactura || 0),
+              origCode: String(facturaRow?.codigo || facturaRow?._raw?.codigo || ""),
+              cashCents: created.cashRefundCents,
+              wantMachine,
+              splitFromReceipts: created.splitFromReceipts,
+              dedup: created.dedup,
+            });
+          } catch (e) {
+            console.warn("Entrega del efectivo con Cashlogy:", e?.message || e);
+          }
+        }
+
+        if (payout && payout.status === "pending") {
+          const rest = (Number(payout.pendingCents || 0) / 100).toFixed(2).replace(".", ",");
+          toast(
+            `Devolución creada, pero quedan ${rest} € en efectivo sin entregar al cliente. Se te recordará al cerrar la caja.`,
+            "warn",
+            "Devolución",
+          );
+        } else if (payout && payout.status === "paid") {
+          toast("Devolución creada ✅ Efectivo entregado con el Cashlogy.", "ok", "Devolución");
+        } else if (payout && payout.status === "dedup") {
+          // Documento que ya existia: el controlador ya ha avisado (sin dinero entregado); no se dice "creada".
+        } else {
+          toast("Devolución creada ✅", "ok", "Devolución");
+        }
         overlay.classList.add("hidden");
         await loadAndRenderTickets();
       } catch (e) {
         console.error(e);
         toast("Error en devolución: " + (e?.message || e), "err", "Devolución");
       } finally {
+        refundState.busy = false;
         confirmBtn.disabled = false;
+        confirmBtn.textContent = "Confirmar devolución";
       }
     };
   }
 }
+
+// Servicios que el controlador de entregas del cajon (js/tpv/cashlogy/cashlogy-refund-ui.js) pide a este fichero.
+window.TPV_CASHLOGY_REFUND_HOST = {
+  isOfflineOrTraining: () =>
+    !!TPV_STATE?.offline ||
+    (typeof isSafeTrainingModeEnabled === "function" && isSafeTrainingModeEnabled()),
+  cajaLog: async (eventName, extra) => {
+    const idcaja = getCajaIdSafe?.() || null;
+    if (!idcaja) return;
+    const ctx = getLogCtx?.() || {};
+    await appendCajaAutoLogLineForId(idcaja, buildCajaLogLineWith(ctx, eventName, extra));
+  },
+};
 
 async function createRefundInFacturaScriptsPackAware(
   facturaRow,
@@ -67104,11 +67328,12 @@ async function createRefundInFacturaScriptsPackAware(
   // =========================================================
   const totalRectAbs = Math.abs(Number(docRect?.total || 0));
 
-  const refundBreakdown = await buildRefundBreakdownFromOriginalFactura(
+  const refundSplit = await buildRefundSplitFromOriginalFactura(
     originalId,
     totalRectAbs,
     codpagoOrig,
   );
+  const refundBreakdown = refundSplit.breakdown;
 
   const cashRefundAbs = refundBreakdown
     .filter((x) => isCashCodpago?.(x.codpago))
@@ -67276,9 +67501,18 @@ async function createRefundInFacturaScriptsPackAware(
     console.warn("No pude loguear devolución:", e?.message || e);
   }
 
+  // Lo que necesita la entrega del efectivo con el cajon automatico (js/tpv/cashlogy/cashlogy-refund-ui.js):
+  // el efectivo FINAL del documento en centimos, de donde sale ese reparto (solo es fiable si vino de recibos
+  // reales) y si el documento ya existia (numero2 repetido: entonces no se entrega nada automaticamente).
   return {
     rectId,
+    rectCode:
+      String(docRect?.codigo || docRect?.codigoFactura || "").trim() ||
+      `#${rectId}`,
     refundBreakdown,
+    cashRefundCents: Math.round(cashRefundAbs * 100),
+    splitFromReceipts: !!refundSplit.fromReceipts,
+    dedup: !!respRect?.dedup,
   };
 }
 

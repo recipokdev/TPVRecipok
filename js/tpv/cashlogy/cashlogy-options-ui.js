@@ -7,6 +7,7 @@
     enabled: "cashlogy.enabled",
     host: "cashlogy.host",
     port: "cashlogy.port",
+    payoutEnabled: "cashlogy.payoutEnabled",
   };
   const DEFAULT_HOST = "127.0.0.1";
   const DEFAULT_PORT = 8092;
@@ -37,15 +38,17 @@
   }
 
   async function getStoredConfig() {
-    const [enabled, host, port] = await Promise.all([
+    const [enabled, host, port, payoutEnabled] = await Promise.all([
       window.TPV_CFG.get(CFG_KEYS.enabled),
       window.TPV_CFG.get(CFG_KEYS.host),
       window.TPV_CFG.get(CFG_KEYS.port),
+      window.TPV_CFG.get(CFG_KEYS.payoutEnabled),
     ]);
     return {
       enabled: !!enabled,
       host: normalizeHost(host),
       port: normalizePort(port ?? DEFAULT_PORT),
+      payoutEnabled: !!payoutEnabled,
     };
   }
 
@@ -54,6 +57,7 @@
       window.TPV_CFG.set(CFG_KEYS.enabled, !!cfg.enabled),
       window.TPV_CFG.set(CFG_KEYS.host, cfg.host),
       window.TPV_CFG.set(CFG_KEYS.port, cfg.port),
+      window.TPV_CFG.set(CFG_KEYS.payoutEnabled, !!cfg.payoutEnabled),
     ]);
   }
 
@@ -62,6 +66,7 @@
       enabled: !!$id("cashlogyEnabledToggle")?.checked,
       host: normalizeHost($id("cashlogyHostInput")?.value),
       port: normalizePort($id("cashlogyPortInput")?.value),
+      payoutEnabled: !!$id("cashlogyPayoutToggle")?.checked,
     };
   }
 
@@ -69,9 +74,11 @@
     const enabledEl = $id("cashlogyEnabledToggle");
     const hostEl = $id("cashlogyHostInput");
     const portEl = $id("cashlogyPortInput");
+    const payoutEl = $id("cashlogyPayoutToggle");
     if (enabledEl) enabledEl.checked = !!cfg.enabled;
     if (hostEl) hostEl.value = cfg.host;
     if (portEl) portEl.value = String(cfg.port);
+    if (payoutEl) payoutEl.checked = !!cfg.payoutEnabled;
   }
 
   function updateStatusUi(payload) {
@@ -127,13 +134,14 @@
     await saveStoredConfig(cfg);
 
     let res;
+    const live = { host: cfg.host, port: cfg.port, payoutEnabled: !!cfg.payoutEnabled };
     if (!cfg.enabled) {
-      res = await window.TPV_CASHLOGY.setEnabled(false, { host: cfg.host, port: cfg.port });
+      res = await window.TPV_CASHLOGY.setEnabled(false, live);
     } else {
       if (forceReconnect) {
-        await window.TPV_CASHLOGY.setEnabled(false, { host: cfg.host, port: cfg.port });
+        await window.TPV_CASHLOGY.setEnabled(false, live);
       }
-      res = await window.TPV_CASHLOGY.setEnabled(true, { host: cfg.host, port: cfg.port });
+      res = await window.TPV_CASHLOGY.setEnabled(true, live);
     }
 
     if (res?.state) updateStatusUi(res.state);
@@ -166,8 +174,9 @@
     const hostEl = $id("cashlogyHostInput");
     const portEl = $id("cashlogyPortInput");
     const reconnectBtn = $id("cashlogyReconnectBtn");
+    const payoutEl = $id("cashlogyPayoutToggle");
 
-    if (!enabledEl || !hostEl || !portEl || !reconnectBtn || !window.TPV_CASHLOGY) {
+    if (!enabledEl || !hostEl || !portEl || !reconnectBtn || !payoutEl || !window.TPV_CASHLOGY) {
       console.warn("[CASHLOGY UI] No encuentro los elementos de la sección de Opciones.");
       return;
     }
@@ -176,6 +185,13 @@
       uiInitialized = true;
 
       enabledEl.addEventListener("change", () => {
+        applyConfigFromForm().catch((e) =>
+          safeToast(e?.message || String(e), "error"),
+        );
+      });
+
+      // Devoluciones por el cajon: apagado por defecto hasta probarlo con la maquina real.
+      payoutEl.addEventListener("change", () => {
         applyConfigFromForm().catch((e) =>
           safeToast(e?.message || String(e), "error"),
         );

@@ -51,6 +51,11 @@ const SUITES = [
     args: ["tools/tests/run-cashlogy.js"], timeoutMs: 120000,
   },
   {
+    id: "cashlogy-refunds", area: A, level: "quick", title: "Cajón automático Cashlogy: devoluciones en efectivo (el cajón entrega el dinero)",
+    what: "Con un cajón falso por red comprueba la orden de entrega del manual (#P#) y su respuesta, que el gestor solo manda UNA orden y no mezcla una respuesta tardía con otra operación, y que el controlador de devoluciones nunca paga dos veces: anota la entrega ANTES de mandar la orden (si no puede anotarla no paga), no reintenta nunca solo un resultado dudoso (plazo agotado, conexión cortada, respuesta incoherente), solo entrega si el reparto salió de recibos reales y no si el documento ya existía, y deja pendiente (con aviso al cerrar caja) lo que no se haya podido entregar.",
+    args: ["tools/tests/run-cashlogy-refunds.js"], timeoutMs: 180000,
+  },
+  {
     id: "perf-monitor", area: A, level: "quick", title: "Medición de rendimiento en cada cliente",
     what: "Comprueba la medición que hace el TPV de sus propios bloqueos de pantalla, toques lentos y tiempo de respuesta del servidor: que mide bien, que solo avisa cuando hay lentitud real (y como mucho una vez por hora), que manda un resumen al día, que no se confunde con el equipo dormido, la ventana oculta o el arranque, que no altera las peticiones y que lo que manda cabe entero en los 240 caracteres que guarda el servidor.",
     args: ["tools/tests/run-perf-monitor-tests.js"], timeoutMs: 120000,

@@ -253,6 +253,8 @@ contextBridge.exposeInMainWorld("TPV_CASHLOGY", {
     ipcRenderer.invoke("cashlogy:setEnabled", !!enabled, config || null),
   getMachineStatus: () => ipcRenderer.invoke("cashlogy:getMachineStatus"),
   charge: (amount, opts) => ipcRenderer.invoke("cashlogy:charge", amount, opts || null),
+  // Devolucion en efectivo: el cajon entrega `amount` euros. Solo el importe, sin opciones.
+  payout: (amount) => ipcRenderer.invoke("cashlogy:payout", amount),
   onState: (cb) => {
     const handler = (_e, payload) => cb(payload);
     ipcRenderer.on("cashlogy:state", handler);

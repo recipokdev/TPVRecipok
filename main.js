@@ -3956,6 +3956,8 @@ function readStoredCashlogyConfigFromCfg() {
     tillCode: Number.isFinite(Number(cfg["cashlogy.tillCode"]))
       ? Number(cfg["cashlogy.tillCode"])
       : 1,
+    // Devoluciones por el cajon: apagadas salvo que se activen (Opciones o esta clave).
+    payoutEnabled: !!cfg["cashlogy.payoutEnabled"],
   };
 }
 
@@ -4912,6 +4914,21 @@ ipcMain.handle("cashlogy:charge", async (_e, amount, opts) => {
     return { ok: true, result };
   } catch (e) {
     return { ok: false, error: e?.message || String(e) };
+  }
+});
+
+// Devolucion: el cajon ENTREGA `amount` euros al cliente. Solo el importe cruza el IPC (sin opciones de
+// trama como en cobrar) y se valida aqui tambien: esta orden mueve dinero hacia fuera.
+ipcMain.handle("cashlogy:payout", async (_e, amount) => {
+  try {
+    const n = Number(amount);
+    if (!Number.isFinite(n) || n <= 0 || n > 100000) {
+      return { ok: false, error: "cashlogy: invalid payout amount" };
+    }
+    const result = await cashlogyManager.payout(n);
+    return { ok: true, result };
+  } catch (e) {
+    return { ok: false, error: e?.message || String(e), operationNumber: e?.operationNumber ?? null };
   }
 });
 
