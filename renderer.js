@@ -14231,8 +14231,21 @@ function updateMesasSelectionFromContext(
     preferLinkedTicketOnEmptyDraft = true,
     preserveReturnView = false,
     skipSaveOutgoingDraft = false,
+    flushed = false,
   } = {},
 ) {
+  // Salir de una mesa con un cambio todavia sin guardar (autoguardado de 700 ms pendiente): se guarda primero.
+  if (!flushed && !skipSaveOutgoingDraft && mesasAutoSavePendingForLeave()) {
+    flushMesasAutoSaveBeforeLeavingTable()
+      .catch(() => {})
+      .finally(() =>
+        updateMesasSelectionFromContext(
+          { roomId, tableUid },
+          { preferLinkedTicketOnEmptyDraft, preserveReturnView, skipSaveOutgoingDraft, flushed: true },
+        ),
+      );
+    return;
+  }
   if (!preserveReturnView) {
     MESAS_RETURN_TO_VIEW_AFTER_PARK = "";
   }
@@ -14509,13 +14522,39 @@ function applyMesasInlineActionLabels() {
   syncParkingOverlayLabels?.();
 }
 
-function setMesasInlineView(view, { persist = true } = {}) {
+// Real (hora punta con 2 TPV, 2-dic-2026): el autoguardado de Mesas espera 700 ms tras el ultimo cambio. Si el cajero
+// añadia un producto y salia de la mesa antes (pestaña Mapa, otra mesa del selector), el guardado ya no tenia mesa
+// que guardar (el aviso se arma para la vista "transacciones") y la ultima linea quedaba solo en el borrador, que un
+// pedido ya guardado ignora al volver: producto perdido en silencio. Antes de salir se vacia el guardado pendiente.
+function mesasAutoSavePendingForLeave() {
+  return !!(MESAS_INLINE_ACTIVE && MESAS_INLINE_VIEW === "transacciones" && (MESAS_AUTO_SAVE_TIMER || MESAS_AUTO_SAVE_RERUN));
+}
+
+async function flushMesasAutoSaveBeforeLeavingTable() {
+  const t0 = Date.now();
+  for (let i = 0; i < 3; i++) {
+    while (MESAS_AUTO_SAVE_IN_FLIGHT && Date.now() - t0 < 5000) {
+      await new Promise((r) => setTimeout(r, 40));
+    }
+    if (!MESAS_AUTO_SAVE_TIMER && !MESAS_AUTO_SAVE_RERUN) break;
+    await flushPendingParkedAutoSaveBeforeModeSwitch();
+  }
+}
+
+function setMesasInlineView(view, { persist = true, flushed = false } = {}) {
   const next = ["mapa", "transacciones", "diseno"].includes(view)
     ? view
     : "transacciones";
 
   if (next === "diseno" && !isAdminUser()) {
     toast("Solo administradores.", "warn", "Mesas");
+    return;
+  }
+
+  if (!flushed && next !== "transacciones" && mesasAutoSavePendingForLeave()) {
+    flushMesasAutoSaveBeforeLeavingTable()
+      .catch(() => {})
+      .finally(() => setMesasInlineView(view, { persist, flushed: true }));
     return;
   }
 

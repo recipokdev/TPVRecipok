@@ -190,6 +190,11 @@ const SUITES = [
     args: ["tools/tests/run-two-tpv-comanda.js"], timeoutMs: 360000,
   },
   {
+    id: "mesas-salir-con-guardado-pendiente", area: C, level: "standard", demo: true, title: "Modo Mesas: producto añadido justo antes de salir de la mesa",
+    what: "Se añade un producto y se sale de la mesa al instante (pestaña Mapa o cambio directo): al volver no falta ninguna línea, ni en el carrito ni en el pedido del servidor (antes se perdía la última si se salía antes de 0,7 s).",
+    args: ["tools/tests/run-mesas-leave-flush.js"], timeoutMs: 240000,
+  },
+  {
     id: "mesas-cambiar-ocupadas", area: C, level: "full", demo: true, title: "Modo Mesas: ir y volver entre dos mesas ocupadas (guardado por partes)",
     what: "Con dos mesas con pedido, se pasa de una a otra varias veces como haría el camarero: cada mesa conserva SUS productos (ninguna pisa a la otra), en el TPV y en el servidor.",
     args: ["tools/tests/run-switch-tables.js"], timeoutMs: 300000,

@@ -13164,6 +13164,9 @@ mustContain(renderer, "let fastNumberConfirmedNow = isFastTicketPredictorConfirm
 // Numero de ticket confirmado tambien con UN terminal y varios EQUIPOS vivos (2-dic-2026, Asador el Gallo: mostrador + portatil del jefe en el mismo terminal).
 mustContain(renderer, "function hasOtherLiveMachinesRecently() {", "Existe la comprobacion de «otro equipo vivo» segun la presencia (caduca a los 5 min)");
 mustContain(renderer, "function mayHaveOtherSellersForSameSeries() {", "Hay otro sitio que puede gastar numeros de la serie: otro terminal o otro equipo vivo");
+mustContain(renderer, "async function flushMesasAutoSaveBeforeLeavingTable() {", "Modo Mesas: antes de salir de una mesa se guarda lo pendiente del autoguardado de 700 ms (un producto añadido justo antes de salir se perdia)");
+mustContain(renderer, "if (!flushed && next !== \"transacciones\" && mesasAutoSavePendingForLeave()) {", "Salir a Mapa/Diseno con un guardado pendiente espera a que se guarde");
+mustContain(renderer, "if (!flushed && !skipSaveOutgoingDraft && mesasAutoSavePendingForLeave()) {", "Cambiar de mesa con un guardado pendiente espera a que se guarde");
 mustContain(renderer, "__presenceLiveSeen = { count: visibleCount, at: Date.now() };", "El sondeo de presencia que ya existe apunta cuantos equipos vivos ve (sin llamadas nuevas)");
 mustContain(renderer, "isAutoPrintEnabled() && mayHaveOtherSellersForSameSeries()) {", "Con otro terminal O con otro equipo vivo el numero se confirma con el servidor antes de pre-imprimir");
 mustNotContain(renderer, "isAutoPrintEnabled() && isMultiTerminalCompany()) {", "La confirmacion del numero ya no depende solo de contar terminales");
