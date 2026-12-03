@@ -106,6 +106,13 @@ function buildChecks(out) {
   const f = out.final || {};
   ok("Al final, efectivo y esperado = base + venta efectivo - devolución efectivo", near(f.efectivoNeto, (a.total || 0) - Math.abs(ra.total || 0)) && near(f.esperadoNeto, (a.total || 0) - Math.abs(ra.total || 0)), JSON.stringify(f));
   ok("El cuadro de «Cerrar caja» muestra el mismo total esperado que el cálculo real", f.dialogoIgualCalculo === true, JSON.stringify(f.dialogo));
+  const d2 = out.dev2 || {};
+  const rl = Array.isArray(d2.rects) ? d2.rects : [];
+  ok("Segunda devolución parcial del mismo ticket: se crea una SEGUNDA rectificativa (dos documentos distintos ligados al original)", rl.length === 2 && new Set(rl.map((x) => x.idfactura)).size === 2, JSON.stringify(rl));
+  ok("Segunda devolución parcial: devuelve la otra mitad (1 unidad)", near(Math.abs(d2.delta?.ventas), a.total / 2), JSON.stringify(d2.delta));
+  ok("Segunda devolución parcial: «Cobros Efectivo» y el esperado de caja bajan lo devuelto", near(d2.delta?.efectivo, -Math.abs(a.total / 2)) && near(d2.delta?.esperado, -Math.abs(a.total / 2)), JSON.stringify(d2.delta));
+  ok("Segunda devolución parcial: los acumulados en vivo coinciden con los reales", d2.vivoIgualReal === true, JSON.stringify(d2.delta));
+  ok("Con las dos devoluciones el ticket sale «DEVUELTO» y ya no ofrece devolver", /DEVUELTO/i.test(String(d2.badge || "")) && d2.botonDevolver === false, JSON.stringify({ badge: d2.badge, boton: d2.botonDevolver }));
   const st = Array.isArray(out.stock) ? out.stock : [];
   st.forEach((s) => ok(`El stock de «${s.nombre}» cuadra (vendido ${s.vendido}, devuelto ${s.devuelto})`, s.DESCUADRE === 0, `descuadre ${s.DESCUADRE}`));
   if (!st.length) ok("Se pudo leer el stock final", false);
@@ -359,6 +366,24 @@ function buildChecks(out) {
       const fin = await readStock(prods[i].id);
       out.stock.push({ id: prods[i].id, nombre: prods[i].name, inicial: prods[i].stock, final: fin, vendido: 2, devuelto: i === 0 ? 1 : 2, esperado: prods[i].stock - neto[i], DESCUADRE: Number((fin - (prods[i].stock - neto[i])).toFixed(3)) });
     }
+
+    // ---- 9) SEGUNDA devolucion parcial del MISMO ticket (la unidad que quedaba de A). Todas las devoluciones de un ticket llevaban el mismo numero2
+    // («REFUND|ORIG=<id>») y la creacion de facturas reutiliza una factura con el mismo numero2: la segunda podia no crear documento.
+    out.dev2 = {};
+    await openTickets();
+    out.dev2.pendienteAntes = await doRefund(idA, 1);
+    await sleep(4000);
+    out.dev2.rects = await A.win.evaluate(async (idOrig) => {
+      const f = await fetchApiResourceWithParams("facturaclientes", { "filter[idfacturarect]": idOrig, limit: 0 });
+      return (Array.isArray(f) ? f : []).map((x) => ({ idfactura: Number(x.idfactura), total: Number(x.total), efectivo: Number(x.tpv_efectivo || 0), numero2: x.numero2, codigo: x.codigo }));
+    }, idA);
+    await sleep(2000);
+    const s7 = await snap();
+    out.dev2.delta = delta(s6, s7); out.dev2.vivoIgualReal = vivoIgualReal({ vivo: s7.vivo, real: s7.real });
+    await A.win.evaluate(() => loadAndRenderTickets()); await sleep(2500);
+    const info2 = await rowInfo(idA);
+    out.dev2.badge = info2?.badge; out.dev2.botonDevolver = info2?.botonDevolver;
+    await closeTickets();
   } catch (e) {
     out.ERROR = String((e && e.message) || e).slice(0, 500);
   } finally {

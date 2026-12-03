@@ -13175,6 +13175,8 @@ mustContain(renderer, "mesa-compartida-lineas-conservadas", "Mesa compartida: al
 mustContain(renderer, "mesa-compartida-lineas-unidas", "Mesa compartida: al guardar por primera vez se juntan las lineas del pedido que abrio el otro terminal");
 mustContain(renderer, "async function recoverCashAfterTerminalChange()", "Cambio de terminal con la caja cerrada aqui: se busca la caja ya abierta del terminal nuevo (antes se veia cerrada hasta pulsar Abrir caja)");
 mustContain(renderer, "if (!(await detachCashIfOwnedByOtherTerminal())) await recoverCashAfterTerminalChange();", "Cambio de terminal/agente: tras desvincular la caja ajena se recupera la del terminal nuevo");
+mustContain(renderer, "const numero2 = `REFUND|ORIG=${originalId}|${refundOperationSignature(selected)}`;", "Devolucion: el numero2 lleva una firma por operacion (segunda devolucion parcial del mismo ticket ya no reutiliza la primera)");
+mustContain(renderer, "function refundOperationSignature(selected)", "Devolucion: firma de la operacion (lineas, cantidades y ya devuelto)");
 mustContain(renderer, "__presenceLiveSeen = { count: visibleCount, at: Date.now() };", "El sondeo de presencia que ya existe apunta cuantos equipos vivos ve (sin llamadas nuevas)");
 mustContain(renderer, "isAutoPrintEnabled() && mayHaveOtherSellersForSameSeries()) {", "Con otro terminal O con otro equipo vivo el numero se confirma con el servidor antes de pre-imprimir");
 mustNotContain(renderer, "isAutoPrintEnabled() && isMultiTerminalCompany()) {", "La confirmacion del numero ya no depende solo de contar terminales");

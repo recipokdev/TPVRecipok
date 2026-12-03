@@ -37319,6 +37319,7 @@ const OPT_STD = {
   customerDisplayToggle: false, // Pantalla de cliente
   virtualKeyboardToggle: true, // Teclado en pantalla
   autostartToggle: true, // Iniciar el TPV al encender el PC
+  cashlogyPayoutToggle: false, // Devoluciones por el cajón (apagadas de fábrica)
 };
 // Sin estandar: dependen del cliente, del equipo o del servidor (no entran en el filtro).
 const OPT_STD_NONE = new Set(["scalePortSelect", "terminalDefaultCustomerSelect", "encargosEnabledToggle", "tariffSelect", "currencySelect"]);
@@ -67122,6 +67123,20 @@ window.TPV_CASHLOGY_REFUND_HOST = {
   },
 };
 
+// Firma corta (8 hex, FNV-1a) de una operacion de devolucion: por cada linea elegida, su id, cuanto se devuelve ahora y cuanto ya estaba devuelto.
+function refundOperationSignature(selected) {
+  const raw = (selected || [])
+    .map((s) => `${Number(s?.line?.idlinea || 0)}:${Number(s?.qty || 0)}:${Number(s?.line?.__alreadyRefunded || 0)}`)
+    .sort()
+    .join(",");
+  let h = 0x811c9dc5;
+  for (let i = 0; i < raw.length; i++) {
+    h ^= raw.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return `S=${h.toString(16).padStart(8, "0")}`;
+}
+
 async function createRefundInFacturaScriptsPackAware(
   facturaRow,
   qtyByLineId,
@@ -67228,7 +67243,12 @@ async function createRefundInFacturaScriptsPackAware(
     throw new Error("No se pudo construir la devolución.");
   }
 
-  const numero2 = `REFUND|ORIG=${originalId}`;
+  // Una marca por cada OPERACION de devolucion, no por ticket (3-dic-2026): antes era «REFUND|ORIG=<id>» para todas las devoluciones de un ticket y
+  // la creacion de facturas reutiliza una factura con el mismo numero2, asi que la SEGUNDA devolucion parcial del mismo ticket reutilizaba la
+  // primera, intentaba editarla y acababa en «Documento no editable» (no se podia devolver el resto). La marca incluye lo que se devuelve y lo ya
+  // devuelto antes de cada linea: un reintento de la MISMA operacion (misma ventana abierta) da la misma marca y se sigue deduplicando; la
+  // siguiente devolucion del ticket, con otro «ya devuelto», da otra.
+  const numero2 = `REFUND|ORIG=${originalId}|${refundOperationSignature(selected)}`;
 
   const payloadRect = {
     codcliente,

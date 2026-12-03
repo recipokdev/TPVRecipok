@@ -185,13 +185,13 @@ async function newManager(fake, extra) {
   check("WR:LEVEL: se rellena el importe cobrado y solo se avisa (antes: error y 0 rellenado)", (await ui.api.chargeViaCashlogy(12.2)) === 12.2 && ui.toasts.some((t) => t.t === "warn" && /nivel/.test(t.m)), ui.toasts);
 
   ui = loadPaymentUi("confiteriaochoa", async () => ({ ok: true, result: { ok: false, cancelled: true, netCollected: 5 } }));
-  check("Cancelado con 5 € dentro: no rellena nada y el aviso dice CUANTO se ha quedado la maquina", (await ui.api.chargeViaCashlogy(12.2)) === null && ui.toasts.some((t) => t.t === "error" && /5,00 €/.test(t.m)), ui.toasts);
+  check("Cancelado con 5 € dentro: no rellena nada y el aviso dice CUANTO se ha quedado la maquina", (await ui.api.chargeViaCashlogy(12.2)) === null && ui.toasts.some((t) => t.t === "err" && /5,00 €/.test(t.m)), ui.toasts);
 
   ui = loadPaymentUi("confiteriaochoa", async () => ({ ok: true, result: { ok: false, errorCode: "ER:GENERIC", netCollected: 3.5 } }));
   check("Error del cajon con 3,50 € dentro: el aviso dice cuanto y deja rastro de error", (await ui.api.chargeViaCashlogy(12.2)) === null && ui.toasts.some((t) => /3,50 €/.test(t.m)) && ui.events.some((e) => e[1] === "cashlogy-error"), { toasts: ui.toasts, events: ui.events });
 
   ui = loadPaymentUi("confiteriaochoa", async () => ({ ok: false, error: "TIMEOUT_CHARGE" }));
-  check("Plazo agotado: avisa de que NO se cobre otra vez (el dinero puede estar ya dentro)", (await ui.api.chargeViaCashlogy(12.2)) === null && ui.toasts.some((t) => t.t === "error" && /no cobres otra vez/.test(t.m)), ui.toasts);
+  check("Plazo agotado: avisa de que NO se cobre otra vez (el dinero puede estar ya dentro)", (await ui.api.chargeViaCashlogy(12.2)) === null && ui.toasts.some((t) => t.t === "err" && /no cobres otra vez/.test(t.m)), ui.toasts);
 
   ui = loadPaymentUi("confiteriaochoa", okRes(10));
   check("Cobro parcial (10 de 12,20): devuelve 10 y avisa de completar con otra forma de pago", (await ui.api.chargeViaCashlogy(12.2)) === 10 && ui.toasts.some((t) => /Completa el resto/.test(t.m)), ui.toasts);
@@ -203,7 +203,7 @@ async function newManager(fake, extra) {
   ui.stateListeners.forEach((cb) => cb(lateState));
   ui.stateListeners.forEach((cb) => cb(lateState));
   const lateToasts = ui.toasts.filter((t) => /sin respuesta/.test(t.m));
-  check("Cobro tardio: se avisa con el importe cobrado (12,20 €) y SOLO una vez aunque el estado se repita", lateToasts.length === 1 && /12,20 €/.test(lateToasts[0].m) && lateToasts[0].t === "error", ui.toasts);
+  check("Cobro tardio: se avisa con el importe cobrado (12,20 €) y SOLO una vez aunque el estado se repita", lateToasts.length === 1 && /12,20 €/.test(lateToasts[0].m) && lateToasts[0].t === "err", ui.toasts);
 
   // Devolucion con parte en efectivo: de momento el cajon NO suelta dinero; se avisa con el importe a entregar a mano y se deja rastro
   ui = loadPaymentUi("confiteriaochoa", okRes(1));

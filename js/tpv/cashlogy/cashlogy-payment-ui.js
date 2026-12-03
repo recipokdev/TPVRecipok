@@ -25,7 +25,9 @@
   function safeToast(msg, type = "info", title = "Cajón automático") {
     try {
       if (typeof toast === "function") {
-        toast(msg, type, title);
+        // La aplicacion solo da estilo, duracion larga y proteccion (no se retira para hacer sitio) al tipo "err", no a "error":
+        // los avisos importantes del cajon («no cobres otra vez», conexion perdida a mitad de un cobro) salian sin estilo y eran los primeros en retirarse.
+        toast(msg, type === "error" ? "err" : type, title);
         return;
       }
     } catch (_) {}
