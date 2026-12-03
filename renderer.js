@@ -29141,6 +29141,18 @@ async function checkSharedCajaHealthOnce() {
 // local -- SIN cerrarla en FacturaScripts, sigue abierta para quien la usa -- y busca o
 // pide abrir la del terminal nuevo. Sin conexion no se puede comprobar de quien es la
 // caja: no se toca nada (el arranque ya la valida al recuperarla).
+// Cambio de terminal con la caja CERRADA en este equipo (instalacion nueva, o equipo que estaba en un terminal sin caja):
+// el terminal al que se cambia puede tener ya su caja abierta en FacturaScripts (la abrio otro equipo). Antes solo se buscaba al
+// arrancar, asi que se veia «cerrada» y con los productos en gris hasta pulsar «Abrir caja» (que entonces la recuperaba sola,
+// sin pedir importe) -- 3-dic-2026, instalacion nueva en Ochoa. detachCashIfOwnedByOtherTerminal ya cubre el caso de caja abierta aqui.
+async function recoverCashAfterTerminalChange() {
+  if (cashSession?.open) return false;
+  if (TPV_STATE?.offline || TPV_STATE?.locked) return false;
+  if (!Number(currentTerminal?.id || 0)) return false;
+  await maybeOpenCashOrRecover?.().catch?.(() => {});
+  return true;
+}
+
 async function detachCashIfOwnedByOtherTerminal() {
   if (isSharedCashModeEnabled()) return false;
   if (!cashSession?.open) return false;
@@ -31992,7 +32004,7 @@ if (terminalOkBtn) {
 
       renderMainAgentBar();
       hideTerminalOverlay();
-      await detachCashIfOwnedByOtherTerminal();
+      if (!(await detachCashIfOwnedByOtherTerminal())) await recoverCashAfterTerminalChange();
       return;
     }
     // CAMBIO RÁPIDO DE AGENTE
@@ -32042,7 +32054,7 @@ if (terminalOkBtn) {
       );
 
       hideTerminalOverlay();
-      await detachCashIfOwnedByOtherTerminal();
+      if (!(await detachCashIfOwnedByOtherTerminal())) await recoverCashAfterTerminalChange();
       return;
     }
 

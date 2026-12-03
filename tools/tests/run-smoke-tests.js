@@ -11876,7 +11876,7 @@ if (
     /async function detachCashIfOwnedByOtherTerminal\(\) \{\s*if \(isSharedCashModeEnabled\(\)\) return false;/.test(renderer) &&
     renderer.includes("if (!remoteIdtpv || remoteIdtpv === idtpv) return false;") &&
     renderer.includes("await maybeOpenCashOrRecover?.().catch?.(() => {});");
-  const okCalls = (renderer.match(/await detachCashIfOwnedByOtherTerminal\(\);/g) || []).length >= 2;
+  const okCalls = (renderer.match(/await detachCashIfOwnedByOtherTerminal\(\)(?:\)\) await recoverCashAfterTerminalChange\(\))?;/g) || []).length >= 2;
   if (okFn && okCalls) ok("Cambiar de terminal con la caja abierta de otro terminal: se suelta (sin cerrarla en FS) y se busca/pide la del terminal nuevo; nada en modo caja compartida");
   else fail("Falta detachCashIfOwnedByOtherTerminal en el cambio de terminal (renderer.js) -- revisar el cambio de 2026-11-05: fn=" + okFn + ", llamadas=" + okCalls);
 }
@@ -13173,6 +13173,8 @@ mustContain(renderer, "if (selectRequestSeq !== MESAS_SELECT_REQUEST_SEQ) return
 mustContain(renderer, "if (viewRequestSeq !== MESAS_VIEW_REQUEST_SEQ) return;", "Un cambio de vista diferido y VIEJO se descarta si llego otro mas nuevo mientras esperaba a guardar");
 mustContain(renderer, "mesa-compartida-lineas-conservadas", "Mesa compartida: al cargar el pedido del otro terminal se conservan las lineas propias sin guardar (renderCart)");
 mustContain(renderer, "mesa-compartida-lineas-unidas", "Mesa compartida: al guardar por primera vez se juntan las lineas del pedido que abrio el otro terminal");
+mustContain(renderer, "async function recoverCashAfterTerminalChange()", "Cambio de terminal con la caja cerrada aqui: se busca la caja ya abierta del terminal nuevo (antes se veia cerrada hasta pulsar Abrir caja)");
+mustContain(renderer, "if (!(await detachCashIfOwnedByOtherTerminal())) await recoverCashAfterTerminalChange();", "Cambio de terminal/agente: tras desvincular la caja ajena se recupera la del terminal nuevo");
 mustContain(renderer, "__presenceLiveSeen = { count: visibleCount, at: Date.now() };", "El sondeo de presencia que ya existe apunta cuantos equipos vivos ve (sin llamadas nuevas)");
 mustContain(renderer, "isAutoPrintEnabled() && mayHaveOtherSellersForSameSeries()) {", "Con otro terminal O con otro equipo vivo el numero se confirma con el servidor antes de pre-imprimir");
 mustNotContain(renderer, "isAutoPrintEnabled() && isMultiTerminalCompany()) {", "La confirmacion del numero ya no depende solo de contar terminales");

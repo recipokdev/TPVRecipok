@@ -205,6 +205,11 @@ const SUITES = [
     args: ["tools/tests/run-mesas-compartida-y-seleccion.js"], timeoutMs: 240000,
   },
   {
+    id: "cambio-terminal-caja", area: C, level: "standard", demo: true, title: "Cambio de terminal: la caja ya abierta del terminal nuevo se recupera sola",
+    what: "Con un terminal con caja abierta (otro equipo la abrió) y otro sin caja, se entra en el que no tiene y se vuelve al que sí: el TPV recupera la caja abierta solo, sin pulsar «Abrir caja» ni pedir importe (antes se veía cerrada y con los productos en gris). Solo lee del servidor; no abre ni cierra ninguna caja.",
+    args: ["tools/tests/run-cambio-terminal-caja.js"], timeoutMs: 180000,
+  },
+  {
     id: "mesas-cambiar-ocupadas", area: C, level: "full", demo: true, title: "Modo Mesas: ir y volver entre dos mesas ocupadas (guardado por partes)",
     what: "Con dos mesas con pedido, se pasa de una a otra varias veces como haría el camarero: cada mesa conserva SUS productos (ninguna pisa a la otra), en el TPV y en el servidor.",
     args: ["tools/tests/run-switch-tables.js"], timeoutMs: 300000,
