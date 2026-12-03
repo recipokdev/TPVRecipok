@@ -200,6 +200,11 @@ const SUITES = [
     args: ["tools/tests/run-mesas-first-product-refresh.js"], timeoutMs: 240000,
   },
   {
+    id: "mesas-compartida-y-seleccion", area: C, level: "standard", demo: true, title: "Modo Mesas: mesa compartida con otro terminal y cambios de mesa seguidos",
+    what: "Con productos sin guardar en una mesa libre llega el pedido que otro terminal acaba de abrir para esa mesa: se juntan las dos cosas y no se pierde nada. Y con dos cambios de mesa seguidos y un guardado pendiente, gana siempre el más nuevo (antes lo siguiente que se añadía podía caer en la mesa equivocada).",
+    args: ["tools/tests/run-mesas-compartida-y-seleccion.js"], timeoutMs: 240000,
+  },
+  {
     id: "mesas-cambiar-ocupadas", area: C, level: "full", demo: true, title: "Modo Mesas: ir y volver entre dos mesas ocupadas (guardado por partes)",
     what: "Con dos mesas con pedido, se pasa de una a otra varias veces como haría el camarero: cada mesa conserva SUS productos (ninguna pisa a la otra), en el TPV y en el servidor.",
     args: ["tools/tests/run-switch-tables.js"], timeoutMs: 300000,

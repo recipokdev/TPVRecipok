@@ -13169,6 +13169,10 @@ mustContain(renderer, "if (!flushed && next !== \"transacciones\" && mesasAutoSa
 mustContain(renderer, "if (!flushed && !skipSaveOutgoingDraft && mesasAutoSavePendingForLeave()) {", "Cambiar de mesa con un guardado pendiente espera a que se guarde");
 mustContain(renderer, "function mesasFirstProductAwaitingSave() {", "Existe el guardia del primer producto de una mesa libre (carrito solo en memoria hasta el autoguardado)");
 mustContain(renderer, "MESAS_INLINE_VIEW === \"transacciones\" && !mesasFirstProductAwaitingSave()) {", "El aviso en tiempo real del plano no recarga el carrito mientras el primer producto espera su guardado");
+mustContain(renderer, "if (selectRequestSeq !== MESAS_SELECT_REQUEST_SEQ) return;", "Un cambio de mesa diferido y VIEJO se descarta si llego otro mas nuevo mientras esperaba a guardar");
+mustContain(renderer, "if (viewRequestSeq !== MESAS_VIEW_REQUEST_SEQ) return;", "Un cambio de vista diferido y VIEJO se descarta si llego otro mas nuevo mientras esperaba a guardar");
+mustContain(renderer, "mesa-compartida-lineas-conservadas", "Mesa compartida: al cargar el pedido del otro terminal se conservan las lineas propias sin guardar (renderCart)");
+mustContain(renderer, "mesa-compartida-lineas-unidas", "Mesa compartida: al guardar por primera vez se juntan las lineas del pedido que abrio el otro terminal");
 mustContain(renderer, "__presenceLiveSeen = { count: visibleCount, at: Date.now() };", "El sondeo de presencia que ya existe apunta cuantos equipos vivos ve (sin llamadas nuevas)");
 mustContain(renderer, "isAutoPrintEnabled() && mayHaveOtherSellersForSameSeries()) {", "Con otro terminal O con otro equipo vivo el numero se confirma con el servidor antes de pre-imprimir");
 mustNotContain(renderer, "isAutoPrintEnabled() && isMultiTerminalCompany()) {", "La confirmacion del numero ya no depende solo de contar terminales");

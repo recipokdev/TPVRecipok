@@ -13042,6 +13042,25 @@ function ensureMesaLinkedTicketLoaded() {
 
   if (isSameCart && isSameIndex) return false;
 
+  // Mesa COMPARTIDA (rush de 2 TPV, 3-dic-2026): este carrito no viene de ningun pedido cargado y tiene lineas SIN GUARDAR de este terminal, pero
+  // otro terminal ya habia abierto la mesa y su pedido llego por el sondeo antes de que el autoguardado creara el nuestro. Recargar el carrito desde
+  // ese pedido (lo de abajo) borraba lo que el cajero acababa de añadir. Se carga el pedido del otro terminal y se CONSERVAN encima las lineas
+  // propias que aun no estaban en el (por _lineId), y se programa el guardado para que suban como lineas nuevas.
+  if (!isSameIndex && currentParkedTicketIndex == null && Array.isArray(cart) && cart.length > 0) {
+    const savedIds = new Set((Array.isArray(linkedTicket?.items) ? linkedTicket.items : []).map((l) => String(l?._lineId || "")).filter(Boolean));
+    const mine = cart.filter((l) => { const id = String(l?._lineId || ""); return !id || !savedIds.has(id); }).map((l) => ({ ...l }));
+    if (mine.length && !linkedTicket?.closingInProgress) {
+      restoreParkedCartByIndex(linkedIndex);
+      if (currentParkedTicketIndex != null && Number(currentParkedTicketIndex) === Number(linkedIndex)) {
+        cart = [...(Array.isArray(cart) ? cart : []), ...mine];
+        renderCart();
+        scheduleMesasAutoSave();
+        logFeatureWarn("MESAS", "mesa-compartida-lineas-conservadas", { mine: mine.length, theirs: Array.isArray(linkedTicket?.items) ? linkedTicket.items.length : 0 });
+        return true;
+      }
+    }
+  }
+
   syncTpvCartWithSelectedMesa();
   return true;
 }
@@ -14235,15 +14254,17 @@ function updateMesasSelectionFromContext(
   } = {},
 ) {
   // Salir de una mesa con un cambio todavia sin guardar (autoguardado de 700 ms pendiente): se guarda primero.
+  const selectRequestSeq = flushed ? MESAS_SELECT_REQUEST_SEQ : ++MESAS_SELECT_REQUEST_SEQ;
   if (!flushed && !skipSaveOutgoingDraft && mesasAutoSavePendingForLeave()) {
     flushMesasAutoSaveBeforeLeavingTable()
       .catch(() => {})
-      .finally(() =>
+      .finally(() => {
+        if (selectRequestSeq !== MESAS_SELECT_REQUEST_SEQ) return; // llego otra seleccion mas nueva mientras esperaba
         updateMesasSelectionFromContext(
           { roomId, tableUid },
           { preferLinkedTicketOnEmptyDraft, preserveReturnView, skipSaveOutgoingDraft, flushed: true },
-        ),
-      );
+        );
+      });
     return;
   }
   if (!preserveReturnView) {
@@ -14526,6 +14547,11 @@ function applyMesasInlineActionLabels() {
 // añadia un producto y salia de la mesa antes (pestaña Mapa, otra mesa del selector), el guardado ya no tenia mesa
 // que guardar (el aviso se arma para la vista "transacciones") y la ultima linea quedaba solo en el borrador, que un
 // pedido ya guardado ignora al volver: producto perdido en silencio. Antes de salir se vacia el guardado pendiente.
+// Salidas diferidas (esperan a guardar lo pendiente): cada peticion lleva un numero; si mientras esperaba llego otra mas NUEVA del mismo tipo, la vieja
+// se descarta al reanudar. Sin esto, una salida vieja que terminaba de esperar DESPUES de la nueva devolvia la seleccion a la mesa anterior y lo que se
+// añadia a continuacion caia en la mesa equivocada (rush de 2 TPV, 3-dic-2026).
+var MESAS_SELECT_REQUEST_SEQ = 0;
+var MESAS_VIEW_REQUEST_SEQ = 0;
 // Primer producto en una mesa libre: hasta que el autoguardado (700 ms + red) crea el pedido, el carrito solo existe en memoria
 // (sin pedido ni borrador que lo refleje). Cualquier refresco que recargue el carrito desde el plano en ese instante lo vaciaria.
 function mesasFirstProductAwaitingSave() {
@@ -14563,10 +14589,14 @@ function setMesasInlineView(view, { persist = true, flushed = false } = {}) {
     return;
   }
 
+  const viewRequestSeq = flushed ? MESAS_VIEW_REQUEST_SEQ : ++MESAS_VIEW_REQUEST_SEQ;
   if (!flushed && next !== "transacciones" && mesasAutoSavePendingForLeave()) {
     flushMesasAutoSaveBeforeLeavingTable()
       .catch(() => {})
-      .finally(() => setMesasInlineView(view, { persist, flushed: true }));
+      .finally(() => {
+        if (viewRequestSeq !== MESAS_VIEW_REQUEST_SEQ) return; // llego otro cambio de vista mas nuevo mientras esperaba
+        setMesasInlineView(view, { persist, flushed: true });
+      });
     return;
   }
 
@@ -22389,7 +22419,7 @@ async function parkCurrentCart(name = "", obs = "", opts = {}) {
     });
 
     const currentGlobalDiscountPct = getCartGlobalDiscountPercent();
-    const snapshot = freezeGlobalDiscountOnLines(
+    let snapshot = freezeGlobalDiscountOnLines(
       cart,
       currentGlobalDiscountPct,
     );
@@ -22447,6 +22477,35 @@ async function parkCurrentCart(name = "", obs = "", opts = {}) {
           mesasState.tableTicketMap[selectedUid] = parkedTickets[scopedIdx]?.id;
           saveMesasTablesStateForInline(mesasState);
         }
+      }
+    }
+
+    // Mesa COMPARTIDA, primer guardado (rush de 2 TPV, 3-dic-2026): este carrito no viene de ningun pedido cargado (el cajero acaba de empezar
+    // la mesa), pero otro terminal ya la habia abierto y su pedido llego por el sondeo ANTES de este guardado, asi que el guardado lo toma como
+    // «el pedido de la mesa» y lo actualiza con ESTE carrito. Como el carrito no trae las lineas del otro terminal, las operaciones que se
+    // enviaban incluian «quitar la linea del otro» y su primer producto desaparecia. Se juntan igual que en la union por mesa ocupada
+    // (adoptExistingMesaTicketAndResave): primero las del pedido (por _lineId, sin duplicar) y despues las de este carrito.
+    if (
+      currentParkedTicketIndex == null &&
+      editingIndex !== null &&
+      keepActiveMesasTicket &&
+      Array.isArray(cart) &&
+      cart.length > 0 &&
+      Array.isArray(parkedTickets) &&
+      parkedTickets[editingIndex] &&
+      !parkedTickets[editingIndex].paid &&
+      !parkedTickets[editingIndex].closingInProgress &&
+      Array.isArray(parkedTickets[editingIndex].items)
+    ) {
+      const haveIds = new Set(cart.map((l) => String(l?._lineId || "")).filter(Boolean));
+      const theirsMissing = parkedTickets[editingIndex].items.filter((it) => {
+        const id = String(it?._lineId || "");
+        return id && !haveIds.has(id);
+      });
+      if (theirsMissing.length) {
+        cart = [...hydrateParkedItemsForCart(theirsMissing.map((it) => ({ ...it }))), ...cart];
+        snapshot = freezeGlobalDiscountOnLines(cart, currentGlobalDiscountPct);
+        logFeatureWarn("MESAS", "mesa-compartida-lineas-unidas", { theirs: theirsMissing.length, mine: cart.length - theirsMissing.length });
       }
     }
 
