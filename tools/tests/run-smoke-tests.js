@@ -13167,6 +13167,8 @@ mustContain(renderer, "function mayHaveOtherSellersForSameSeries() {", "Hay otro
 mustContain(renderer, "async function flushMesasAutoSaveBeforeLeavingTable() {", "Modo Mesas: antes de salir de una mesa se guarda lo pendiente del autoguardado de 700 ms (un producto añadido justo antes de salir se perdia)");
 mustContain(renderer, "if (!flushed && next !== \"transacciones\" && mesasAutoSavePendingForLeave()) {", "Salir a Mapa/Diseno con un guardado pendiente espera a que se guarde");
 mustContain(renderer, "if (!flushed && !skipSaveOutgoingDraft && mesasAutoSavePendingForLeave()) {", "Cambiar de mesa con un guardado pendiente espera a que se guarde");
+mustContain(renderer, "function mesasFirstProductAwaitingSave() {", "Existe el guardia del primer producto de una mesa libre (carrito solo en memoria hasta el autoguardado)");
+mustContain(renderer, "MESAS_INLINE_VIEW === \"transacciones\" && !mesasFirstProductAwaitingSave()) {", "El aviso en tiempo real del plano no recarga el carrito mientras el primer producto espera su guardado");
 mustContain(renderer, "__presenceLiveSeen = { count: visibleCount, at: Date.now() };", "El sondeo de presencia que ya existe apunta cuantos equipos vivos ve (sin llamadas nuevas)");
 mustContain(renderer, "isAutoPrintEnabled() && mayHaveOtherSellersForSameSeries()) {", "Con otro terminal O con otro equipo vivo el numero se confirma con el servidor antes de pre-imprimir");
 mustNotContain(renderer, "isAutoPrintEnabled() && isMultiTerminalCompany()) {", "La confirmacion del numero ya no depende solo de contar terminales");

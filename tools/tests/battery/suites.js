@@ -195,6 +195,11 @@ const SUITES = [
     args: ["tools/tests/run-mesas-leave-flush.js"], timeoutMs: 240000,
   },
   {
+    id: "mesas-primer-producto-y-aviso-del-plano", area: C, level: "standard", demo: true, title: "Modo Mesas: primer producto de una mesa libre y aviso del plano",
+    what: "Se añade el primer producto a una mesa libre y justo después llega el aviso en tiempo real de que el plano cambió (otro TPV guardó algo): el producto sigue en el carrito y acaba guardado en el servidor, sin perderse ni duplicarse (antes el aviso vaciaba el carrito).",
+    args: ["tools/tests/run-mesas-first-product-refresh.js"], timeoutMs: 240000,
+  },
+  {
     id: "mesas-cambiar-ocupadas", area: C, level: "full", demo: true, title: "Modo Mesas: ir y volver entre dos mesas ocupadas (guardado por partes)",
     what: "Con dos mesas con pedido, se pasa de una a otra varias veces como haría el camarero: cada mesa conserva SUS productos (ninguna pisa a la otra), en el TPV y en el servidor.",
     args: ["tools/tests/run-switch-tables.js"], timeoutMs: 300000,

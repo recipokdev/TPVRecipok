@@ -14526,6 +14526,18 @@ function applyMesasInlineActionLabels() {
 // añadia un producto y salia de la mesa antes (pestaña Mapa, otra mesa del selector), el guardado ya no tenia mesa
 // que guardar (el aviso se arma para la vista "transacciones") y la ultima linea quedaba solo en el borrador, que un
 // pedido ya guardado ignora al volver: producto perdido en silencio. Antes de salir se vacia el guardado pendiente.
+// Primer producto en una mesa libre: hasta que el autoguardado (700 ms + red) crea el pedido, el carrito solo existe en memoria
+// (sin pedido ni borrador que lo refleje). Cualquier refresco que recargue el carrito desde el plano en ese instante lo vaciaria.
+function mesasFirstProductAwaitingSave() {
+  return !!(
+    MESAS_INLINE_ACTIVE &&
+    MESAS_INLINE_VIEW === "transacciones" &&
+    currentParkedTicketIndex == null &&
+    Array.isArray(cart) &&
+    cart.length > 0 &&
+    (MESAS_AUTO_SAVE_TIMER || MESAS_AUTO_SAVE_IN_FLIGHT || MESAS_AUTO_SAVE_RERUN)
+  );
+}
 function mesasAutoSavePendingForLeave() {
   return !!(MESAS_INLINE_ACTIVE && MESAS_INLINE_VIEW === "transacciones" && (MESAS_AUTO_SAVE_TIMER || MESAS_AUTO_SAVE_RERUN));
 }
@@ -37855,7 +37867,10 @@ function buildTutorialsBridgeApi() {
       const changed = await refreshMesasLayoutFromRemote();
       renderMesasTransContextBar?.();
       refreshMesasTransSidebar?.();
-      if (MESAS_INLINE_ACTIVE && MESAS_INLINE_VIEW === "transacciones") {
+      // El aviso en tiempo real de «el plano cambio» (otro TPV guardo algo) llegaba justo despues de añadir el primer producto a una
+      // mesa libre y este sync recargaba el carrito desde el plano (sin pedido ni borrador todavia): el producto desaparecia sin avisar
+      // (rush de 2 TPV, 3-dic-2026). Mismo guardia que ya tenia el refresco de pedidos aparcados.
+      if (MESAS_INLINE_ACTIVE && MESAS_INLINE_VIEW === "transacciones" && !mesasFirstProductAwaitingSave()) {
         syncTpvCartWithSelectedMesa?.();
       }
       updateParkedCountBadge?.();
