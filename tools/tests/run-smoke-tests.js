@@ -8701,6 +8701,39 @@ mustContain(
   "isVariant stays true even for the single-fake-variant case -- editing its base price must still target the variant-price API endpoint (apiUpdateVariantePrecioNet), not the plain product one, since FacturaScripts stores its real price/stock on that variant row",
 );
 
+console.log(
+  "\n[SMOKE] Checking 2026-12-03 Recipok sale formats showed as 'F-1234' + the generic recipe name (real client: a pastry shop)\n",
+);
+
+// Recipok sube cada formato de venta de una receta ("Caja 6") como una variante con referencia de
+// codigo ("F-1234") y el nombre del formato en el atributo "FORMATO". La prueba de comportamiento
+// es run-recipok-format-names.js (bateria, nivel standard); aqui solo se vigila que el codigo siga.
+mustContain(
+  renderer,
+  'fetchApiResource("atributovalores").catch((e) => {',
+  "The catalog load fetches /atributovalores (non-critical) to name Recipok sale-format variants",
+);
+mustContain(
+  renderer,
+  'markApiResourceMissing("atributovalores");',
+  "A 403 on /atributovalores (key without permission -- FacturaScripts counts it towards its IP ban) marks the resource missing so it is not requested again",
+);
+mustContain(
+  renderer,
+  'const RECIPOK_FORMAT_ATTRIBUTE_CODE = "FORMATO";',
+  "Only Recipok's own FORMATO attribute renames variants -- regular FacturaScripts variants (sizes, flavours) keep their reference as name",
+);
+mustContain(
+  renderer,
+  "mainName = baseName ? `${baseName} · ${formatLabel}` : formatLabel;",
+  "A Recipok sale-format variant is named 'Recipe · Format' (FacturaScripts' own variant description), not by its F- code",
+);
+mustContain(
+  renderer,
+  "isMultiVariant: !namedAsSingle,",
+  "The recipe's own variant (the loose unit, no attribute) of a product with Recipok formats is named and invoiced like a single-variant product",
+);
+
 // App de camareros (Android): la comanda debe imprimirse sola cuando el poll
 // remoto de aparcados detecta cambios en una mesa, no solo cuando se guarda
 // localmente en este mismo TPV (maybeAutoPrintComandaOnSave).
@@ -11139,7 +11172,8 @@ if (
 console.log("\n[SMOKE] Checking 2026-10-22 factura: descripcion de la variante vendida \n");
 if (
   renderer.includes("function getMultiVariantLineName(item) {") &&
-  renderer.includes("isMultiVariant: !isSingleVariant,") &&
+  // 2026-12-03: !namedAsSingle = !isSingleVariant, salvo la unidad suelta de un producto con formatos de Recipok.
+  renderer.includes("isMultiVariant: !namedAsSingle,") &&
   renderer.includes("getMultiVariantLineName(item) ||")
 ) {
   ok("Las lineas de variantes (productos con varias variantes) llevan en la factura el nombre de la variante como descripcion, no el del producto base; productos normales y de una sola variante no cambian");

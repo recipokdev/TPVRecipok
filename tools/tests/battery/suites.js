@@ -310,6 +310,11 @@ const SUITES = [
     args: ["tools/tests/run-resolve-company.js"], timeoutMs: 200000,
   },
   {
+    id: "formatos-recipok", area: B, level: "standard", title: "Formatos de venta de Recipok: «Receta · Formato» en la tarjeta y en la factura",
+    what: "Contra un servidor falso local (sin red ni demo) que imita a FacturaScripts: cada formato de venta que sube Recipok («Caja 6», «Pack 3») sale en el TPV y en la factura como «Croissant · Caja 6» en vez de su código «F-1234», y conserva ese código como referencia. La unidad suelta de esa receta se ve como un producto normal y las variantes de siempre (tamaños, sabores) no cambian. Si la clave no tiene permiso para leer los atributos, el TPV carga igual con los nombres de antes, no se bloquea y no vuelve a pedirlos.",
+    args: ["tools/tests/run-recipok-format-names.js"], timeoutMs: 200000,
+  },
+  {
     id: "mesas-boton-al-cargar", area: C, level: "full", demo: true, title: "Pulsar Mesas mientras el TPV todavía está cargando",
     what: "Se pulsa el botón de Mesas justo al arrancar, antes de que termine la carga: el TPV lo recuerda, avisa «entrará en Modo Mesas al terminar» y entra solo en Modo Mesas cuando acaba de cargar (antes no hacía nada y sin aviso).",
     args: ["tools/tests/run-mesas-button-during-load.js"], timeoutMs: 200000,

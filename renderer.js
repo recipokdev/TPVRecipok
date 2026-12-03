@@ -6240,6 +6240,46 @@ function computeProductDisplayNames(descripcionText, referenciaText) {
   return { name: desc || ref, secondaryName: "" };
 }
 
+// Formatos de venta de Recipok (2026-12-03, peticion de una pasteleria): Recipok sube cada formato
+// de una receta ("Caja 6", "Pack 3"...) como una VARIANTE del producto, con una referencia de
+// codigo ("F-1234") y el nombre del formato como valor del atributo "FORMATO". Como una variante se
+// muestra por su referencia, el cliente veia "F-1234" con el nombre generico de la receta debajo,
+// igual en todos los formatos, y la factura sacaba "F-1234" como descripcion. Solo para esas
+// variantes el nombre pasa a ser el que FacturaScripts da a una variante (producto + atributo):
+// "Croissant · Caja 6". Las variantes de siempre (tallas, sabores...) no cambian.
+const RECIPOK_FORMAT_ATTRIBUTE_CODE = "FORMATO";
+
+// Mapa id de /atributovalores -> nombre del formato ("Caja 6"), solo del atributo de Recipok.
+// Se usa `valor` y no `descripcion`, que FacturaScripts rellena como "Formato Caja 6".
+function buildRecipokFormatValueMap(atributoValoresData) {
+  const map = new Map();
+  const rows = Array.isArray(atributoValoresData) ? atributoValoresData : [];
+  rows.forEach((row) => {
+    const code = String(row?.codatributo ?? "").trim().toUpperCase();
+    if (code !== RECIPOK_FORMAT_ATTRIBUTE_CODE) return;
+    const id = Number(row?.id ?? 0);
+    const label =
+      String(row?.valor ?? "").trim() || String(row?.descripcion ?? "").trim();
+    if (id && label) map.set(id, label);
+  });
+  return map;
+}
+
+// Nombre del formato de Recipok de una fila de /variantes ("" si no es un formato de Recipok).
+function getRecipokFormatLabel(variantRow, formatValueById) {
+  if (!variantRow || !(formatValueById instanceof Map) || !formatValueById.size) {
+    return "";
+  }
+  const labels = [];
+  ["idatributovalor1", "idatributovalor2", "idatributovalor3", "idatributovalor4"].forEach(
+    (key) => {
+      const label = formatValueById.get(Number(variantRow[key] ?? 0));
+      if (label) labels.push(label);
+    },
+  );
+  return labels.join(", ");
+}
+
 // Texto de una linea en la comanda impresa. Igual que la tarjeta del TPV (Opciones -> Productos ->
 // "Texto en la tarjeta"), salvo en las VARIANTES (linea con id de variante distinto del producto
 // base): ahi el nombre principal es el que ya calculo el catalogo (la referencia de la variante, p.ej.
@@ -33364,6 +33404,15 @@ async function loadDataFromApiImpl(opts = {}) {
         );
         return {};
       }),
+      // No critico: sin el, los formatos de venta de Recipok se ven como antes (por su referencia).
+      // Una clave sin permiso para este recurso recibe un 403 que FacturaScripts cuenta como
+      // incidente (5 en 10 min bloquean la IP): se marca como no disponible y no se vuelve a pedir.
+      fetchApiResource("atributovalores").catch((e) => {
+        if (/HTTP 403\b/.test(String(e?.message || ""))) {
+          markApiResourceMissing("atributovalores");
+        }
+        throw e;
+      }),
     ]);
 
     const [
@@ -33374,6 +33423,7 @@ async function loadDataFromApiImpl(opts = {}) {
       stocksRes,
       empresasRes,
       productImagesRes,
+      atributoValoresRes,
     ] = results;
 
     // Críticos
@@ -33435,6 +33485,9 @@ async function loadDataFromApiImpl(opts = {}) {
       typeof productImagesRes.value === "object"
         ? productImagesRes.value
         : {};
+    const recipokFormatValueById = buildRecipokFormatValueMap(
+      atributoValoresRes.status === "fulfilled" ? atributoValoresRes.value : [],
+    );
 
     companyInfo = empresasData[0] || null;
 
@@ -33594,17 +33647,31 @@ async function loadDataFromApiImpl(opts = {}) {
         // propia referencia, o perderia la forma de distinguirlas entre si.
         const isSingleVariant = sortedVariants.length <= 1;
 
+        // Formatos de venta de Recipok (ver getRecipokFormatLabel): cada formato se llama
+        // "Receta · Formato", y la variante de la propia receta (sin atributo, la unidad suelta)
+        // se nombra como un producto de una sola variante, no por su referencia de codigo.
+        const formatLabels = sortedVariants.map(({ v }) =>
+          getRecipokFormatLabel(v, recipokFormatValueById),
+        );
+        const hasRecipokFormats = !isSingleVariant && formatLabels.some(Boolean);
+
         sortedVariants.forEach(({ v }, pos) => {
           const variantRef = String(v.referencia ?? "").trim();
+          const formatLabel = formatLabels[pos];
+          const namedAsSingle =
+            isSingleVariant || (hasRecipokFormats && !formatLabel);
           let mainName;
           let secondaryName;
-          if (isSingleVariant) {
+          if (namedAsSingle) {
             const names = computeProductDisplayNames(
               baseDescripcionRaw,
               variantRef,
             );
             mainName = names.name;
             secondaryName = names.secondaryName;
+          } else if (formatLabel) {
+            mainName = baseName ? `${baseName} · ${formatLabel}` : formatLabel;
+            secondaryName = "";
           } else {
             mainName = variantRef || baseName;
             secondaryName = baseName && mainName !== baseName ? baseName : "";
@@ -33629,8 +33696,9 @@ async function loadDataFromApiImpl(opts = {}) {
             baseProductId: baseId,
             isVariant: true,
             // Producto con VARIAS variantes (cada variante es una tarjeta distinta): en la factura la
-            // descripcion de la linea es el nombre de la variante, no el del producto base.
-            isMultiVariant: !isSingleVariant,
+            // descripcion de la linea es el nombre de la variante, no el del producto base. La unidad
+            // suelta de un producto con formatos de Recipok factura como un producto normal.
+            isMultiVariant: !namedAsSingle,
             variantOrder: pos,
             isPrimaryVariant: pos === 0,
             codimpuesto: codImpuestoBase,
