@@ -5,6 +5,12 @@
       "version": "actual",
       "date": "",
       "title": "",
+      "changes": []
+    },
+    {
+      "version": "0.2.82",
+      "date": "2026-12-03",
+      "title": "Release 0.2.82",
       "changes": [
         "ARREGLO: devolver en dos veces el mismo ticket (por ejemplo, una unidad hoy y la otra mañana) fallaba con «Documento no editable» en la segunda: todas las devoluciones de un ticket llevaban la misma marca interna y la segunda reutilizaba la primera en vez de crear su propio abono. Ahora cada operación de devolución lleva su marca (según lo que se devuelve y lo que ya estaba devuelto) y se crea su abono; un reintento de la misma operación sigue sin duplicarse.",
         "ARREGLO: los avisos importantes del cajón automático (por ejemplo «No cobres otra vez, el dinero ya está dentro» o «se perdió la conexión a mitad del cobro») salían sin estilo, duraban menos y eran los primeros en retirarse cuando había varios avisos. Ahora se muestran como errores (con su color, más tiempo y sin retirarse).",
