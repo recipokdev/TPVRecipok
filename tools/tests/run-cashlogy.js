@@ -26,7 +26,7 @@ async function startFakeConnector() {
   const fake = { received: [], onFrame: null, sockets: new Set() };
   const reply = (s, d) => {
     fake.received.push(d);
-    if (d.startsWith("#I#")) return s.write("#0#1.04#");
+    if (d.startsWith("#I#")) return fake.setupDelayMs ? setTimeout(() => { try { s.write("#0#1.04#"); } catch {} }, fake.setupDelayMs) : s.write("#0#1.04#");
     if (d.startsWith("#E#")) return s.write("#0#");
     if (fake.onFrame) fake.onFrame(s, d);
   };
@@ -135,6 +135,17 @@ async function newManager(fake, extra) {
   check("Cierre: el cierre normal del TPV si manda #E#", fake.received.some((x) => x.startsWith("#E#")), fake.received);
   await fake.stop();
 
+  // Primera conexion de una maquina lenta en prepararse (Ochoa, 3-dic-2026: «Conectar» daba error y «Reconectar» funcionaba): el #I# tarda
+  // 6,5 s, mas que el plazo de 5 s para abrir el TCP. Antes ese mismo plazo cortaba la conexion (TIMEOUT_CONNECT).
+  fake = await startFakeConnector();
+  fake.setupDelayMs = 6500;
+  m = new CashlogyManager();
+  await m.setEnabled(true, { host: "127.0.0.1", port: fake.port });
+  check("Conexion: una maquina que tarda 6,5 s en el #I# conecta a la primera (antes TIMEOUT_CONNECT a los 5 s)", m.getState().connected === true && m.getState().protocolVersion === "1.04" && !m.getState().lastError, m.getState());
+  await m.disconnect({ closeConnector: false });
+  await fake.stop();
+  check("Conexion: el plazo del #I# es propio y largo (45 s) y el de abrir el TCP sigue siendo 5 s", new CashlogyManager().config.setupTimeoutMs === 45000 && new CashlogyManager().config.connectTimeoutMs === 5000);
+
   // ---------------------------------------------------------------- interfaz de cobro (js/tpv/cashlogy/cashlogy-payment-ui.js)
   function loadPaymentUi(slug, chargeImpl, stateImpl) {
     const toasts = [];
@@ -194,6 +205,27 @@ async function newManager(fake, extra) {
   const lateToasts = ui.toasts.filter((t) => /sin respuesta/.test(t.m));
   check("Cobro tardio: se avisa con el importe cobrado (12,20 €) y SOLO una vez aunque el estado se repita", lateToasts.length === 1 && /12,20 €/.test(lateToasts[0].m) && lateToasts[0].t === "error", ui.toasts);
 
+  // Devolucion con parte en efectivo: de momento el cajon NO suelta dinero; se avisa con el importe a entregar a mano y se deja rastro
+  ui = loadPaymentUi("confiteriaochoa", okRes(1));
+  await ui.api.noteCashRefund(7.5);
+  check("Devolucion en efectivo (Ochoa, cajon activado): avisa con el importe a entregar a mano y deja rastro", ui.toasts.some((x) => /entrega 7,50 €/.test(x.m)) && ui.events.some((e) => e[1] === "cashlogy-devolucion-manual" && e[5] && e[5].trail === true), { toasts: ui.toasts, events: ui.events });
+  ui = loadPaymentUi("confiteriaochoa", okRes(1));
+  await ui.api.noteCashRefund(0);
+  check("Devolucion sin efectivo: no avisa", ui.toasts.length === 0 && ui.events.length === 0, ui.toasts);
+  ui = loadPaymentUi("demo", okRes(1));
+  await ui.api.noteCashRefund(7.5);
+  check("Devolucion en efectivo en otra empresa: no avisa de nada", ui.toasts.length === 0 && ui.events.length === 0, ui.toasts);
+  ui = loadPaymentUi("confiteriaochoa", okRes(1), { ok: true, state: { enabled: false, connected: false } });
+  await ui.api.noteCashRefund(7.5);
+  check("Devolucion en efectivo con el cajon desactivado: no avisa", ui.toasts.length === 0, ui.toasts);
+  ui = loadPaymentUi("confiteriaochoa", async () => ({ ok: true, result: { ok: true, warning: "WR:LEVEL", netCollected: 2.5 } }));
+  await ui.api.chargeViaCashlogy(2.5);
+  check("WR:LEVEL: el aviso dice claramente que el cobro SI se ha hecho", ui.toasts.some((x) => /El cobro SÍ se ha hecho/.test(x.m)), ui.toasts);
+  ui = loadPaymentUi("confiteriaochoa", okRes(1));
+  ui.stateListeners.forEach((cb) => cb({ enabled: true, connected: false, connecting: false, lastError: "TIMEOUT_CONNECT", host: "127.0.0.1", port: 8092 }));
+  ui.stateListeners.forEach((cb) => cb({ enabled: true, connected: false, connecting: false, lastError: "TIMEOUT_CONNECT", host: "127.0.0.1", port: 8092 }));
+  check("Conexion fallida: queda rastro en el servidor (una vez por error distinto)", ui.events.filter((e) => e[1] === "cashlogy-conexion-error").length === 1, ui.events);
+
   // ---------------------------------------------------------------- textos del programa (guardas)
   const rend = fs.readFileSync(path.join(ROOT, "renderer.js"), "utf8");
   const mainJs = fs.readFileSync(path.join(ROOT, "main.js"), "utf8");
@@ -201,6 +233,8 @@ async function newManager(fake, extra) {
   const html = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
   check("Cobro: pulsar «Cashlogy» otra vez con un cobro ya hecho en la ventana NO vuelve a cobrar", /if \(payModalState\.cashlogyCents > 0\) \{[\s\S]{0,400}return;\s*\}\s*const neededC =/.test(rend) && /payModalState\.cashlogyCents = toCents\(collected\);/.test(rend) && /payModalState\.cashlogyCents = 0;\s*\n\s*\n\s*\/\/ Ticket a 0/.test(rend.replace(/\r/g, "")));
   check("Cobro: cerrar la ventana con dinero ya cobrado en el cajon avisa y deja rastro", /cashlogy-cobro-sin-venta/.test(rend) && /Se cobraron \$\{c\} € en el cajón automático pero la venta no se ha completado/.test(rend));
+  check("Cobro: cobrado ENTERO en la maquina (importe exacto) la venta se confirma sola y deja rastro; cobro parcial o con ventana cerrada no", /Math\.abs\(toCents\(collected\) - neededC\) <= 1\) \{[\s\S]{0,700}cashlogy-confirmacion-automatica[\s\S]{0,300}paySaveBtn\.onclick\(\);/.test(rend) && /ya estaba cerrada y la venta no se ha completado/.test(rend));
+  check("Devoluciones: tras una devolucion con efectivo se avisa del importe a entregar a mano (el cajon aun no devuelve solo)", /window\.TPV_CASHLOGY_PAYMENT\?\.noteCashRefund\?\.\(cashRefundAbs\)/.test(rend));
   check("Cobro: el boton se llama «Cashlogy» (no «Cajon», que se confunde con el cajon portamonedas)", /cashlogyBtn\.textContent = "Cashlogy";/.test(rend));
   check("Reinicio: al cerrar el TPV para reiniciarse (actualizacion o emergencia) NO se manda #E#", /const restarting = appIsInstallingUpdate \|\| forceRelaunchForUpdate \|\| forceEmergencyRestart;\s*\n\s*cashlogyManager\.disconnect\(\{ closeConnector: !restarting \}\);/.test(mainJs.replace(/\r/g, "")));
   check("Opciones: la seccion viene oculta (data-feature-off) y solo se muestra a un administrador de una empresa permitida", /data-sec="cashlogy" data-admin-only data-feature-off style="display: none"/.test(html) && /isCashlogyAvailableForCompany/.test(opts) && /if \(!applyAvailabilityUI\(\)\) return;/.test(opts));

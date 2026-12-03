@@ -141,7 +141,7 @@
     if (result.warning) {
       // WR:LEVEL: el cobro esta hecho; solo avisa de que alguna moneda o billete esta fuera de su nivel.
       safeToast(
-        "El cajón avisa de que alguna moneda o billete está fuera de su nivel (poco o demasiado). El cobro se ha hecho; revisa el cajón cuando puedas.",
+        "El cobro SÍ se ha hecho. Aviso del cajón: alguna moneda o billete está fuera de su nivel (queda poco o hay demasiado). Revisa el cajón cuando puedas.",
         "warn",
       );
     }
@@ -197,8 +197,17 @@
     }
   }
 
+  // Deja rastro de por que no conecta (p. ej. el primer intento de Ochoa, 3-dic-2026): sin esto el error solo se veia en pantalla.
+  let lastTracedConnError = "";
   try {
     window.TPV_CASHLOGY?.onState?.((state) => {
+      try {
+        const err = state?.enabled && !state?.connected && !state?.connecting ? String(state?.lastError || "") : "";
+        if (err && err !== lastTracedConnError && isCashlogyAvailableForCompany()) {
+          window.reportClientEvent?.("cobro", "cashlogy-conexion-error", `no conecta con el cajon: ${err}`, { error: err, host: state?.host, port: state?.port }, "warning");
+        }
+        lastTracedConnError = err;
+      } catch (_) {}
       const ready = !!(state?.enabled && state?.connected) && isCashlogyAvailableForCompany();
       if (ready !== lastReady) {
         lastReady = ready;
@@ -208,5 +217,23 @@
     });
   } catch (_) {}
 
-  window.TPV_CASHLOGY_PAYMENT = { isCashlogyReady, chargeViaCashlogy, isCashlogyAvailableForCompany };
+  // Devolucion con parte en efectivo (3-dic-2026): el cajon automatico de momento solo COBRA; para soltar dinero hace falta la orden de pago de
+  // CashlogyConnector, que hay que confirmar con Cashlogy antes de usarla (una orden mal formada puede soltar dinero de mas). Mientras tanto se
+  // avisa con el importe exacto a entregar y se deja rastro, para que nadie crea que la maquina lo ha devuelto sola.
+  async function noteCashRefund(cashAmountEuros) {
+    try {
+      const amount = Number(cashAmountEuros) || 0;
+      if (!(amount > 0.004) || !isCashlogyAvailableForCompany()) return;
+      const r = await window.TPV_CASHLOGY?.getState?.();
+      if (!(r?.ok && r.state?.enabled)) return;
+      trace("cashlogy-devolucion-manual", `devolucion en efectivo de ${eur(amount)}: hay que entregarla a mano`, { amount }, "info");
+      safeToast(
+        `Devolución en efectivo: entrega ${eur(amount)} al cliente. El cajón automático todavía no devuelve dinero por sí solo: sácalo de la máquina o de la caja y entrégalo a mano.`,
+        "warn",
+        "Cajón automático",
+      );
+    } catch (_) {}
+  }
+
+  window.TPV_CASHLOGY_PAYMENT = { isCashlogyReady, chargeViaCashlogy, isCashlogyAvailableForCompany, noteCashRefund };
 })();

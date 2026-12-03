@@ -56946,6 +56946,14 @@ function renderPayMethods() {
         }
         if (collected == null) return;
 
+        // La ventana de cobro se cerro MIENTRAS la maquina cobraba: el dinero esta dentro y no habra venta. Se avisa con el importe.
+        if (!payMethodsList.contains(row) || payOverlay.classList.contains("hidden")) {
+          const c = (toCents(collected) / 100).toFixed(2).replace(".", ",");
+          toast(`Se cobraron ${c} € en el cajón automático pero la ventana de cobro ya estaba cerrada y la venta no se ha completado. Devuelve ese dinero desde la máquina o vuelve a cobrar la venta.`, "error", "Cajón automático");
+          try { reportClientEvent("cobro", "cashlogy-cobro-sin-venta", `cobro de ${c} EUR en el cajon con la ventana de cobro ya cerrada`, { cents: toCents(collected) }, "warning", { trail: true }); } catch {}
+          return;
+        }
+
         payModalState.cashlogyCents = toCents(collected);
         payModalState.values[cod] = centsToEuro2(toCents(collected));
         inp.value = payModalState.values[cod];
@@ -56953,6 +56961,18 @@ function renderPayMethods() {
         clampNonCashValue(cod);
         renderPayHeaderTotals();
         setPayError("");
+
+        // Cobrado ENTERO en la maquina (peticion del jefe, 3-dic-2026): la venta se completa sola, sin que el cajero tenga que pulsar
+        // «Confirmar Pago». Si la maquina cobro menos (cliente que no completo), se deja el importe puesto y el cajero decide.
+        // (solo si es EXACTO: si la maquina se quedo con mas de lo pedido, hay cambio por devolver y lo decide el cajero)
+        if (Math.abs(toCents(collected) - neededC) <= 1) {
+          setTimeout(() => {
+            if (!payMethodsList.contains(row) || payOverlay.classList.contains("hidden")) return;
+            if (!paySaveBtn || paySaveBtn.disabled || typeof paySaveBtn.onclick !== "function") return;
+            try { reportClientEvent("cobro", "cashlogy-confirmacion-automatica", `venta confirmada sola tras cobrar ${(toCents(collected) / 100).toFixed(2).replace(".", ",")} EUR en el cajon`, { cents: toCents(collected), needed: neededC }, "info", { trail: true }); } catch {}
+            paySaveBtn.onclick();
+          }, 600); // un instante para que el cajero vea el importe puesto
+        }
       });
     }
 
@@ -67134,6 +67154,9 @@ async function createRefundInFacturaScriptsPackAware(
       );
     }
   }
+
+  // Cajon automatico (Cashlogy): aviso con el importe en efectivo que hay que entregar a mano (de momento no devuelve dinero solo).
+  try { window.TPV_CASHLOGY_PAYMENT?.noteCashRefund?.(cashRefundAbs); } catch {}
 
   // ✅ NUEVO: si la venta original era mixta, reescribimos los recibos
   // de la rectificativa para que el reparto por método quede correcto

@@ -26,6 +26,11 @@ function normalizeCashlogyConfig(raw = {}) {
     connectTimeoutMs: Number.isFinite(Number(raw.connectTimeoutMs))
       ? Number(raw.connectTimeoutMs)
       : 5000,
+    // El #I# («preparar la maquina») la deja lista y puede tardar bastante mas que abrir el TCP, sobre todo la primera vez tras
+    // arrancar el programa (3-dic-2026: en Ochoa la primera conexion daba error y «Reconectar» funcionaba). Plazo propio, largo.
+    setupTimeoutMs: Number.isFinite(Number(raw.setupTimeoutMs))
+      ? Number(raw.setupTimeoutMs)
+      : 45000,
     chargeTimeoutMs: Number.isFinite(Number(raw.chargeTimeoutMs))
       ? Number(raw.chargeTimeoutMs)
       : 300000,
@@ -122,6 +127,8 @@ class CashlogyManager {
         resolve(this.getState());
       };
 
+      // Plazo solo para ABRIR la conexion TCP: en cuanto se abre se cancela (el #I# tiene el suyo, setupTimeoutMs).
+      // Antes este mismo plazo de 5 s cubria tambien el #I#, y una maquina que tarda en prepararse daba TIMEOUT_CONNECT.
       const connectTimer = setTimeout(() => {
         socket.destroy();
         finish({ connecting: false, connected: false, lastError: "TIMEOUT_CONNECT" });
@@ -135,10 +142,11 @@ class CashlogyManager {
       socket.on("error", () => {});
 
       socket.once("connect", () => {
+        clearTimeout(connectTimer);
         this.socket = socket;
         // #I# handshake, exactly once right after the socket opens (manual 6.4:
         // "The first command we execute is set up #I#, ... except if we execute #E#").
-        this._sendAndAwait(buildSetupCommand(), parseSetupResponse, this.config.connectTimeoutMs)
+        this._sendAndAwait(buildSetupCommand(), parseSetupResponse, this.config.setupTimeoutMs)
           .then((setup) => {
             finish({
               connecting: false,
