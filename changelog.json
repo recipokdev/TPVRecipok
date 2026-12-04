@@ -5,7 +5,9 @@
       "version": "actual",
       "date": "",
       "title": "",
-      "changes": []
+      "changes": [
+        "MEJORA: los formatos de venta que sube Recipok (por ejemplo «Caja 6» o «Pack 3» de una receta) ahora se ven en la tarjeta del TPV y en la factura como «Croissant · Caja 6» en vez de su código «F-1234». Conservan el código como referencia, la unidad suelta de la receta se ve como un producto normal y las variantes de siempre (tallas, sabores) no cambian. Si la clave no tiene permiso para leer los atributos, el TPV carga igual con los nombres de antes y no vuelve a pedirlos (aportación de Carlos)."
+      ]
     },
     {
       "version": "0.2.82",
