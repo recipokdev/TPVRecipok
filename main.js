@@ -3647,7 +3647,15 @@ function buildTicketPreviewWrapper(html, rawText) {
   <script>
     var msg=document.getElementById('msg');
     var tk=document.getElementById('tk');
-    tk.addEventListener('load',function(){try{tk.style.height=(tk.contentDocument.body.scrollHeight+24)+'px';}catch(e){}});
+    var paper=document.querySelector('.paper');
+    tk.addEventListener('load',function(){try{
+      // La hoja se ajusta al ancho REAL del ticket (70 mm el ticket, 72 la comanda): con una hoja fija de 302 px el ticket quedaba pegado a la izquierda y sobraba blanco solo a la derecha.
+      var d=tk.contentDocument,r=0;
+      for(var i=0;i<d.body.children.length;i++){var el=d.body.children[i];if(/^(SCRIPT|STYLE|LINK|META)$/.test(el.tagName))continue;var b=el.getBoundingClientRect();if(b.width>=1&&b.height>=1&&b.right>r)r=b.right;}
+      r=Math.ceil(r);
+      if(r>=150&&r<=400&&d.documentElement.scrollWidth<=Math.max(r,302)){paper.style.width=r+'px';tk.style.width=r+'px';}
+      tk.style.height=(d.body.scrollHeight+24)+'px';
+    }catch(e){}});
     document.getElementById('btnPrint').addEventListener('click',async function(){
       msg.textContent='Imprimiendo...';
       try{

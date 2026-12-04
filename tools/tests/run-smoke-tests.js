@@ -8808,6 +8808,13 @@ if (/pay-cashlogy/.test(renderer) || /\.pay-cashlogy/.test(styles)) {
   ok("The per-row 'Cashlogy' button is gone from the pay window (single 'Confirmar Pago' button)");
 }
 
+// Previsualizacion de ticket (solo desarrollo): la hoja se ajusta al ancho real del ticket; con 302 px fijos el ticket quedaba pegado a la izquierda (4-dic-2026).
+mustContain(
+  main,
+  "La hoja se ajusta al ancho REAL del ticket",
+  "The dev ticket preview sizes its paper to the real ticket width, so the white margin is the same on both sides",
+);
+
 // App de camareros (Android): la comanda debe imprimirse sola cuando el poll
 // remoto de aparcados detecta cambios en una mesa, no solo cuando se guarda
 // localmente en este mismo TPV (maybeAutoPrintComandaOnSave).
