@@ -1675,7 +1675,7 @@ console.log(
 // verdad) espera a la red, igual que ya hacia ensurePaySeriesLoaded con
 // las series.
 {
-  const idx = renderer.indexOf("async function openPayModal(total) {");
+  const idx = renderer.indexOf("async function openPayModal(total, opts = {}) {");
   const closeIdx = idx >= 0 ? renderer.indexOf("\nasync function ", idx + 10) : -1;
   const scoped = idx >= 0 && closeIdx >= 0 ? renderer.slice(idx, closeIdx) : "";
   if (
@@ -1936,7 +1936,7 @@ mustContain(
 );
 
 {
-  const fnStart = renderer.indexOf("async function onPayButtonClick()");
+  const fnStart = renderer.indexOf("async function onPayButtonClick(payOpts = {})");
   const fnBody = fnStart >= 0 ? renderer.slice(fnStart, fnStart + 7500) : "";
 
   if (fnStart < 0) {
@@ -2604,7 +2604,7 @@ mustContain(
   }
 }
 {
-  const idx = renderer.indexOf("async function onPayButtonClick()");
+  const idx = renderer.indexOf("async function onPayButtonClick(payOpts = {})");
   const endIdx = idx >= 0 ? renderer.indexOf("const totalCart = round2(getCartTotal(cart));", idx) : -1;
   const scoped = idx >= 0 && endIdx >= 0 ? renderer.slice(idx, endIdx) : "";
   if (scoped.includes("await activeCustomerTariffReadyPromise;")) {
@@ -2770,7 +2770,7 @@ mustContain(
 }
 
 {
-  const idx = renderer.indexOf("async function onPayButtonClick()");
+  const idx = renderer.indexOf("async function onPayButtonClick(payOpts = {})");
   const endIdx = idx >= 0 ? renderer.indexOf("logFeatureInfo(\"COBRO\", \"inicio\"", idx) : -1;
   const scoped = idx >= 0 && endIdx >= 0 ? renderer.slice(idx, endIdx) : "";
   if (
@@ -2804,7 +2804,7 @@ mustContain(
 );
 
 {
-  const idx = renderer.indexOf("paySaveBtn.onclick = () => {");
+  const idx = renderer.indexOf("const finishPay = () => {");
   const endIdx = idx >= 0 ? renderer.indexOf("const selectedSerie =", idx) : -1;
   const scoped = idx >= 0 && endIdx >= 0 ? renderer.slice(idx, endIdx) : "";
   if (
@@ -3195,7 +3195,7 @@ mustContain(
   }
 }
 {
-  const idx = renderer.indexOf("async function onPayButtonClick() {");
+  const idx = renderer.indexOf("async function onPayButtonClick(payOpts = {}) {");
   const closeIdx = idx >= 0 ? renderer.indexOf("const ticketPayload = buildTicketPayloadFromCart();", idx) : -1;
   const scoped = idx >= 0 && closeIdx >= 0 ? renderer.slice(idx, closeIdx) : "";
   if (scoped.includes("await ensureActiveCustomerTariffMatchesSelection();")) {
@@ -3800,7 +3800,7 @@ mustContain(
   // de vaciar el carrito para el siguiente cliente, y devolver el control
   // enseguida (return), en vez de esperar (await) a que la fase 2 termine --
   // si no, "encolar en segundo plano" no seria real.
-  const idx = renderer.indexOf("async function onPayButtonClick() {");
+  const idx = renderer.indexOf("async function onPayButtonClick(payOpts = {}) {");
   const endIdx = idx >= 0 ? renderer.indexOf("async function processConfirmedSale(ctx) {", idx) : -1;
   const scoped = idx >= 0 && endIdx > idx ? renderer.slice(idx, endIdx) : "";
 
@@ -3975,7 +3975,7 @@ mustContain(
 }
 
 {
-  const idx = renderer.indexOf("async function openPayModal(total) {");
+  const idx = renderer.indexOf("async function openPayModal(total, opts = {}) {");
   const endIdx = idx >= 0 ? renderer.indexOf("payModalState.formas = (formas || [])", idx) : -1;
   const scoped = idx >= 0 && endIdx > idx ? renderer.slice(idx, endIdx) : "";
 
@@ -4120,7 +4120,7 @@ mustContain(
   "'Cobrar' gets a visually distinct color (not the normal green, not the normal disabled gray) in the needs-agent state",
 );
 {
-  const idx = renderer.indexOf("payBtn.onclick = async () => {");
+  const idx = renderer.indexOf("async function handlePayButtonPress(payOpts) {");
   const scoped = idx >= 0 ? renderer.slice(idx, idx + 300) : "";
   if (
     scoped.includes("if (payButtonNeedsAgentAssignment()) {") &&
@@ -5304,7 +5304,7 @@ mustContain(
 );
 
 {
-  const idx = renderer.indexOf("async function onPayButtonClick()");
+  const idx = renderer.indexOf("async function onPayButtonClick(payOpts = {})");
   const endIdx = idx >= 0 ? renderer.indexOf("window.__POSTPAY_PENDING__ = null;", idx) : -1;
   const scoped = idx >= 0 && endIdx >= 0 ? renderer.slice(idx, endIdx) : "";
   if (
@@ -8768,11 +8768,45 @@ mustContain(
   "if (!sameFormas) {",
   "The connectivity check only re-renders the pay rows when the payment methods actually changed (a rebuild mid-charge detached the Cashlogy row)",
 );
+
+// Cobro en un paso (4-dic-2026, jefe + Ochoa): «Confirmar Pago» es el unico boton, apagado hasta llegar al total (todos los clientes);
+// con el cajon automatico conectado la maquina cobra SOLO la parte de efectivo y «Cobrar» se parte en «Efectivo» / «Tarjeta / otros».
+// Prueba de comportamiento: run-cashlogy-pay-flow.js (bateria, standard).
 mustContain(
   renderer,
-  'const liveInp = payMethodsList.querySelector(`.pay-amount[data-codpago="${cod}"]`);',
-  "After a Cashlogy charge the amount goes into the LIVE amount box of that payment method, not into a possibly detached row",
+  "paySaveBtn.disabled = a.paidC < a.totalC;",
+  "'Confirmar Pago' stays disabled until the amounts typed across all payment methods reach the total",
 );
+mustContain(
+  renderer,
+  "const cashDueC = Math.min(cashGivenC, Math.max(0, totalC - nonCashSumC));",
+  "The Cashlogy only charges the cash part actually due (typed cash without the change; card amounts never go to the machine)",
+);
+mustContain(
+  renderer,
+  "if (!cashlogyCompany) return finishPay();",
+  "Companies without a Cashlogy confirm the payment through the usual synchronous path (no awaits added)",
+);
+mustContain(
+  renderer,
+  "payCashBtn.onclick = () => handlePayButtonPress({ quickCashlogy: true });",
+  "The cart 'Efectivo' button (only shown with the Cashlogy connected) starts the quick cash charge",
+);
+mustContain(
+  index,
+  'id="payCashBtn"',
+  "The cart has the 'Efectivo' quick-charge button for the Cashlogy split",
+);
+mustContain(
+  styles,
+  ".cart-action-grid.cashlogy-split #payCashBtn",
+  "The 'Efectivo' button is only laid out when the cart grid has the cashlogy-split class",
+);
+if (/pay-cashlogy/.test(renderer) || /\.pay-cashlogy/.test(styles)) {
+  fail("The per-row 'Cashlogy' button is gone from the pay window (single 'Confirmar Pago' button)");
+} else {
+  ok("The per-row 'Cashlogy' button is gone from the pay window (single 'Confirmar Pago' button)");
+}
 
 // App de camareros (Android): la comanda debe imprimirse sola cuando el poll
 // remoto de aparcados detecta cambios en una mesa, no solo cuando se guarda
@@ -10934,7 +10968,7 @@ console.log("\n[SMOKE] Checking 2026-10-28 el vigilante de Cobrar no cuenta el t
 if (
   renderer.includes("const armPayWatchdog = () => {") &&
   renderer.includes("const waitForPerson = async (fn) => {") &&
-  renderer.includes("const payResult = await waitForPerson(() => openPayModal(totalCart));") &&
+  /const payResult = await waitForPerson\(\(\) =>\s*openPayModal\(totalCart, \{ quickCashlogy: !!payOpts\?\.quickCashlogy \}\),?\s*\);/.test(renderer) &&
   renderer.includes("const proceedAnyway = await waitForPerson(() =>") &&
   (renderer.match(/await waitForPerson\(\(\) =>\s*requireAssignedAgentOrBlock/g) || []).length >= 2 &&
   !renderer.includes("const payResult = await openPayModal(totalCart);")

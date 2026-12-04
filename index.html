@@ -596,7 +596,11 @@
           <span id="parkedCountBadge" class="cart-badge">0</span>
         </button>
 
-        <!-- Derecha: Cobrar ocupa 2 filas -->
+        <!-- Derecha: Cobrar ocupa 2 filas. Con el cajon automatico (Cashlogy) conectado se parte en dos:
+             «Efectivo» arriba (la maquina cobra y la venta se completa sola) y «Tarjeta / otros» abajo. -->
+        <button id="payCashBtn" class="cart-btn cart-btn-pay cart-btn-pay-cash">
+          Efectivo
+        </button>
         <button id="payBtn" class="cart-btn cart-btn-pay cart-btn-pay-tall">
           Cobrar
         </button>
@@ -1881,6 +1885,14 @@
                 class="pay-btn pay-btn-blue"
               >
                 🧾 Abrir cajón
+              </button>
+              <!-- Solo aparece si un cobro del cajon automatico (Cashlogy) falla o se cancela en esta ventana -->
+              <button
+                type="button"
+                id="payCashManualBtn"
+                class="pay-btn pay-cash-manual hidden"
+              >
+                Cobrar el efectivo a mano
               </button>
             </div>
           </div>

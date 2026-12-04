@@ -8657,7 +8657,79 @@ function payButtonNeedsAgentAssignment() {
   );
 }
 
+// ===== Cajon automatico (Cashlogy): cobro en un paso (4-dic-2026, peticion del jefe y de Confiteria Ochoa) =====
+// Con el cajon conectado, «Cobrar» se parte en dos: «Efectivo» (la maquina cobra el total y la venta se completa sola) y
+// «Tarjeta / otros» (la ventana de cobro de siempre; ahi «Confirmar Pago» manda a la maquina SOLO la parte de efectivo).
+// var (no let): updatePayButtonEnabledState puede ejecutarse durante la carga, antes de llegar a esta linea.
+var CASHLOGY_READY_FLAG = false;
+var cashlogyReadyCheckedAt = 0;
+
+function setCashlogyReadyFlag(ready) {
+  const next = !!ready;
+  if (next === CASHLOGY_READY_FLAG) return;
+  CASHLOGY_READY_FLAG = next;
+  try {
+    syncCashlogyPayButtons();
+  } catch {}
+  try {
+    refreshPaySaveButton();
+    refreshPayCashManualButton();
+  } catch {}
+}
+
+// Pregunta al gestor del cajon si esta listo (empresa permitida + encendido + conectado). Las empresas sin cajon no hacen
+// ninguna llamada: isCashlogyAvailableForCompany() corta antes. Como mucho una consulta cada 3 s salvo que se fuerce.
+function refreshCashlogyReadyFlag(force) {
+  // El limite de 3 s va ANTES de todo: esta funcion se llama en cada repintado del boton de cobro y mirar la empresa lee la configuracion guardada.
+  const now = Date.now();
+  if (!force && now - (cashlogyReadyCheckedAt || 0) < 3000) return;
+  cashlogyReadyCheckedAt = now;
+  const api = window.TPV_CASHLOGY_PAYMENT;
+  let allowed = false;
+  try {
+    allowed = !!api?.isCashlogyAvailableForCompany?.();
+  } catch {}
+  if (!allowed) {
+    setCashlogyReadyFlag(false);
+    return;
+  }
+  Promise.resolve(api.isCashlogyReady?.())
+    .then((r) => setCashlogyReadyFlag(r))
+    .catch(() => {});
+}
+// cashlogy-payment-ui.js avisa aqui cuando el cajon conecta o se desconecta.
+window.onCashlogyReadyChanged = () => refreshCashlogyReadyFlag(true);
+
+function syncCashlogyPayButtons() {
+  const btn = document.getElementById("payBtn");
+  const cashBtn = document.getElementById("payCashBtn");
+  const grid = document.getElementById("cartActionGrid");
+  if (!btn || !cashBtn || !grid) return;
+  // Sin partir: falta agente (el boton dice «Asignar agente») o hay un pedido de Mesas abierto (el hueco es de una sola fila).
+  const split =
+    !!CASHLOGY_READY_FLAG &&
+    !btn.classList.contains("cart-btn-pay-needs-agent") &&
+    !grid.classList.contains("has-open-ticket");
+  grid.classList.toggle("cashlogy-split", split);
+  if (!split) {
+    // El cajon se ha desconectado (o se ha abierto un pedido de Mesas) con el boton partido: vuelve a decir «Cobrar».
+    if (btn.textContent.trim() === "Tarjeta / otros") btn.textContent = "Cobrar";
+    return;
+  }
+  cashBtn.disabled = btn.disabled;
+  cashBtn.title = btn.disabled ? btn.title : "Cobrar todo en efectivo con el Cashlogy";
+  if (btn.textContent.trim() === "Cobrar") btn.textContent = "Tarjeta / otros";
+}
+
 function updatePayButtonEnabledState() {
+  updatePayButtonEnabledStateCore();
+  try {
+    refreshCashlogyReadyFlag(false);
+    syncCashlogyPayButtons();
+  } catch {}
+}
+
+function updatePayButtonEnabledStateCore() {
   const btn = document.getElementById("payBtn");
   if (!btn) return;
 
@@ -15901,6 +15973,8 @@ function syncCashClosedUiState() {
     if (parkBtn) parkBtn.disabled = true;
     const payBtnEl = document.getElementById("payBtn");
     if (payBtnEl) payBtnEl.disabled = true;
+    const payCashBtnEl = document.getElementById("payCashBtn");
+    if (payCashBtnEl) payCashBtnEl.disabled = true;
   } else {
     // No pisar la lógica real de estado (carrito/agent/login).
     refreshAgentGuardUI?.();
@@ -50306,7 +50380,7 @@ async function parkFailedSaleForRetry(
   }
 }
 
-async function onPayButtonClick() {
+async function onPayButtonClick(payOpts = {}) {
   const requestId = createRequestId("PAY");
 
   let cartSnapshot = [];
@@ -50513,7 +50587,10 @@ async function onPayButtonClick() {
     }
 
     // 1) Modal cobro
-    const payResult = await waitForPerson(() => openPayModal(totalCart));
+    // quickCashlogy: boton «Efectivo» del carrito con el cajon automatico conectado (la ventana se abre ya cobrando en la maquina).
+    const payResult = await waitForPerson(() =>
+      openPayModal(totalCart, { quickCashlogy: !!payOpts?.quickCashlogy }),
+    );
     if (!payResult) {
       logFeatureInfo("COBRO", "cancelado-usuario", {
         requestId,
@@ -52385,21 +52462,27 @@ if (clearBtn) {
 // ===== [08] UI venta: boton cobrar =====
 const payBtn = document.getElementById("payBtn");
 const cartActionGridEl = document.getElementById("cartActionGrid");
+async function handlePayButtonPress(payOpts) {
+  if (isParkingNow || isClearingCartNow || isPayingNow) return;
+  if (payButtonNeedsAgentAssignment()) {
+    requireAssignedAgentOrBlock({ showModal: true });
+    return;
+  }
+  // Encargos: el carrito es el de un encargo que se esta editando (js/tpv/encargos.js)
+  if (window.TPV_ENCARGOS?.isEditing?.()) {
+    toast("Estás editando un encargo: guarda o descarta los cambios antes de cobrar.", "warn", "Encargos");
+    return;
+  }
+  if (!(await confirmDespiteOtherDeviceDraft("cobrar"))) return;
+  onPayButtonClick(payOpts || {});
+}
 if (payBtn) {
-  payBtn.onclick = async () => {
-    if (isParkingNow || isClearingCartNow || isPayingNow) return;
-    if (payButtonNeedsAgentAssignment()) {
-      requireAssignedAgentOrBlock({ showModal: true });
-      return;
-    }
-    // Encargos: el carrito es el de un encargo que se esta editando (js/tpv/encargos.js)
-    if (window.TPV_ENCARGOS?.isEditing?.()) {
-      toast("Estás editando un encargo: guarda o descarta los cambios antes de cobrar.", "warn", "Encargos");
-      return;
-    }
-    if (!(await confirmDespiteOtherDeviceDraft("cobrar"))) return;
-    onPayButtonClick();
-  };
+  payBtn.onclick = () => handlePayButtonPress();
+}
+// «Efectivo»: solo se ve con el cajon automatico conectado (clase cashlogy-split de la botonera).
+const payCashBtn = document.getElementById("payCashBtn");
+if (payCashBtn) {
+  payCashBtn.onclick = () => handlePayButtonPress({ quickCashlogy: true });
 }
 
 const preprintTicketBtn = document.getElementById("preprintTicketBtn");
@@ -52861,6 +52944,9 @@ function refreshPayAndPreprintLayout() {
   if (parkBtnEl) {
     parkBtnEl.classList.toggle("hidden", replaceParkWithPreprint);
   }
+  try {
+    syncCashlogyPayButtons();
+  } catch {}
 }
 
 // Peticion real de cliente vía Sergi (2026-09-30): "no deberia hacer falta
@@ -56768,7 +56854,16 @@ let payModalState = {
   // Efectivo (en centimos) que el cajon automatico ya ha cobrado en ESTA ventana de cobro. Evita cobrar dos veces
   // la misma venta si se pulsa otra vez el boton, y avisa si se cierra la ventana con dinero ya dentro de la maquina.
   cashlogyCents: 0,
+  // La maquina esta cobrando ahora mismo (ventana bloqueada, no se puede cancelar desde el TPV).
+  cashlogyBusy: false,
+  // Un cobro de la maquina fallo o se cancelo en esta ventana: se ofrece «Cobrar el efectivo a mano».
+  cashlogyFailed: false,
+  // El cajero ha elegido cobrar el efectivo a mano (maquina averiada o sin cambio) en esta ventana.
+  cashManual: false,
+  // Identifica cada apertura de la ventana: un cobro que termina tarde no puede confirmar una ventana abierta despues.
+  openToken: null,
 };
+const payCashManualBtn = document.getElementById("payCashManualBtn");
 let PAY_SERIES_CACHE = [];
 
 // utilidades € (sin romper tus eur())
@@ -57070,6 +57165,185 @@ function renderPayHeaderTotals() {
   const absC = Math.abs(diffC);
 
   if (payChangeBig) payChangeBig.textContent = sign + centsToEuro2es(absC);
+
+  refreshPaySaveButton();
+}
+
+// ===== Ventana de cobro: «Confirmar Pago» es el unico boton (4-dic-2026, peticion del jefe) =====
+// Reparto de lo tecleado. cashDueC = la parte de efectivo que de verdad hay que cobrar (lo tecleado en efectivo SIN el cambio).
+function computePayAmounts() {
+  const totalC = payModalState.totalCents || 0;
+  let cashGivenC = 0;
+  let nonCashSumC = 0;
+  for (const fp of payModalState.formas || []) {
+    const c = euroStrToCents(payModalState.values[fp.codpago] || "");
+    if (c <= 0) continue;
+    if (isCashPago({ codpago: fp.codpago, descripcion: fp.descripcion })) cashGivenC += c;
+    else nonCashSumC += c;
+  }
+  const cashDueC = Math.min(cashGivenC, Math.max(0, totalC - nonCashSumC));
+  return { totalC, cashGivenC, nonCashSumC, paidC: cashGivenC + nonCashSumC, cashDueC };
+}
+
+// Centimos que cobrara el cajon automatico al pulsar «Confirmar Pago» (0 = no interviene): solo la parte de efectivo. Lo pagado con
+// tarjeta u otra forma ya se cobro fuera (datafono) y aqui solo se anota. Si la maquina ya cobro en esta ventana, no vuelve a cobrar.
+function cashlogyChargeCentsForPay() {
+  if (!CASHLOGY_READY_FLAG || payModalState.cashManual || payModalState.cashlogyCents > 0) return 0;
+  const a = computePayAmounts();
+  if (a.totalC <= 0 || a.paidC < a.totalC) return 0;
+  return a.cashDueC;
+}
+
+function setPaySaveLabel(main, sub) {
+  if (!paySaveBtn) return;
+  const key = `${main}|${sub || ""}`;
+  if (paySaveBtn.dataset.label === key) return;
+  paySaveBtn.dataset.label = key;
+  paySaveBtn.textContent = main;
+  if (sub) {
+    const el = document.createElement("span");
+    el.className = "pay-btn-sub";
+    el.textContent = sub;
+    paySaveBtn.appendChild(el);
+  }
+}
+
+// «Confirmar Pago» queda APAGADO hasta que lo puesto entre todas las formas de pago llega al total o lo supera (peticion de Sergi,
+// 4-dic-2026). Con el cajon automatico conectado dice ademas cuanto va a cobrar la maquina.
+function refreshPaySaveButton() {
+  if (!paySaveBtn) return;
+  if (payModalState.cashlogyBusy) {
+    paySaveBtn.disabled = true;
+    return;
+  }
+  const a = computePayAmounts();
+  if (a.totalC === 0) {
+    paySaveBtn.disabled = false; // ticket gratuito: se confirma sin importes
+    return;
+  }
+  paySaveBtn.disabled = a.paidC < a.totalC;
+  const machineC = cashlogyChargeCentsForPay();
+  let sub = "";
+  if (machineC > 0) sub = `Cashlogy cobra ${centsToEuro2es(machineC)}`;
+  else if (payModalState.cashManual && CASHLOGY_READY_FLAG && a.cashDueC > 0) sub = "Efectivo a mano";
+  setPaySaveLabel("Confirmar Pago", sub);
+}
+
+function setPayModalFrozen(frozen) {
+  const keypadEl = payOverlay ? payOverlay.querySelector(".pay-keypad") : null;
+  if (payMethodsList) payMethodsList.classList.toggle("pay-frozen", !!frozen);
+  if (keypadEl) keypadEl.classList.toggle("pay-frozen", !!frozen);
+  // «Cancelar» se ve atenuado mientras la maquina cobra (si se pulsa, explica que se cancela en la maquina).
+  if (payCancelBtn) payCancelBtn.classList.toggle("pay-btn-dimmed", !!frozen);
+}
+
+// Salida por si la maquina esta conectada pero no puede cobrar (atasco, sin cambio): solo aparece despues de un cobro fallido o cancelado.
+function refreshPayCashManualButton() {
+  if (!payCashManualBtn) return;
+  const show = !!payModalState.cashlogyFailed && !!CASHLOGY_READY_FLAG && !(payModalState.cashlogyCents > 0);
+  payCashManualBtn.classList.toggle("hidden", !show);
+  payCashManualBtn.textContent = payModalState.cashManual
+    ? "✓ Efectivo a mano · volver al Cashlogy"
+    : "Cobrar el efectivo a mano";
+}
+if (payCashManualBtn) {
+  payCashManualBtn.onclick = () => {
+    if (payModalState.cashlogyBusy) return;
+    payModalState.cashManual = !payModalState.cashManual;
+    if (payModalState.cashManual) {
+      try {
+        reportClientEvent("cobro", "cashlogy-efectivo-a-mano", "el cajero elige cobrar el efectivo a mano con el cajon conectado", { total: (payModalState.totalCents || 0) / 100 }, "warning", { trail: true });
+      } catch {}
+    }
+    setPayError("");
+    refreshPayCashManualButton();
+    refreshPaySaveButton();
+  };
+}
+
+// La maquina cobra machineC centimos. Devuelve true si la venta puede completarse sola (cobrado EXACTO). Mientras cobra, la ventana queda
+// bloqueada: el cobro solo se puede cancelar en la pantalla de la maquina (CashlogyConnector no admite cancelarlo desde el TPV).
+async function chargeCashWithCashlogyForPay(machineC) {
+  const api = window.TPV_CASHLOGY_PAYMENT;
+  payModalState.cashlogyBusy = true;
+  setPayError("");
+  setPayModalFrozen(true);
+  if (paySaveBtn) {
+    paySaveBtn.disabled = true;
+    paySaveBtn.classList.add("pay-btn-waiting");
+  }
+  setPaySaveLabel("Esperando al Cashlogy…", centsToEuro2es(machineC));
+
+  let collected = null;
+  try {
+    collected = await api?.chargeViaCashlogy?.(fromCents(machineC));
+  } catch {
+    collected = null;
+  } finally {
+    payModalState.cashlogyBusy = false;
+    setPayModalFrozen(false);
+    if (paySaveBtn) paySaveBtn.classList.remove("pay-btn-waiting");
+  }
+
+  // La ventana de cobro se cerro MIENTRAS la maquina cobraba: el dinero esta dentro y no habra venta. Se avisa con el importe.
+  // OJO (4-dic-2026, Ochoa): se mira SOLO si la ventana esta oculta, nunca si una fila concreta sigue en pantalla: el TPV reconstruye
+  // las filas de pago de la ventana abierta y una fila vieja deja de estar en el DOM aunque la ventana siga abierta.
+  if (payOverlay.classList.contains("hidden")) {
+    if (collected != null) {
+      const c = (toCents(collected) / 100).toFixed(2).replace(".", ",");
+      toast(`Se cobraron ${c} € en el cajón automático pero la ventana de cobro ya estaba cerrada y la venta no se ha completado. Devuelve ese dinero desde la máquina o vuelve a cobrar la venta.`, "error", "Cajón automático");
+      try { reportClientEvent("cobro", "cashlogy-cobro-sin-venta", `cobro de ${c} EUR en el cajon con la ventana de cobro ya cerrada`, { cents: toCents(collected) }, "warning", { trail: true }); } catch {}
+    }
+    return false;
+  }
+
+  if (collected == null) {
+    // Cancelado en la maquina o error: chargeViaCashlogy ya ha avisado del motivo (y del dinero que se haya quedado dentro, si lo hay).
+    payModalState.cashlogyFailed = true;
+    refreshPayCashManualButton();
+    setPayError("El Cashlogy no ha cobrado esta venta (mira el aviso). Puedes volver a pulsar «Confirmar Pago», usar otra forma de pago o cobrar el efectivo a mano.");
+    refreshPaySaveButton();
+    return false;
+  }
+
+  const netC = toCents(collected);
+  payModalState.cashlogyCents = netC;
+  // Se anota lo que el cliente ENTREGO (10), no solo el neto (7): el cambio (3) lo calcula el cobro como siempre y el ticket y la
+  // factura dicen "entregado 10 / cambio 3". El cajon ya devolvio ese cambio fisicamente: se recuerda para avisarlo en el panel post-pago.
+  let filledC = netC;
+  try {
+    const lc = api?.getLastCharge?.();
+    if (lc && Date.now() - lc.at < 30000 && Math.abs(toCents(lc.net) - filledC) <= 1 && toCents(lc.given) > filledC && toCents(lc.returned) > 0) {
+      filledC = toCents(lc.given);
+      window.__CASHLOGY_CHANGE_RETURNED__ = { cambio: lc.returned, at: Date.now() };
+    } else {
+      window.__CASHLOGY_CHANGE_RETURNED__ = null;
+    }
+  } catch {}
+
+  // Todo el efectivo queda en UNA forma de pago de efectivo (la que tenia importe), con lo que la maquina ha recibido de verdad.
+  const cashFormas = (payModalState.formas || []).filter((fp) =>
+    isCashPago({ codpago: fp.codpago, descripcion: fp.descripcion }),
+  );
+  const target =
+    cashFormas.find((fp) => euroStrToCents(payModalState.values[fp.codpago] || "") > 0) ||
+    cashFormas[0] ||
+    null;
+  for (const fp of cashFormas) payModalState.values[fp.codpago] = "";
+  if (target) payModalState.values[target.codpago] = centsToEuro2(filledC);
+  renderPayMethods(); // repinta las cajas de importe VIVAS y recalcula el boton
+
+  if (Math.abs(netC - machineC) <= 1) {
+    try {
+      const a = computePayAmounts();
+      reportClientEvent("cobro", "cashlogy-confirmacion-automatica", `venta confirmada sola tras cobrar ${(netC / 100).toFixed(2).replace(".", ",")} EUR en el cajon`, { cents: netC, needed: machineC, otros: a.nonCashSumC }, "info", { trail: true });
+    } catch {}
+    return true;
+  }
+
+  // La maquina cobro menos de lo pedido: se deja puesto lo cobrado y decide el cajero.
+  setPayError(`El Cashlogy ha cobrado ${centsToEuro2es(netC)} de ${centsToEuro2es(machineC)}. Completa lo que falta con otra forma de pago y pulsa «Confirmar Pago».`);
+  return false;
 }
 
 function renderPayMethods() {
@@ -57147,107 +57421,6 @@ function renderPayMethods() {
       setPayError("");
     });
 
-    // Cajón automático (Cashlogy): solo en filas de efectivo, y solo si el
-    // terminal lo tiene configurado y conectado (ver
-    // js/tpv/cashlogy/cashlogy-payment-ui.js, mismo patrón que
-    // window.TPV_SCALE_CART para la báscula). Rellena el importe como si el
-    // cajero lo hubiera tecleado a mano tras cobrar; no cambia nada del
-    // cálculo de cambio/pagos que sigue debajo.
-    const cashlogyBtn = document.createElement("button");
-    cashlogyBtn.className = "pay-cashlogy";
-    cashlogyBtn.type = "button";
-    // Se llama «Cashlogy» (no «Cajón») para no confundirlo con el cajón portamonedas normal.
-    cashlogyBtn.textContent = "Cashlogy";
-    cashlogyBtn.title = "Cobrar el efectivo con el cajón automático (Cashlogy)";
-    cashlogyBtn.style.display = "none";
-
-    if (isCashPago({ codpago: fp.codpago, descripcion: fp.descripcion })) {
-      // Marca de fila de efectivo: permite que cashlogy-payment-ui.js muestre u
-      // oculte el botón en vivo si el cajón conecta o se desconecta con la
-      // ventana de cobro ya abierta (no solo al abrirla).
-      cashlogyBtn.dataset.cash = "1";
-      window.TPV_CASHLOGY_PAYMENT?.isCashlogyReady?.().then((ready) => {
-        if (!ready) return;
-        cashlogyBtn.style.display = "";
-        // 5ª columna solo cuando el botón realmente se muestra -- una fila
-        // normal (sin Cashlogy) conserva su rejilla de 4 columnas de siempre.
-        row.classList.add("pay-method-row--cashlogy");
-      });
-
-      cashlogyBtn.addEventListener("click", async () => {
-        const cod = fp.codpago;
-        // Ya se cobro en la maquina en esta ventana: pulsar otra vez cobraria OTRA VEZ al cliente (el importe
-        // pendiente se recalcula con lo ya rellenado y salia lo mismo). Para otra cantidad: cerrar y reabrir el cobro.
-        if (payModalState.cashlogyCents > 0) {
-          toast(
-            `Ya se han cobrado ${(payModalState.cashlogyCents / 100).toFixed(2).replace(".", ",")} € con el cajón automático en esta venta. Si hay que cobrar otra cantidad, cierra el cobro y vuelve a abrirlo.`,
-            "warn",
-            "Cajón automático",
-          );
-          return;
-        }
-        const neededC =
-          remainingToPayCents() + euroStrToCents(payModalState.values[cod] || "");
-        if (neededC <= 0) return;
-
-        cashlogyBtn.disabled = true;
-        let collected = null;
-        try {
-          collected = await window.TPV_CASHLOGY_PAYMENT?.chargeViaCashlogy?.(
-            fromCents(neededC),
-          );
-        } finally {
-          cashlogyBtn.disabled = false;
-        }
-        if (collected == null) return;
-
-        // La ventana de cobro se cerro MIENTRAS la maquina cobraba: el dinero esta dentro y no habra venta. Se avisa con el importe.
-        // OJO (4-dic-2026, Ochoa): NO se mira si «row» sigue en pantalla. El TPV reconstruye las filas de pago de la ventana abierta
-        // (comprobacion de conexion cada ~10 s) y la fila vieja deja de estar en el DOM aunque la ventana siga abierta: se daba por
-        // cerrada, se avisaba «la venta no se ha completado» y la venta se quedaba sin importe puesto ni confirmacion.
-        if (payOverlay.classList.contains("hidden")) {
-          const c = (toCents(collected) / 100).toFixed(2).replace(".", ",");
-          toast(`Se cobraron ${c} € en el cajón automático pero la ventana de cobro ya estaba cerrada y la venta no se ha completado. Devuelve ese dinero desde la máquina o vuelve a cobrar la venta.`, "error", "Cajón automático");
-          try { reportClientEvent("cobro", "cashlogy-cobro-sin-venta", `cobro de ${c} EUR en el cajon con la ventana de cobro ya cerrada`, { cents: toCents(collected) }, "warning", { trail: true }); } catch {}
-          return;
-        }
-
-        payModalState.cashlogyCents = toCents(collected);
-        // Se rellena lo que el cliente ENTREGO (10), no solo el neto (7): el cambio (3) lo calcula el cobro como siempre y el ticket y la
-        // factura dicen "entregado 10 / cambio 3". El cajon ya devolvio ese cambio fisicamente: se recuerda para avisarlo en el panel post-pago.
-        let filledC = toCents(collected);
-        try {
-          const lc = window.TPV_CASHLOGY_PAYMENT?.getLastCharge?.();
-          if (lc && Date.now() - lc.at < 30000 && Math.abs(toCents(lc.net) - filledC) <= 1 && toCents(lc.given) > filledC && toCents(lc.returned) > 0) {
-            filledC = toCents(lc.given);
-            window.__CASHLOGY_CHANGE_RETURNED__ = { cambio: lc.returned, at: Date.now() };
-          } else {
-            window.__CASHLOGY_CHANGE_RETURNED__ = null;
-          }
-        } catch {}
-        payModalState.values[cod] = centsToEuro2(filledC);
-        // La caja de importe VIVA de esa forma de pago (la de «row» puede ser una vieja si las filas se reconstruyeron durante el cobro).
-        const liveInp = payMethodsList.querySelector(`.pay-amount[data-codpago="${cod}"]`);
-        if (liveInp) liveInp.value = payModalState.values[cod];
-        selectPayInput(cod);
-        clampNonCashValue(cod);
-        renderPayHeaderTotals();
-        setPayError("");
-
-        // Cobrado ENTERO en la maquina (peticion del jefe, 3-dic-2026): la venta se completa sola, sin que el cajero tenga que pulsar
-        // «Confirmar Pago». Si la maquina cobro menos (cliente que no completo), se deja el importe puesto y el cajero decide.
-        // (solo si es EXACTO: si la maquina se quedo con mas de lo pedido, hay cambio por devolver y lo decide el cajero)
-        if (Math.abs(toCents(collected) - neededC) <= 1) {
-          setTimeout(() => {
-            if (payOverlay.classList.contains("hidden")) return;
-            if (!paySaveBtn || paySaveBtn.disabled || typeof paySaveBtn.onclick !== "function") return;
-            try { reportClientEvent("cobro", "cashlogy-confirmacion-automatica", `venta confirmada sola tras cobrar ${(toCents(collected) / 100).toFixed(2).replace(".", ",")} EUR en el cajon`, { cents: toCents(collected), needed: neededC }, "info", { trail: true }); } catch {}
-            paySaveBtn.onclick();
-          }, 600); // un instante para que el cajero vea el importe puesto
-        }
-      });
-    }
-
     const trashBtn = document.createElement("button");
     trashBtn.className = "pay-trash";
     trashBtn.type = "button";
@@ -57265,7 +57438,6 @@ function renderPayMethods() {
     row.appendChild(pill);
     row.appendChild(inp);
     row.appendChild(maxBtn);
-    row.appendChild(cashlogyBtn);
     row.appendChild(trashBtn);
 
     payMethodsList.appendChild(row);
@@ -57512,7 +57684,7 @@ function bindPayKeypadOnce() {
 }
 
 // ===== [09] Modal cobrar: flujo principal =====
-async function openPayModal(total) {
+async function openPayModal(total, opts = {}) {
   if (!payOverlay) throw new Error("Falta #payOverlay en index.html");
 
   // bind 1 vez (clave para evitar “se me duplica”)
@@ -57522,6 +57694,13 @@ async function openPayModal(total) {
   payModalState.totalCents = toCents(total);
   payModalState.values = {};
   payModalState.selectedCodpago = null;
+  payModalState.cashlogyBusy = false;
+  payModalState.cashlogyFailed = false;
+  payModalState.cashManual = false;
+  const openToken = {};
+  payModalState.openToken = openToken;
+  refreshPayCashManualButton();
+  refreshCashlogyReadyFlag(true);
   payModalState.cashlogyCents = 0;
 
   // Ticket a 0€ (descuento 100% / precio editado a 0): no hay importe que
@@ -57536,6 +57715,8 @@ async function openPayModal(total) {
       ? "Confirmar ticket gratuito"
       : "Confirmar Pago";
     paySaveBtn.classList.toggle("pay-btn-free", isFreeTicket);
+    paySaveBtn.classList.remove("pay-btn-waiting");
+    delete paySaveBtn.dataset.label;
   }
 
   // Feedback de cliente real: el modal de cobro no se hacia visible hasta
@@ -57614,7 +57795,7 @@ async function openPayModal(total) {
   }
 
   payOverlay.classList.remove("hidden");
-  if (paySaveBtn) paySaveBtn.disabled = false;
+  refreshPaySaveButton();
 
   return await new Promise((resolve) => {
     const closeModal = () => {
@@ -57628,6 +57809,11 @@ async function openPayModal(total) {
     };
 
     const cancel = () => {
+      // La maquina esta cobrando: cerrar ahora dejaria dinero dentro sin venta. Solo se cancela en la pantalla de la maquina.
+      if (payModalState.cashlogyBusy) {
+        toast("El Cashlogy está cobrando. Para cancelar el cobro, pulsa CANCELAR en la pantalla de la máquina.", "warn", "Cajón automático");
+        return;
+      }
       if (paySaveBtn) paySaveBtn.disabled = false;
       // Dinero ya cobrado en el cajon automatico y venta sin completar: la maquina se queda con el.
       if (payModalState.cashlogyCents > 0) {
@@ -57651,7 +57837,8 @@ async function openPayModal(total) {
     if (payCancelBtn) payCancelBtn.onclick = cancel;
 
     if (paySaveBtn) {
-      paySaveBtn.onclick = () => {
+      // Cierra el cobro con lo que hay tecleado (validaciones, reparto, cambio, panel post-pago). Lo llama «Confirmar Pago».
+      const finishPay = () => {
         setPayError("");
 
         const totalC = payModalState.totalCents || 0;
@@ -57831,6 +58018,61 @@ async function openPayModal(total) {
         closeModal();
         resolve(result);
       };
+
+      // «Confirmar Pago»: sin cajon automatico, lo de siempre. Con el cajon conectado, la maquina cobra antes la parte de efectivo
+      // y, si la cobra exacta, la venta se completa sola.
+      let confirming = false;
+      paySaveBtn.onclick = async () => {
+        if (confirming || payModalState.cashlogyBusy) return;
+        const cashApi = window.TPV_CASHLOGY_PAYMENT;
+        let cashlogyCompany = false;
+        try {
+          cashlogyCompany = !!cashApi?.isCashlogyAvailableForCompany?.();
+        } catch {}
+        // Empresas sin cajon automatico (todas menos las permitidas): camino de siempre, sin ninguna espera.
+        if (!cashlogyCompany) return finishPay();
+
+        confirming = true;
+        try {
+          try {
+            setCashlogyReadyFlag(await cashApi.isCashlogyReady());
+          } catch {}
+          if (payModalState.openToken !== openToken || payOverlay.classList.contains("hidden")) return;
+          const machineC = cashlogyChargeCentsForPay();
+          if (!(machineC > 0)) return finishPay();
+          const done = await chargeCashWithCashlogyForPay(machineC);
+          if (payModalState.openToken !== openToken) return;
+          if (done) finishPay();
+        } finally {
+          confirming = false;
+        }
+      };
+
+      // Boton «Efectivo» del carrito: todo en efectivo y la maquina empieza a cobrar sin tocar nada mas. Si en este instante el cajon
+      // no esta listo, NO se confirma nada solo: la ventana se queda abierta con el importe puesto y decide el cajero.
+      if (opts?.quickCashlogy && !isFreeTicket) {
+        const quickFp = payCashForma(payModalState.selectedCodpago);
+        if (quickFp) {
+          payModalState.values[quickFp.codpago] = centsToEuro2(payModalState.totalCents);
+          payModalState.selectedCodpago = quickFp.codpago;
+          renderPayMethods();
+          setTimeout(async () => {
+            const stale = () => payModalState.openToken !== openToken || payOverlay.classList.contains("hidden");
+            if (stale()) return;
+            let ready = false;
+            try {
+              ready = !!(await window.TPV_CASHLOGY_PAYMENT?.isCashlogyReady?.());
+            } catch {}
+            setCashlogyReadyFlag(ready);
+            if (stale()) return;
+            if (ready && cashlogyChargeCentsForPay() > 0 && typeof paySaveBtn.onclick === "function") {
+              paySaveBtn.onclick();
+            } else {
+              setPayError("El Cashlogy no está conectado: revisa el cobro y pulsa «Confirmar Pago».");
+            }
+          }, 0);
+        }
+      }
     }
   });
 }

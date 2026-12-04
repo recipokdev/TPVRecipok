@@ -249,19 +249,15 @@
     });
   }
 
-  // La comprobación de renderPayMethods se hace al abrir la ventana de cobro. Si en ese
-  // momento el cajón aún no había conectado (arranque, reconexión), el botón se quedaba
-  // oculto hasta cerrar y volver a abrir el cobro. Aquí se sigue el estado en vivo y se
-  // muestra u oculta en las filas de efectivo (las que renderer.js marca con data-cash).
+  // El cajon conecta o se desconecta (arranque, reconexion) con el TPV ya abierto: se avisa a renderer.js para que
+  // parta o junte el boton de cobro del carrito («Efectivo» / «Tarjeta / otros») y ajuste «Confirmar Pago» si la
+  // ventana de cobro esta abierta. Desde el 4-dic-2026 ya no hay boton «Cashlogy» en la fila de efectivo.
   let lastReady = null;
   let surfacedOnConnect = false;
   function applyReadyToOpenDialog(ready) {
-    document.querySelectorAll(".pay-method-row").forEach((row) => {
-      const btn = row.querySelector('.pay-cashlogy[data-cash="1"]');
-      if (!btn) return;
-      btn.style.display = ready ? "" : "none";
-      row.classList.toggle("pay-method-row--cashlogy", ready);
-    });
+    try {
+      window.onCashlogyReadyChanged?.(ready);
+    } catch (_) {}
   }
 
   // Cobro que la maquina termino DESPUES de que el TPV dejara de esperar (cliente lento) o cuya conexion se

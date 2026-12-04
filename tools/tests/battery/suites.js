@@ -320,9 +320,9 @@ const SUITES = [
     args: ["tools/tests/run-summary-web-orders.js"], timeoutMs: 200000,
   },
   {
-    id: "cashlogy-cobro-filas-reconstruidas", area: B, level: "standard", title: "Cashlogy: el cobro se completa solo aunque el cliente tarde en meter el dinero",
-    what: "Fallo real de Confitería Ochoa (4-dic-2026): con la ventana de cobro abierta, el TPV reconstruía las filas de pago en cada comprobación de conexión (cada ~10 s); si el cliente tardaba en meter el dinero, al terminar el cobro del cajón automático el TPV creía que la ventana estaba cerrada, avisaba «la venta no se ha completado» y no ponía el importe ni confirmaba la venta. Con una máquina de mentira (sin red ni demo) se reconstruyen las filas a mitad del cobro y se comprueba que el importe queda puesto y la venta se confirma sola; y que si la ventana se cierra de verdad, se avisa y no se confirma nada.",
-    args: ["tools/tests/run-cashlogy-paymodal-rebuild.js"], timeoutMs: 200000,
+    id: "cashlogy-cobro-en-un-paso", area: B, level: "standard", title: "Cobro: «Confirmar Pago» apagado hasta llegar al total, y Cashlogy en un paso (efectivo solo, mixto y cobro rápido)",
+    what: "Con una máquina de mentira (sin red ni demo). Para todos los clientes: «Confirmar Pago» está apagado hasta que lo puesto entre todas las formas de pago llega al total o lo supera. Con el cajón automático conectado: ya no hay botón «Cashlogy» en la fila; «Confirmar Pago» dice cuánto cobrará la máquina y le manda SOLO la parte de efectivo (en un mixto de 10 € en efectivo + tarjeta, 10 €; con efectivo tecleado de más, solo el total); cobrado exacto, la venta se completa sola con sus formas de pago, el entregado y el cambio reales. Mientras la máquina cobra no se puede cerrar la ventana. Si el cobro se cancela en la máquina, la venta no se crea, se puede reintentar o «Cobrar el efectivo a mano». En el carrito «Cobrar» se parte en «Efectivo» (cobro rápido sin tocar nada más) y «Tarjeta / otros», y vuelve a ser un solo botón si el cajón se desconecta. Incluye el fallo real de Ochoa (4-dic-2026): las filas de pago reconstruidas a mitad del cobro ya no dan la ventana por cerrada.",
+    args: ["tools/tests/run-cashlogy-pay-flow.js"], timeoutMs: 220000,
   },
   {
     id: "mesas-boton-al-cargar", area: C, level: "full", demo: true, title: "Pulsar Mesas mientras el TPV todavía está cargando",
