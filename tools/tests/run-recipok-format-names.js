@@ -108,6 +108,14 @@ const server = https.createServer({ key: fs.readFileSync(path.join(FIX, "mock-ap
 
     // ---------- F1-F4: con /atributovalores disponible
     out.ok = await load();
+    // F6 el buscador de productos tambien encuentra un formato por su CODIGO (el de un ticket o albaran), con o sin guion
+    out.search = await win.evaluate(() => {
+      const run = (t) => { searchTerm = t; renderProducts(); return Array.from(document.getElementById("productsGrid").children).map((c) => c.textContent.replace(/\s+/g, " ").trim()); };
+      const r = {};
+      for (const t of ["f-1234", "F1234", "caja 6", "zzzz"]) r[t] = run(t);
+      searchTerm = ""; renderProducts();
+      return r;
+    });
     if (SHOT) {
       await win.evaluate(() => { try { renderMainUI(); } catch {} });
       await sleep(1200);
@@ -141,6 +149,8 @@ const server = https.createServer({ key: fs.readFileSync(path.join(FIX, "mock-ap
       ["F3 las variantes de tamaño (atributo propio, no de Recipok) no cambian: referencia arriba y producto debajo", p[21] && p[21].name === "Agua 0,5 Lt." && p[21].sec === "Agua" && p[21].multi === true && p[20] && p[20].name === "Agua 33 c.", JSON.stringify([p[20], p[21]])],
       ["F4 la factura describe cada formato como «Receta · Formato»", desc("F-1234") === "Croissant · Caja 6" && desc("F-1235") === "Croissant · Pack 3", JSON.stringify(lines)],
       ["F4 la factura describe la unidad suelta como «Croissant» y la variante de tamaño como siempre", desc("R-55") === "Croissant" && desc("Agua 0,5 Lt.") === "Agua 0,5 Lt.", JSON.stringify(lines)],
+      ["F6 el buscador encuentra el formato por su nombre («caja 6») y por su codigo, con guion («f-1234») y sin el («F1234»)", ["caja 6", "f-1234", "F1234"].every((t) => ((out.search || {})[t] || []).length === 1 && /Caja 6/.test(out.search[t][0])), JSON.stringify(out.search)],
+      ["F6 el codigo de un formato no trae el otro formato ni una busqueda sin sentido devuelve nada", ((out.search || {})["f-1234"] || []).every((x) => !/Pack 3/.test(x)) && ((out.search || {})["zzzz"] || []).length === 0, JSON.stringify(out.search)],
       ["F5 con un 403 en /atributovalores el catálogo carga igual y los formatos vuelven a los nombres de antes (F-1234 / Croissant)", f[11] && f[11].name === "F-1234" && f[11].sec === "Croissant" && f[30] && f[30].name === "R-60", JSON.stringify([f[11], f[30]])],
       ["F5 el 403 no bloquea el servicio y el recurso queda marcado como no disponible", out.forbidden && out.forbidden.suspended === false && (out.forbidden.missing || []).includes("atributovalores"), JSON.stringify(out.forbidden && { suspended: out.forbidden.suspended, missing: out.forbidden.missing })],
       ["F5 tras el 403 la siguiente carga NO vuelve a pedir /atributovalores (cada 403 cuenta para el bloqueo de IP)", out.forbiddenHits === 1 && out.forbiddenAgainHits === 0, JSON.stringify({ primera: out.forbiddenHits, segunda: out.forbiddenAgainHits })],

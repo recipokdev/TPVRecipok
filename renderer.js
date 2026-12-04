@@ -16504,10 +16504,17 @@ function renderProducts() {
 
   // Filtro por buscador
   if (term) {
+    // El codigo (referencia) tambien se busca (4-dic-2026): un formato de Recipok se ve como
+    // «Croissant · Caja 6» pero su codigo es «F-1234», que es el que sale en un ticket o un albaran.
+    // Tambien vale sin guiones ni espacios («f1234»).
+    const termCompact = term.replace(/[^a-z0-9]/g, "");
     filtered = filtered.filter((p) => {
       const n1 = normalizeSearchText(p.name);
       const n2 = normalizeSearchText(p.secondaryName);
-      return n1.includes(term) || n2.includes(term);
+      if (n1.includes(term) || n2.includes(term)) return true;
+      const nRef = normalizeSearchText(p.referencia);
+      if (!nRef) return false;
+      return nRef.includes(term) || (termCompact.length >= 2 && nRef.replace(/[^a-z0-9]/g, "").includes(termCompact));
     });
   }
 

@@ -8733,6 +8733,11 @@ mustContain(
   "isMultiVariant: !namedAsSingle,",
   "The recipe's own variant (the loose unit, no attribute) of a product with Recipok formats is named and invoiced like a single-variant product",
 );
+mustContain(
+  renderer,
+  'nRef.replace(/[^a-z0-9]/g, "").includes(termCompact)',
+  "The product search also matches the reference (code), with or without dashes: a Recipok format shows as 'Recipe · Format' but staff may type its F- code from a ticket",
+);
 
 // App de camareros (Android): la comanda debe imprimirse sola cuando el poll
 // remoto de aparcados detecta cambios en una mesa, no solo cuando se guarda
