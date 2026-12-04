@@ -5,6 +5,12 @@
       "version": "actual",
       "date": "",
       "title": "",
+      "changes": []
+    },
+    {
+      "version": "0.2.83",
+      "date": "2026-12-04",
+      "title": "Release 0.2.83",
       "changes": [
         "MEJORA: ventana de cobro: el botón «Confirmar Pago» es más grande y visible (ocupa el hueco que quedaba bajo el teclado) y los botones de billetes rápidos (5, 10, 20 y 50 €) son un poco más altos.",
         "MEJORA: ventana de cobro: «Confirmar Pago» está apagado (gris) hasta que lo puesto entre todas las formas de pago llega al total o lo supera. Antes se podía pulsar y salía el aviso «El importe pagado es inferior al total».",
