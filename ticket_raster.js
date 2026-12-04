@@ -17,7 +17,10 @@ function withTimeout(promise, ms, label) {
 }
 
 // createWindow(html) -> BrowserWindow ya cargada (la misma ventana oculta que usa la impresion normal; carga el HTML y espera a los logos).
-async function renderHtmlToEscPos(html, { createWindow, nativeImage, dots = DEFAULT_DOTS, feedLines = 1, cut = true, openDrawer = false, threshold = 165, textScale = 1, stepTimeoutMs = 10000 } = {}) {
+// Margen blanco que se deja a cada lado del contenido del ticket (mm). Antes 2 mm: el texto ocupaba el 89 % del ancho y sobraba mucho blanco (4-dic-2026).
+const EDGE_PAD_MM = 1;
+
+async function renderHtmlToEscPos(html, { createWindow, nativeImage, dots = DEFAULT_DOTS, feedLines = 1, cut = true, openDrawer = false, threshold = 165, textScale = 1, stepTimeoutMs = 10000, edgePadMm = EDGE_PAD_MM } = {}) {
   if (typeof createWindow !== "function") throw new Error("Falta createWindow");
   const win = await withTimeout(Promise.resolve(createWindow(html)), Math.max(stepTimeoutMs, 15000), "Preparar el ticket");
   try {
@@ -38,6 +41,12 @@ async function renderHtmlToEscPos(html, { createWindow, nativeImage, dots = DEFA
       ), stepTimeoutMs, "Ajustar el ticket");
       await new Promise((r) => setTimeout(r, 60));
     }
+    // Margen lateral estrecho y SIMETRICO (el ticket lleva 2 mm de relleno a cada lado): con las termicas cada punto de blanco es papel desperdiciado.
+    const pad = Number(edgePadMm);
+    if (isFinite(pad) && pad >= 0 && pad < 2) {
+      const z = isFinite(ts) && ts > 1.001 && ts <= 2 ? ts : 1;
+      await withTimeout(wc.insertCSS(`#ticket{padding-left:calc(${pad}mm / ${z}) !important;padding-right:calc(${pad}mm / ${z}) !important}`), stepTimeoutMs, "Ajustar el ticket");
+    }
     // El ticket mide 74 mm (280 px CSS). Se prueba con ese ancho y, si el contenido se sale, se ensancha la ventana hasta que quepa.
     let width = 280;
     win.setContentSize(width, 400);
@@ -55,7 +64,30 @@ async function renderHtmlToEscPos(html, { createWindow, nativeImage, dots = DEFA
     win.setContentSize(width, h);
     await new Promise((r) => setTimeout(r, 150));
 
-    const img = await withTimeout(wc.capturePage({ x: 0, y: 0, width, height: h }), stepTimeoutMs, "Dibujar el ticket");
+    // El recuadro del ticket (70 mm) es mas estrecho que la ventana (74 mm) y queda pegado a la izquierda: capturar la ventana entera dejaba ~15 px de blanco extra
+    // SOLO a la derecha (14 puntos a la izquierda y 42 a la derecha en una de 512). Se captura solo el recuadro del contenido, para que el blanco sea igual a ambos lados.
+    let capX = 0;
+    let capW = width;
+    try {
+      const box = await withTimeout(
+        wc.executeJavaScript(
+          "(() => { let l = Infinity, r = -Infinity, ov = false; for (const el of document.body ? document.body.children : []) { if (/^(SCRIPT|STYLE|LINK|META)$/.test(el.tagName)) continue; const b = el.getBoundingClientRect(); if (b.width < 1 || b.height < 1) continue; if (b.left < l) l = b.left; if (b.right > r) r = b.right; if (el.scrollWidth > el.clientWidth + 1) ov = true; } return { l, r, ov }; })()",
+        ),
+        stepTimeoutMs,
+        "Medir el ticket",
+      );
+      const l = Math.floor(Number(box && box.l));
+      const r = Math.ceil(Number(box && box.r));
+      // Solo se recorta si el contenido cabe dentro de su recuadro (nada que se salga por los lados) y el recuadro es razonable.
+      if (isFinite(l) && isFinite(r) && l >= 0 && r <= width && r - l >= 150 && r - l < width && box.ov === false) {
+        capX = l;
+        capW = r - l;
+      }
+    } catch (_) {
+      capX = 0;
+      capW = width;
+    }
+    const img = await withTimeout(wc.capturePage({ x: capX, y: 0, width: capW, height: h }), stepTimeoutMs, "Dibujar el ticket");
     if (!img || img.isEmpty()) throw new Error("No se pudo dibujar el ticket (imagen vacia)");
     const sz = img.getSize();
     const targetW = Math.max(8, Math.floor(dots / 8) * 8);
@@ -67,7 +99,7 @@ async function renderHtmlToEscPos(html, { createWindow, nativeImage, dots = DEFA
     mono = trimBlankRows(mono, { top: true, bottom: true });
     if (!mono.height) throw new Error("El ticket salio en blanco al dibujarlo");
     const bytes = buildRasterJob(mono, { feedLines, cut, center: true, openDrawer });
-    return { bytes, width: mono.width, height: mono.height, cssWidth: width, cssHeight: h };
+    return { bytes, width: mono.width, height: mono.height, cssWidth: capW, cssHeight: h };
   } finally {
     try {
       win.close();

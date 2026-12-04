@@ -5,7 +5,9 @@
       "version": "actual",
       "date": "",
       "title": "",
-      "changes": []
+      "changes": [
+        "ARREGLO: impresión directa (térmicas que sacaban el ticket en blanco con su driver): el ticket salía pegado a la izquierda y con mucho blanco a la derecha (14 puntos de blanco a la izquierda y 42 a la derecha; el texto ocupaba el 89 % del ancho). Ahora se imprime solo el recuadro real del ticket, con el mismo margen estrecho por los dos lados: el texto ocupa más del 97 % del ancho y la letra queda un poco más grande. Vale para ticket, cierre de caja y comanda."
+      ]
     },
     {
       "version": "0.2.83",

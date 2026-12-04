@@ -97,6 +97,10 @@ function check(name, cond, extra) {
     check("La imagen sale de 512 puntos de ancho (80 mm a 180 ppp), con ancho de linea de 64 bytes", res.width === 512 && res.parsed && res.parsed.widthBytes === 64, res.parsed);
     check("No sale en blanco: tiene tinta (el fallo real era justo ese)", res.inkDots > 500, { inkDots: res.inkDots });
     check("Lleva inicializacion y corte, y tarda menos de 5 s en dibujarse", res.parsed && res.parsed.startsWithInit && res.parsed.endsWithCut && res.ms < 5000, { ms: res.ms });
+    // Centrado y aprovechado (peticion del jefe, 4-dic-2026): antes se capturaba la ventana (74 mm) y no el recuadro del ticket (70 mm), que queda pegado
+    // a la izquierda: 14 puntos de blanco a la izquierda y 42 a la derecha, y el texto ocupaba el 89 % del ancho.
+    check("El ticket sale CENTRADO: el blanco de la izquierda y el de la derecha difieren como mucho en 2 puntos", !res.error && Math.abs(res.leftDots - res.rightDots) <= 2, { izquierda: res.leftDots, derecha: res.rightDots });
+    check("El texto aprovecha el ancho del papel (al menos el 94 %) y el blanco de cada lado es pequeno (menos de 14 puntos)", !res.error && res.inkPct >= 94 && res.leftDots < 14 && res.rightDots < 14, { tinta: res.inkPct, izquierda: res.leftDots, derecha: res.rightDots });
     for (const f of [out, out.replace(/\.json$/, ".bin"), out.replace(/\.json$/, ".png")]) { try { fs.unlinkSync(f); } catch (e) {} }
 
     // el mismo ticket a 576 puntos y con letra «Muy grande» (1,2): mas ancho, mas alto (la letra crece y las lineas largas pasan a la siguiente) y con tinta
@@ -106,6 +110,7 @@ function check(name, cond, extra) {
     try { res2 = JSON.parse(fs.readFileSync(out2, "utf8")); } catch (e) { res2 = { error: "sin resultado: " + String(r2.stderr || e).slice(0, 200) }; }
     check("Con 576 puntos el ticket sale de 72 bytes de ancho de linea (la impresora de 203 ppp usa todo el papel)", !res2.error && res2.width === 576 && res2.parsed && res2.parsed.widthBytes === 72, res2.error || res2.parsed);
     check("Con letra «Muy grande» el ticket sale mas alto que con letra normal (la letra crece) y sigue teniendo contenido", !res2.error && res2.height > res.height * 1.05 && res2.inkDots > res.inkDots, { normal: res.height, grande: res2.height, tinta: [res.inkDots, res2.inkDots] });
+    check("Con 576 puntos y letra grande tambien sale centrado y aprovechando el ancho", !res2.error && Math.abs(res2.leftDots - res2.rightDots) <= 2 && res2.inkPct >= 94, { izquierda: res2.leftDots, derecha: res2.rightDots, tinta: res2.inkPct });
     for (const f of [out2, out2.replace(/\.json$/, ".bin"), out2.replace(/\.json$/, ".png")]) { try { fs.unlinkSync(f); } catch (e) {} }
   }
 }

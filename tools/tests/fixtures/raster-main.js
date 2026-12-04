@@ -32,6 +32,15 @@ app.whenReady().then(async () => {
     let ink = 0;
     for (const row of p.rows) for (const b of row) { let v = b; while (v) { ink += v & 1; v >>= 1; } }
     res.inkDots = ink;
+    // blanco a izquierda y derecha (puntos) y ancho que ocupa la tinta: el ticket debe quedar centrado y aprovechar el ancho (4-dic-2026)
+    {
+      const ww = p.widthBytes * 8;
+      let minX = ww, maxX = -1;
+      for (const row of p.rows) for (let x = 0; x < ww; x++) if (row[x >> 3] & (0x80 >> (x & 7))) { if (x < minX) minX = x; if (x > maxX) maxX = x; }
+      res.leftDots = minX;
+      res.rightDots = ww - 1 - maxX;
+      res.inkPct = Math.round((1000 * (maxX - minX + 1)) / ww) / 10;
+    }
     fs.writeFileSync(OUT.replace(/\.json$/, ".bin"), r.bytes);
     // PNG de la imagen que recibiria la impresora (para mirarla)
     const w = p.widthBytes * 8, h = p.rows.length;
