@@ -59,7 +59,19 @@ async function launch(dirName, label) {
     await sleep(2500);
 
     const dismissMsg = (w) => w.evaluate(() => { const o = document.querySelector("#msgOverlay:not(.hidden)"); if (!o) return ""; const t = document.getElementById("msgText").innerText.replace(/\s+/g, " "); document.getElementById("msgOkBtn").click(); return t; });
-    const msgText = async (w, ms = 15000) => { try { await w.waitForFunction(() => !!document.querySelector("#msgOverlay:not(.hidden)"), null, { timeout: ms }); } catch { return ""; } return w.evaluate(() => document.getElementById("msgText").innerText.replace(/\s+/g, " ")); };
+    // El aviso de novedades tras actualizar sale solo, una vez por version y perfil, en este mismo cuadro: la primera prueba tras un
+    // release lo leia como si fuera la respuesta del TPV (4-dic-2026, 0.2.83). Se cierra y se sigue esperando el aviso de verdad.
+    const isNews = (t) => /^v\d+\.\d+\.\d+ /.test(t) && /Release \d/.test(t);
+    const msgText = async (w, ms = 15000) => {
+      const t0 = Date.now();
+      while (Date.now() - t0 < ms) {
+        try { await w.waitForFunction(() => !!document.querySelector("#msgOverlay:not(.hidden)"), null, { timeout: Math.max(500, ms - (Date.now() - t0)) }); } catch { return ""; }
+        const t = await w.evaluate(() => document.getElementById("msgText").innerText.replace(/\s+/g, " "));
+        if (!isNews(t)) return t;
+        log("   (se cierra el aviso de novedades)"); await w.evaluate(() => document.getElementById("msgOkBtn").click()); await sleep(700);
+      }
+      return "";
+    };
     const badge = (w) => w.evaluate(() => document.getElementById("encargosCountBadge").textContent);
     const create = async (w, name, adv, method) => {
       await w.evaluate(async () => { cart = []; renderCart(); for (const ref of ["Varios 4", "226"]) await addToCart(products.find((x) => String(x.referencia) === ref), 2); renderCart(); });
@@ -133,7 +145,14 @@ async function launch(dirName, label) {
     await a.waitForFunction(() => !document.getElementById("payOverlay").classList.contains("hidden"), null, { timeout: 30000 });
     await a.evaluate(() => { const inp = document.querySelector('#payOverlay .pay-amount[data-codpago="CONT"]'); inp.value = "6,70"; inp.dispatchEvent(new Event("input", { bubbles: true })); });
     await a.evaluate(() => document.getElementById("paySaveBtn").click());
-    await a.waitForFunction(() => document.getElementById("encDetChip").textContent === "RECOGIDO", null, { timeout: 60000 }).catch(() => {});
+    // Si el producto de la tienda de pruebas esta sin stock, al recoger el TPV pregunta "¿Entregar el encargo igualmente?": se acepta
+    // (aqui se prueba la recogida con dos TPV, no el stock). Sin contestar, la prueba se quedaba parada ahi (4-dic-2026).
+    for (let i = 0; i < 60 && (await detailChip(a)) !== "RECOGIDO"; i++) {
+      const q = await a.evaluate(() => (document.querySelector("#msgOverlay:not(.hidden)") ? document.getElementById("msgText").innerText.replace(/\s+/g, " ") : ""));
+      if (/Entregar el encargo igualmente/i.test(q)) { log("   A acepta entregar sin stock"); await a.evaluate(() => document.getElementById("msgOkBtn").click()); }
+      await sleep(1000);
+    }
+    if ((await detailChip(a)) !== "RECOGIDO") log("   estado de A al no quedar recogido:", JSON.stringify(await a.evaluate(() => ({ cobroAbierto: !document.getElementById("payOverlay").classList.contains("hidden"), confirmarApagado: document.getElementById("paySaveBtn").disabled, confirmar: document.getElementById("paySaveBtn").textContent, total: document.getElementById("payTotalBig")?.textContent, error: document.getElementById("payError")?.textContent || "", importes: [...document.querySelectorAll("#payOverlay .pay-amount")].map((i) => i.dataset.codpago + "=" + i.value), aviso: document.querySelector("#msgOverlay:not(.hidden)") ? document.getElementById("msgText").innerText.replace(/\s+/g, " ").slice(0, 200) : "", abiertos: [...document.querySelectorAll(".simple-overlay:not(.hidden)")].map((o) => o.id) }))));
     check("S3 A: el encargo queda RECOGIDO", (await detailChip(a)) === "RECOGIDO");
     let bSees = false;
     for (let i = 0; i < 12 && !bSees; i++) { await sleep(1000); bSees = (await detailChip(b)) === "RECOGIDO"; }
@@ -189,11 +208,16 @@ async function launch(dirName, label) {
 
     // ---------------- S6: cierre de caja ----------------
     log("== S6 cierre de caja en los dos");
-    const closeInfo = async (w) => { await w.evaluate(() => openCashOpenDialog("close")); await w.waitForFunction(() => !document.getElementById("cashOpenOverlay").classList.contains("hidden"), null, { timeout: 20000 }); await w.waitForFunction(() => { const x = document.getElementById("cashOpenOkBtn"); return x && !/Cargando/i.test(x.textContent); }, null, { timeout: 150000 }); await sleep(800); const r = await w.evaluate(() => ({ caja: getCajaIdSafe(), expected: document.getElementById("sumExpectedCash").textContent, encCash: document.getElementById("sumEncargosItem").style.display !== "none" ? document.getElementById("sumEncargosCash").textContent : "(oculto)", sales: document.getElementById("cashCloseGrandTotalVal").textContent, enc: cashSession.encargos ? { cashNet: cashSession.encargos.cashNet, totalNet: cashSession.encargos.totalNet } : null })); await w.evaluate(() => document.getElementById("cashOpenCancelBtn").click()); await sleep(500); return r; };
+    const closeInfo = async (w) => { await w.evaluate(() => openCashOpenDialog("close")); await w.waitForFunction(() => !document.getElementById("cashOpenOverlay").classList.contains("hidden"), null, { timeout: 20000 }); await w.waitForFunction(() => { const x = document.getElementById("cashOpenOkBtn"); return x && !/Cargando/i.test(x.textContent); }, null, { timeout: 150000 });
+      // El cierre pinta al instante una copia guardada (de hasta 20 min) y calcula el resumen real por detras: hay que esperar a ese
+      // calculo, o se leen los numeros de una pasada anterior de la prueba (4-dic-2026: daba 5 € en vez de 11,70 al repetirla seguida).
+      await w.evaluate(() => Promise.race([Promise.resolve(typeof cashCloseSummaryReadyPromise !== "undefined" ? cashCloseSummaryReadyPromise : null), new Promise((r) => setTimeout(r, 120000))]));
+      await sleep(800); const r = await w.evaluate(() => ({ caja: getCajaIdSafe(), expected: document.getElementById("sumExpectedCash").textContent, encCash: document.getElementById("sumEncargosItem").style.display !== "none" ? document.getElementById("sumEncargosCash").textContent : "(oculto)", sales: document.getElementById("cashCloseGrandTotalVal").textContent, enc: cashSession.encargos ? { cashNet: cashSession.encargos.cashNet, totalNet: cashSession.encargos.totalNet } : null, detalle: cashSession.encargos ? JSON.stringify({ k: cashSession.encargos.byKind, c: cashSession.encargos.completed, f: cashSession.encargos.invoiceIds }) : "" })); await w.evaluate(() => document.getElementById("cashOpenCancelBtn").click()); await sleep(500); return r; };
     const ca = await closeInfo(a), cb = await closeInfo(b);
     log("   A:", JSON.stringify(ca)); log("   B:", JSON.stringify(cb));
     check("S6 las dos terminales (misma caja) ven el mismo dinero de encargos y el mismo esperado", ca.caja === cb.caja && JSON.stringify(ca.enc) === JSON.stringify(cb.enc) && ca.expected === cb.expected);
     // lo esperado: anticipos 5 (E1 efectivo) + resto 6,70 efectivo + (E2: +3 tarjeta +2 efectivo -3 tarjeta -2 efectivo = 0) -> efectivo neto 11,70
+    if (!(ca.enc && Math.abs(ca.enc.cashNet - 11.7) < 0.005)) log("   diagnostico S6:", JSON.stringify(await a.evaluate(async () => { const out = { caja: String(getCajaIdSafe()) }; try { const r = await window.TPV_ENCARGOS.call("list-customer-orders", { query: { status: "recogido,cerrado_sin_recoger,cancelado,pendiente", limit: "50", q: "TEST2TPV" } }); out.pedidos = (r.json?.data?.orders || r.json?.data || []).map((o) => ({ n: o.customerName, st: o.status, total: o.total, cobrado: o.collected, cierre: o.closedCaja, fac: o.fsIdfactura })); const e1 = (r.json?.data?.orders || r.json?.data || []).find((o) => /recoger/.test(o.customerName)); if (e1) { const g = await window.TPV_ENCARGOS.call("get-customer-order", { query: { orderId: String(e1.id) } }); out.e1 = { st: g.json?.data?.status, cierre: g.json?.data?.closedCaja, mov: (g.json?.data?.moves || []).map((m) => m.kind + ":" + m.amount + ":" + m.codpago + ":caja=" + m.cajaId) }; } const cs = await window.TPV_ENCARGOS.call("customer-orders-cash-summary", { query: { cajaId: out.caja } }); out.resumen = cs.json?.data; } catch (e) { out.error = String(e?.message || e); } return out; })));
     check("S6 el efectivo neto de encargos es 11,70 (5 + 6,70; lo de E2 se compensa con su devolucion)", ca.enc && Math.abs(ca.enc.cashNet - 11.7) < 0.005, JSON.stringify(ca.enc));
 
     for (const w of [a, b]) await w.evaluate(async () => { window.buildFsLinesFromCart = undefined; await window.TPV_CFG.set("ui.encargosEnabled", false); await window.TPV_ENCARGOS.loadEnabled(); cart = []; renderCart(); }).catch(() => {});

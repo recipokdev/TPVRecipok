@@ -13170,3 +13170,187 @@ body.theme-dark .np-hint { color: #9fb0d0; }
 .np-imgrow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .np-imgpreview { width: 72px; height: 72px; object-fit: cover; border-radius: 10px; border: 1px solid #c9d7ee; }
 .np-imgpreview.hidden { display: none; }
+/* ===== Encargos por terminal (4-dic-2026): destino, etiquetas y ayuda «?» ===== */
+.enc-help-btn {
+  width: 34px;
+  height: 34px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.85);
+  background: transparent;
+  color: #fff;
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1;
+  cursor: pointer;
+}
+.enc-help-btn.is-dark {
+  border-color: #1e7be8;
+  color: #1e7be8;
+}
+.enc-dest-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: #eef2f7;
+  color: #334155;
+  font-size: 14px;
+}
+.enc-dest-bar strong {
+  font-size: 16px;
+  color: #0f172a;
+}
+.enc-dest-bar small {
+  flex: 1;
+  min-width: 160px;
+  color: #64748b;
+}
+.enc-dest-bar.is-elsewhere {
+  background: #fff4dc;
+}
+.enc-dest-bar.is-elsewhere small {
+  color: #92400e;
+  font-weight: 600;
+}
+.enc-dest-dialog {
+  width: min(520px, 94vw);
+}
+.enc-dest-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.enc-dest-head h2 {
+  flex: 1;
+  margin: 0;
+}
+.enc-dest-sub {
+  margin: 6px 0 0;
+  color: #6b7280;
+}
+.enc-dest-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 56vh;
+  overflow-y: auto;
+  margin: 14px 0;
+}
+.enc-dest-opt {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-height: 60px;
+  padding: 10px 16px;
+  border: 2px solid #d5dbe5;
+  border-radius: 12px;
+  background: #fff;
+  color: #0f172a;
+  text-align: left;
+  cursor: pointer;
+}
+.enc-dest-opt strong {
+  font-size: 18px;
+}
+.enc-dest-opt small {
+  color: #64748b;
+  font-size: 13px;
+}
+.enc-dest-opt.is-here {
+  border-color: #1e7be8;
+  background: #eef5ff;
+}
+.enc-dest-opt.is-on {
+  border-color: #16a34a;
+  background: #eafaf0;
+}
+.enc-dest-opt:active {
+  transform: scale(0.99);
+}
+.enc-help-dialog {
+  width: min(620px, 94vw);
+}
+.enc-help-list {
+  margin: 10px 0 16px;
+  padding-left: 20px;
+  max-height: 62vh;
+  overflow-y: auto;
+  line-height: 1.45;
+}
+.enc-help-list li {
+  margin-bottom: 8px;
+}
+.enc-item-main small.enc-item-route {
+  display: inline-block;
+  margin-top: 3px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-weight: 700;
+}
+.enc-item-route.is-out {
+  background: #fff4dc;
+  color: #92400e;
+}
+.enc-item-route.is-in {
+  background: #e8f1fd;
+  color: #1d4ed8;
+}
+.enc-det-tag.is-route {
+  background: #fff4dc;
+  color: #92400e;
+}
+.enc-det-notice {
+  margin-top: 10px;
+  padding: 8px 12px;
+  border-left: 4px solid #f59e0b;
+  border-radius: 6px;
+  background: #fff8e6;
+  color: #713f12;
+  font-size: 14px;
+}
+.enc-res-dest {
+  margin-top: 4px;
+  color: #92400e;
+}
+body.theme-dark .enc-dest-bar {
+  background: #1f2937;
+  color: #cbd5e1;
+}
+body.theme-dark .enc-dest-bar strong {
+  color: #f1f5f9;
+}
+body.theme-dark .enc-dest-bar.is-elsewhere,
+body.theme-dark .enc-item-route.is-out,
+body.theme-dark .enc-det-tag.is-route,
+body.theme-dark .enc-det-notice {
+  background: #4a3a14;
+  color: #fde68a;
+}
+body.theme-dark .enc-dest-bar.is-elsewhere small {
+  color: #fde68a;
+}
+body.theme-dark .enc-dest-opt {
+  background: #111827;
+  border-color: #374151;
+  color: #e5e7eb;
+}
+body.theme-dark .enc-dest-opt small {
+  color: #9ca3af;
+}
+body.theme-dark .enc-dest-opt.is-here {
+  background: #172554;
+  border-color: #3b82f6;
+}
+body.theme-dark .enc-dest-opt.is-on {
+  background: #14351f;
+  border-color: #22c55e;
+}
+body.theme-dark .enc-item-route.is-in {
+  background: #172554;
+  color: #bfdbfe;
+}

@@ -1426,6 +1426,7 @@
       <div class="enc-modal enc-list-modal" role="dialog" aria-modal="true" aria-labelledby="encListTitle">
         <div class="enc-head">
           <h2 id="encListTitle">Encargos</h2>
+          <button type="button" class="enc-help-btn hidden" data-enc-help aria-label="Ayuda: qué se puede hacer con un encargo entre terminales">?</button>
           <button type="button" id="encListCloseBtn" class="enc-close" aria-label="Cerrar">✕</button>
         </div>
         <div class="enc-body">
@@ -1463,6 +1464,7 @@
         <div class="enc-head">
           <h2 id="encDetTitle">Encargo</h2>
           <span id="encDetChip" class="enc-item-chip"></span>
+          <button type="button" class="enc-help-btn is-dark hidden" data-enc-help aria-label="Ayuda: qué se puede hacer con un encargo entre terminales">?</button>
           <button type="button" id="encDetCloseBtn" class="enc-close" aria-label="Cerrar">✕</button>
         </div>
         <div class="enc-body">
@@ -1481,6 +1483,7 @@
           <div class="enc-act-grid">
             <button type="button" id="encDetEditBtn" class="enc-act enc-act-soft">✏️ Editar encargo</button>
             <button type="button" id="encDetEditDataBtn" class="enc-act enc-act-soft">📝 Editar datos</button>
+            <button type="button" id="encDetDestBtn" class="enc-act enc-act-soft hidden">📍 Cambiar dónde se entrega</button>
             <button type="button" id="encDetReceiptBtn" class="enc-act enc-act-soft">🖨 Resguardo</button>
             <button type="button" id="encDetVoucherBtn" class="enc-act enc-act-soft">🧾 Justificante</button>
             <button type="button" id="encDetEmailBtn" class="enc-act enc-act-soft">✉️ Enviar por email</button>
@@ -1501,10 +1504,18 @@
         <div class="enc-head">
           <h2 id="encWizTitle">Nuevo encargo · Datos</h2>
           <span id="encWizStep" class="enc-step">Paso 1 de 2</span>
+          <button type="button" class="enc-help-btn hidden" data-enc-help aria-label="Ayuda: qué se puede hacer con un encargo entre terminales">?</button>
           <button type="button" id="encWizCloseBtn" class="enc-close" aria-label="Cerrar">✕</button>
         </div>
 
         <div class="enc-body">
+          <!-- Encargos por terminal: quién lo entrega (solo con más de un terminal) -->
+          <div id="encDestBar" class="enc-dest-bar hidden">
+            <span>Se recoge en</span>
+            <strong id="encDestBarName"></strong>
+            <small id="encDestBarHint"></small>
+            <button type="button" id="encDestChangeBtn" class="enc-btn enc-btn-soft enc-btn-sm">Cambiar</button>
+          </div>
           <!-- Página 1: datos -->
           <section id="encPage1">
             <h3 class="enc-sec-title">¿Quién lo encarga?</h3>
@@ -1660,6 +1671,48 @@
           <button type="button" id="encResEmailBtn" class="enc-res-btn" title="Enviar el resguardo por email"><span class="ic">✉</span>Email</button>
         </div>
         <button type="button" id="encResCloseBtn" class="enc-res-close">Cerrar</button>
+      </div>
+    </div>
+
+    <!-- Encargos por terminal: elegir el terminal que entrega el encargo -->
+    <div id="encargoDestOverlay" class="simple-overlay hidden">
+      <div class="simple-dialog enc-dest-dialog" role="dialog" aria-modal="true" aria-labelledby="encDestTitle">
+        <div class="enc-dest-head">
+          <h2 id="encDestTitle">¿Dónde se recoge este encargo?</h2>
+          <button type="button" class="enc-help-btn is-dark hidden" data-enc-help aria-label="Ayuda: qué se puede hacer con un encargo entre terminales">?</button>
+        </div>
+        <p id="encDestSub" class="enc-dest-sub hidden"></p>
+        <div id="encDestList" class="enc-dest-list"></div>
+        <div class="dialog-actions">
+          <button type="button" id="encDestCancelBtn">Cancelar</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Encargos por terminal: recordatorio de las reglas (botón «?») -->
+    <div id="encargoHelpOverlay" class="simple-overlay hidden">
+      <div class="simple-dialog enc-help-dialog" role="dialog" aria-modal="true" aria-labelledby="encHelpTitle">
+        <h2 id="encHelpTitle">Encargos entre terminales</h2>
+        <ul class="enc-help-list">
+          <li><b>Cada terminal ve sus encargos:</b> los que ha creado y los que le han enviado.</li>
+          <li><b>Al crear un encargo se elige dónde se recoge.</b> Puede ser este terminal u otro.</li>
+          <li>
+            <b>Para que lo entregue otro terminal, va sin cobrar o cobrado entero.</b> Sin cobrar: lo cobra entero quien lo
+            entrega. Cobrado entero: quien lo entrega no cobra nada. Con un anticipo a medias no se puede enviar; así el
+            dinero de un encargo nunca queda repartido entre dos cajas.
+          </li>
+          <li><b>Anticipos a medias:</b> solo en el terminal que lo entrega.</li>
+          <li><b>Cambiar dónde se entrega:</b> se puede mientras falte por recoger, si está sin cobrar o cobrado entero.</li>
+          <li>
+            <b>Editar los productos:</b> se puede, salvo que esté cobrado y lo entregue otro terminal. Los datos (nombre,
+            teléfono, nota, día y hora) se pueden cambiar siempre.
+          </li>
+          <li><b>Recoger:</b> solo en el terminal de destino. Si el cliente va a otro, cambia antes dónde se entrega.</li>
+          <li><b>Cancelar con dinero cobrado:</b> en el terminal que lo cobró, para que la devolución salga de esa caja.</li>
+        </ul>
+        <div class="dialog-actions">
+          <button type="button" id="encHelpCloseBtn" class="primary">Entendido</button>
+        </div>
       </div>
     </div>
 

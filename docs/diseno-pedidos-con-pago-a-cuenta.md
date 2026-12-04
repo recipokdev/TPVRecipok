@@ -292,3 +292,20 @@ Fecha: 2026-11-02. Solo **añadidos**: dos tablas nuevas y acciones nuevas. No s
 - **Antes de tocar nada:** copia de `index.php` y `config.php` (`.bak-encargos-<fecha>`), `php -l` de cada fichero, y las tablas nuevas se crean vacías (no hay datos que respaldar).
 - **Pruebas solo en la demo**, con dos terminales reales, y todo lo creado se borra después con comprobación. Nunca datos de clientes reales. Activar en `a_reciplus` es un paso aparte, con aviso previo.
 - **El TPV:** la opción «Encargos» sigue apagada por defecto; con ella apagada no cambia nada en pantalla.
+
+## 11. Encargos por terminal (reglas del jefe, 4-dic-2026)
+
+Para empresas con varios terminales (primer caso: Confitería Ochoa, tiendas Sierpes y Remedios en la misma empresa). Se activa **por empresa** en el servidor (`customer_orders_by_terminal_slugs` en `config.php`); con la opción apagada, o con un TPV antiguo que no dice qué terminal es, todo sigue por tienda como hasta ahora. Los encargos creados antes (sin terminal) se siguen viendo por tienda hasta que se recojan.
+
+- **Cada terminal ve sus encargos:** los que ha creado (`origin_idtpv`) y los que le han enviado (`dest_idtpv`). El terminal es el de FacturaScripts: dos ordenadores con el mismo terminal ven lo mismo.
+- **Al crear un encargo se elige el terminal que lo entrega**, en una ventana con todos los terminales de la empresa. Solo sale si hay más de un terminal.
+- **El dinero de un encargo no se reparte entre dos cajas.** A otro terminal va **sin cobrar** (lo cobra entero quien lo entrega) o **cobrado entero**. Con un anticipo a medias no se puede enviar ni cambiar el destino; quien no es el destino solo puede cobrarlo entero, y solo si aún no hay nada cobrado.
+- **Cambiar dónde se entrega:** mientras falte por recoger, si está sin cobrar o cobrado entero. Lo puede hacer el origen o el destino.
+- **Editar:** los productos se pueden cambiar salvo que el encargo esté cobrado y lo entregue otro terminal. Los datos (nombre, teléfono, nota, día y hora) siempre.
+- **Recoger y «cerrar sin recoger»:** solo en el terminal de destino.
+- **Cancelar:** sin dinero cobrado, el origen o el destino; con dinero, solo el terminal que lo cobró (la devolución sale de la misma caja).
+- **Cierre de caja:** cada caja cuenta lo que cobró y lo que entregó; un encargo cobrado entero en otro terminal aparece al entregarlo como «cobrado en otras cajas». Los pendientes son los que se entregan en ese terminal.
+- **Stock:** el pedido de FacturaScripts sigue en el almacén del terminal que lo creó, y la reserva del día cuenta todos los encargos de la tienda. Si algún día el origen y el destino tienen almacenes distintos, el stock saldrá del almacén del origen: está sin resolver (hoy Ochoa usa un solo almacén).
+- **Ayuda:** un botón «?» en las ventanas de Encargos recuerda estas reglas.
+
+Servidor: columnas nuevas `origin_idtpv`, `origin_name`, `dest_idtpv`, `dest_name` en `customer_orders` (se añaden solas), acción nueva `set-customer-order-destination` y el dato `byTerminal` en las respuestas. El TPV manda `viewerIdtpv` y `viewerName` en todas las llamadas. Pruebas: `tools/tests/run-encargos-por-terminal.js` (TPV real contra el código real del servidor en local) y `paraPlesk/tpv/api/tools/customer_orders_by_terminal_test.php`.

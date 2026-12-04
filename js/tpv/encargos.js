@@ -19,6 +19,8 @@
     enabled: false,
     // true | false | null (sin comprobar). El servidor responde "desactivado" si la empresa no esta en el piloto.
     serverAvailable: null,
+    // Encargos por terminal (lo decide el servidor por empresa): true | false | null (aún no se sabe).
+    byTerminal: null,
   };
 
   // Edición de un encargo (ver el bloque «editar un encargo»): el carrito se usa para cambiar sus productos.
@@ -177,18 +179,137 @@
     const headers = { Accept: "application/json", "X-TPV-API-KEY": getTpvSyncApiKey() };
     let url = `${TPV_SYNC_API_URL}?action=${encodeURIComponent(action)}`;
     const init = { method, headers };
+    // El terminal que hace la llamada: con «Encargos por terminal» el servidor solo enseña a cada terminal los suyos.
+    const viewer = { viewerIdtpv: myTerminalId(), viewerName: String(currentTerminal?.name || "").trim() };
     if (method === "GET") {
-      const q = new URLSearchParams({ slug, codalmacen, ...query });
+      const q = new URLSearchParams({ slug, codalmacen, ...viewer, ...query });
       url += `&${q.toString()}`;
     } else {
       headers["Content-Type"] = "application/json";
-      init.body = JSON.stringify({ slug, codalmacen, ...(body || {}) });
+      init.body = JSON.stringify({ slug, codalmacen, ...viewer, ...(body || {}) });
     }
     const res = await fetchWithTimeout(url, init, timeoutMs);
     const json = await res.json().catch(() => null);
     if (res.status === 409 && json?.customerOrdersDisabled) state.serverAvailable = false;
     else if (res.ok) state.serverAvailable = true;
+    // Un servidor que aún no conoce «Encargos por terminal» no manda el dato: cuenta como apagado.
+    if (typeof json?.byTerminal === "boolean") state.byTerminal = json.byTerminal;
+    else if (res.ok && state.byTerminal === null) state.byTerminal = false;
     return { ok: res.ok && json?.ok !== false, status: res.status, json };
+  }
+
+  // ------------------------------------------------------------------ encargos por terminal
+  // Reglas (las hace cumplir el servidor; aquí solo se enseña u oculta lo que toca): cada terminal ve los encargos que
+  // creó o que le han enviado; al crear uno se elige el terminal que lo entrega; a otro terminal solo va SIN cobrar o
+  // cobrado ENTERO (el dinero de un encargo no se reparte entre dos cajas); se recoge solo en el destino.
+
+  function myTerminalId() {
+    return String(currentTerminal?.id || "").trim();
+  }
+
+  function realTerminals() {
+    return (Array.isArray(terminals) ? terminals : []).filter((t) => t && String(t.id || "") !== "" && String(t.id) !== "demo");
+  }
+
+  function terminalNameFor(id, fallback) {
+    const t = realTerminals().find((x) => String(x.id) === String(id));
+    return String(t?.name || fallback || (id ? `Terminal ${id}` : "")).trim();
+  }
+
+  // Se puede elegir destino: el servidor reparte los encargos por terminal en esta empresa y hay más de un terminal.
+  function destChoiceActive() {
+    return state.byTerminal === true && !!myTerminalId() && realTerminals().length > 1;
+  }
+
+  // Encargo creado ya «por terminal» (los antiguos no tienen terminal y siguen como siempre, por tienda).
+  function isByTerminalOrder(o) {
+    return state.byTerminal === true && !!String(o?.destIdtpv || "");
+  }
+
+  function isSentOrder(o) {
+    return isByTerminalOrder(o) && String(o.destIdtpv) !== String(o.originIdtpv || "");
+  }
+
+  function deliversHere(o) {
+    return !isByTerminalOrder(o) || String(o.destIdtpv) === myTerminalId();
+  }
+
+  function destNameOf(o) {
+    return terminalNameFor(o?.destIdtpv, o?.destName);
+  }
+
+  function originNameOf(o) {
+    return terminalNameFor(o?.originIdtpv, o?.originName);
+  }
+
+  // Con dinero cobrado, el encargo se cancela en el terminal que lo cobró (la devolución sale de esa caja).
+  function canCancelHere(o) {
+    if (!isByTerminalOrder(o) || !(o.collected > 0)) return true;
+    const at = (o.moves || []).filter((m) => m.kind === "anticipo" && String(m.idtpv || "")).map((m) => String(m.idtpv));
+    return !at.length || at.includes(myTerminalId());
+  }
+
+  async function ensureByTerminalKnown() {
+    if (state.byTerminal !== null) return;
+    try {
+      await call("list-customer-orders", { query: { status: "pendiente", limit: "1" } });
+    } catch {
+      // sin red: se queda sin saber y el encargo se crea para este terminal, como siempre
+    }
+  }
+
+  function syncHelpButtons() {
+    const on = destChoiceActive();
+    document.querySelectorAll("[data-enc-help]").forEach((b) => b.classList.toggle("hidden", !on));
+  }
+
+  function openHelp() {
+    $("encargoHelpOverlay")?.classList.remove("hidden");
+  }
+
+  // Ventana para elegir el terminal que entrega el encargo. Devuelve { id, name } o null si se cancela.
+  function pickDestination({ currentId = "", title = "", sub = "" } = {}) {
+    return new Promise((resolve) => {
+      const overlay = $("encargoDestOverlay");
+      if (!overlay) return resolve(null);
+      const me = myTerminalId();
+      const opts = realTerminals()
+        .slice()
+        .sort((a, b) => (String(a.id) === me ? -1 : String(b.id) === me ? 1 : String(a.name).localeCompare(String(b.name))));
+      $("encDestTitle").textContent = title || "¿Dónde se recoge este encargo?";
+      $("encDestSub").textContent = sub || "";
+      $("encDestSub").classList.toggle("hidden", !sub);
+      $("encDestList").innerHTML = opts
+        .map((t) => {
+          const here = String(t.id) === me;
+          const cur = currentId !== "" && String(t.id) === String(currentId);
+          return (
+            `<button type="button" class="enc-dest-opt${here ? " is-here" : ""}${cur ? " is-on" : ""}" data-id="${escapeHtml(String(t.id))}">` +
+            `<strong>${escapeHtml(String(t.name))}</strong>` +
+            `<small>${here ? "Este terminal (aquí)" : "Otro terminal"}${cur ? " · elegido ahora" : ""}</small>` +
+            `</button>`
+          );
+        })
+        .join("");
+      syncHelpButtons();
+      const wasLocked = document.body.classList.contains("modal-locked");
+      const done = (val) => {
+        overlay.classList.add("hidden");
+        $("encDestList").onclick = null;
+        $("encDestCancelBtn").onclick = null;
+        if (!wasLocked) unlockAppUI();
+        resolve(val);
+      };
+      $("encDestList").onclick = (e) => {
+        const b = e.target.closest("button[data-id]");
+        if (!b) return;
+        const t = opts.find((x) => String(x.id) === String(b.dataset.id));
+        done(t ? { id: String(t.id), name: String(t.name) } : null);
+      };
+      $("encDestCancelBtn").onclick = () => done(null);
+      overlay.classList.remove("hidden");
+      if (!wasLocked) lockAppUI();
+    });
   }
 
   // Las escrituras son repetibles (codigo de encargo / de operacion), asi que ante un fallo de red se reintenta
@@ -337,12 +458,17 @@
     if (typeof TPV_STATE !== "undefined" && TPV_STATE?.offline) return;
     const today = dateKey(new Date());
     // withLines=slim: solo producto y cantidad de cada línea (para la reserva), no la copia entera del carrito
-    const r = await call("list-customer-orders", { query: { status: "pendiente", to: today, limit: "500", withLines: "slim" } });
+    // scope=reserva: con «Encargos por terminal» trae los de este terminal Y los de toda su tienda, porque la reserva de
+    // stock cuenta todos los encargos de la tienda aunque sean de otro terminal. El contador solo cuenta los que se
+    // entregan aquí.
+    const r = await call("list-customer-orders", { query: { status: "pendiente", to: today, limit: "500", withLines: "slim", scope: "reserva" } });
     if (!r.ok) return;
     const rows = Array.isArray(r.json?.data) ? r.json.data : [];
-    const overdue = rows.filter((o) => String(o.pickupAt || "").slice(0, 10) < today).length;
-    setBadge(rows.length, overdue > 0);
-    setReservations(rows, today);
+    const here = rows.filter(deliversHere);
+    const overdue = here.filter((o) => String(o.pickupAt || "").slice(0, 10) < today).length;
+    setBadge(here.length, overdue > 0);
+    const myAlm = getScope().codalmacen;
+    setReservations(state.byTerminal === true && myAlm ? rows.filter((o) => String(o.codalmacen || "") === myAlm) : rows, today);
   }
 
   // A las 00:00 empiezan a reservar los encargos de ese día: se vuelve a calcular al cambiar de fecha.
@@ -436,7 +562,7 @@
       // Se recomprueba: durante la espera pudo abrirse otro cuadro o el cajero empezar una venta.
       if (document.querySelector(".simple-overlay:not(.hidden), .critical-overlay:not(.hidden)") || hasVisibleCartLines()) return;
       await cfgSet(CFG_TODAY_PROMPT_KEY, key);
-      const rows = Array.isArray(r.json?.data) ? r.json.data : [];
+      const rows = (Array.isArray(r.json?.data) ? r.json.data : []).filter(deliversHere);
       if (!rows.length) return;
       showTodayPrompt(rows, today);
     } finally {
@@ -583,6 +709,7 @@
     const out = [];
     out.push(`ENCARGO ${order.orderCode} · ${order.customerName}${order.customerPhone ? " · " + order.customerPhone : ""}`);
     out.push(`Recogida: ${pickupLabel(order.pickupAt)}`);
+    if (isSentOrder(order)) out.push(`Se entrega en: ${destNameOf(order)} (creado en ${originNameOf(order)})`);
     if (order.notes) out.push(`Nota: ${order.notes}`);
     (order.moves || []).forEach((m) => {
       if (m.kind === "anticipo") out.push(`Anticipo ${money(m.amount)} (${pay(m.codpago)}) el ${formatDateTimeEs(m.createdAtMs)}`);
@@ -713,6 +840,16 @@
     wiz.codcliente = String(customer.codcliente || currentTerminal?.codcliente || "1");
     wiz.customerName = String(customer.nombre || "").trim() || "Cliente por defecto";
 
+    // Encargos por terminal: antes de nada se elige quién lo entrega (solo si hay más de un terminal).
+    await ensureByTerminalKnown();
+    let dest = null;
+    if (destChoiceActive()) {
+      dest = await pickDestination();
+      if (!dest) return;
+    }
+    wiz.dest = dest;
+    wiz.fullOnly = false;
+
     wiz.mode = "new";
     wiz.order = null;
     wiz.collected = 0;
@@ -797,8 +934,39 @@
     }
   }
 
+  // El encargo nuevo lo entrega OTRO terminal: se cobra todo ahora o nada (lo cobrará entero quien lo entregue).
+  function wizDestElsewhere() {
+    return wiz.mode === "new" && !!wiz.dest && String(wiz.dest.id) !== myTerminalId();
+  }
+
+  // «Cobrar entero» de un encargo que entrega otro terminal: aquí no se admiten anticipos a medias.
+  function wizFullOnly() {
+    return wiz.mode === "advance" && !!wiz.fullOnly;
+  }
+
+  async function changeWizDestination() {
+    if (wiz.mode !== "new" || !wiz.dest || wiz.saving) return;
+    const d = await pickDestination({ currentId: wiz.dest.id });
+    if (!d || !wiz.open) return;
+    wiz.dest = d;
+    wiz.serverError = "";
+    if (wizDestElsewhere() && amountCents() > 0 && amountCents() !== toCents(wizRemaining())) wiz.amountText = "";
+    showWizError("");
+    renderWizard();
+  }
+
   function renderWizard() {
     const p1 = wiz.page === 1;
+    {
+      const showDest = wiz.mode === "new" && !!wiz.dest;
+      $("encDestBar")?.classList.toggle("hidden", !showDest);
+      if (showDest) {
+        $("encDestBarName").textContent = wiz.dest.name;
+        $("encDestBarHint").textContent = wizDestElsewhere() ? "Otro terminal: se cobra todo ahora o todo allí al recogerlo." : "Este terminal.";
+        $("encDestBar").classList.toggle("is-elsewhere", wizDestElsewhere());
+      }
+      syncHelpButtons();
+    }
     $("encBackBtn").textContent = wiz.mode === "advance" ? "Cancelar" : "← Atrás";
     $("encPage1").classList.toggle("hidden", !p1);
     $("encPage2").classList.toggle("hidden", p1);
@@ -866,6 +1034,12 @@
     $("encAmountDisplay").textContent = fmtMoney(cents / 100);
     $("encAmountDisplay").classList.toggle("is-active", wiz.activeField === "amount");
     $("encAllBtn").textContent = `Todo (${fmtMoney(wizRemaining())})`;
+    {
+      const allOrNothing = wizDestElsewhere() || wizFullOnly();
+      $("encHalfBtn").classList.toggle("hidden", allOrNothing);
+      $("encQuarterBtn").classList.toggle("hidden", allOrNothing);
+      $("encNoneBtn").classList.toggle("hidden", wizFullOnly());
+    }
     $("encPending").textContent = fmtMoney(Math.max(0, wizRemaining() - cents / 100));
 
     $("encMethods").innerHTML = wiz.formas
@@ -907,6 +1081,10 @@
       return wiz.mode === "advance"
         ? "El anticipo no puede ser mayor que lo que falta por cobrar."
         : "El anticipo no puede ser mayor que el total del encargo.";
+    if (wizDestElsewhere() && cents > 0 && cents !== toCents(wizRemaining()))
+      return `Se recoge en ${wiz.dest.name}: cobra todo ahora o nada (lo cobrará entero ${wiz.dest.name} al recogerlo).`;
+    if (wizFullOnly() && cents !== toCents(wizRemaining()))
+      return `Este encargo se entrega en ${destNameOf(wiz.order)}: aquí solo se puede cobrar entero.`;
     if (cents > 0 && !cashSession?.open) return "Abre la caja para poder cobrar un anticipo.";
     if (cents > 0 && !currentTerminal?.id) return "Selecciona un terminal para cobrar un anticipo.";
     return "";
@@ -1024,10 +1202,17 @@
         terminalId: String(currentTerminal?.id || ""),
         userName: wizAgentName(),
       };
+      if (wiz.dest) {
+        body.destIdtpv = String(wiz.dest.id);
+        body.destName = String(wiz.dest.name);
+      }
       if (cents > 0) {
+        // Para otro terminal va cobrado ENTERO: se anota el total que cuenta (el de FacturaScripts) aunque el del
+        // carrito difiera en un céntimo.
+        const advCents = wizDestElsewhere() && cents === toCents(wiz.total) ? toCents(fsTotal) : cents;
         body.advance = {
           opCode: `${wiz.orderCode}-A1`,
-          amount: cents / 100,
+          amount: advCents / 100,
           codpago: wiz.codpago,
           cajaId: String(getCajaIdSafe() || ""),
           idtpv: String(currentTerminal?.id || ""),
@@ -1115,6 +1300,7 @@
     $("encResText").innerHTML =
       `<div class="enc-res-name">${escapeHtml(order.customerName)}</div>` +
       `<div class="enc-res-when">Recoge ${escapeHtml(pickupLabel(order.pickupAt))}</div>` +
+      (isSentOrder(order) ? `<div class="enc-res-dest">Se recoge en <strong>${escapeHtml(destNameOf(order))}</strong></div>` : "") +
       `<div class="enc-res-stats">` +
       `<div><small>Total</small><strong>${escapeHtml(fmtMoney(order.total))}</strong></div>` +
       `<div><small>Anticipo</small><strong>${escapeHtml(fmtMoney(order.collected))}</strong></div>` +
@@ -1205,6 +1391,7 @@
         `<div class="s">Código: ${esc(order.orderCode)}</div>` +
         `<div class="s">Fecha: ${esc(formatDateTimeEs(order.createdAtMs))}</div>` +
         `<div class="pick"><div class="l">RECOGE</div><div class="v">${esc(pickupLabel(order.pickupAt).toUpperCase())}</div></div>` +
+        (isSentOrder(order) ? `<div class="note"><div class="l">SE RECOGE EN</div><div class="v">${esc(destNameOf(order))}</div></div>` : "") +
         `<div>Cliente: <strong>${esc(order.customerName)}</strong></div>` +
         (order.customerPhone ? `<div>Teléfono: ${esc(order.customerPhone)}</div>` : "") +
         (order.notes ? `<div class="note"><div class="l">NOTA</div><div class="v">${esc(order.notes)}</div></div>` : "") +
@@ -1317,6 +1504,7 @@
       `<div style="text-align:right"><strong>Código</strong><br>${esc(order.orderCode)}<br><span style="color:#6b7280;font-size:12px">${esc(formatDateTimeEs(order.createdAtMs))}</span></div></div>` +
       `<div class="bar"><span>RESGUARDO DE ENCARGO</span><span>${esc(fmtMoney(order.total))}</span></div>` +
       `<div class="box"><div style="font-size:12px;letter-spacing:1px">RECOGE</div><div class="big">${esc(pickupLabel(order.pickupAt).toUpperCase())}</div></div>` +
+      (isSentOrder(order) ? `<div style="margin-bottom:4px"><strong>Se recoge en:</strong> ${esc(destNameOf(order))}</div>` : "") +
       `<div><strong>Cliente:</strong> ${esc(order.customerName)}${order.customerPhone ? " · " + esc(order.customerPhone) : ""}</div>` +
       (order.notes ? `<div style="margin:8px 0;border:2px solid #1f2937;border-radius:8px;padding:8px 12px;font-size:15px;font-weight:700"><span style="font-size:12px;letter-spacing:1px">NOTA</span><br>${esc(order.notes)}</div>` : "") +
       `<table><thead><tr><th>Cant.</th><th>Descripción</th><th class="n">Precio</th><th class="n">Importe</th></tr></thead><tbody>${rows}` +
@@ -1399,6 +1587,12 @@
     wizardBound = true;
 
     $("passToEncargoBtn")?.addEventListener("click", () => openWizard());
+    $("encDestChangeBtn")?.addEventListener("click", () => changeWizDestination());
+    // «?»: recordatorio de las reglas de los encargos entre terminales (en todas las ventanas de Encargos).
+    document.addEventListener("click", (e) => {
+      if (e.target.closest?.("[data-enc-help]")) openHelp();
+    });
+    $("encHelpCloseBtn")?.addEventListener("click", () => $("encargoHelpOverlay")?.classList.add("hidden"));
 
     // Botón ✕ para vaciar de un toque el nombre y el teléfono
     document.querySelectorAll("#encargoWizardOverlay .enc-input-x").forEach((b) => {
@@ -1530,6 +1724,15 @@
       toast("Este encargo ya está pagado por completo.", "info", "Encargos");
       return;
     }
+    // Lo entrega otro terminal: aquí solo se cobra entero, y solo si aún no se ha cobrado nada.
+    const fullOnly = !deliversHere(order);
+    if (fullOnly && order.collected > 0) {
+      showMessageModal(
+        "Se cobra en el terminal que lo entrega",
+        `Este encargo se entrega en ${destNameOf(order)} y ya tiene un anticipo cobrado allí: lo que falta se cobra en ese terminal, para que el dinero no quede repartido entre dos cajas.`,
+      );
+      return;
+    }
     try {
       const cached = loadPayMethodsCache();
       const formas = Array.isArray(cached) && cached.length ? cached : await fetchFormasPagoActivas();
@@ -1542,6 +1745,8 @@
     if (!wiz.formas.length) wiz.formas = [{ codpago: "CONT", descripcion: "Efectivo" }];
     wiz.codpago = (wiz.formas.find((f) => f.codpago === "CONT") || wiz.formas[0]).codpago;
     wiz.mode = "advance";
+    wiz.dest = null;
+    wiz.fullOnly = fullOnly;
     wiz.order = order;
     wiz.total = order.total;
     wiz.collected = order.collected;
@@ -1561,6 +1766,7 @@
     $("encargoWizardOverlay").classList.remove("hidden");
     lockAppUI();
     renderWizard();
+    if (fullOnly) setAmountFromCents(toCents(wizRemaining()));
   }
 
   async function saveAdvance() {
@@ -1674,6 +1880,7 @@
       if (mySeq !== list.seq) return;
       list.rows = r.ok && Array.isArray(r.json?.data) ? r.json.data : [];
       list.error = r.ok ? "" : r.json?.error || "No se pudo cargar la lista.";
+      syncHelpButtons();
     } catch {
       if (mySeq !== list.seq) return;
       list.rows = [];
@@ -1682,6 +1889,14 @@
     list.loading = false;
     if (list.tab === "pendiente" && !list.q) list.counts.pendiente = list.rows.length;
     renderList();
+  }
+
+  // Etiqueta de la lista: «se entrega en otro terminal» (lo envié yo) o «enviado desde otro terminal» (me lo han enviado).
+  function orderRouteHtml(o) {
+    if (!isSentOrder(o)) return "";
+    return deliversHere(o)
+      ? `<small class="enc-item-route is-in">Enviado desde ${escapeHtml(originNameOf(o))}</small>`
+      : `<small class="enc-item-route is-out">Se entrega en ${escapeHtml(destNameOf(o))}</small>`;
   }
 
   // Productos del encargo completos (sin recortar) y la nota aparte: en la lista cada fila crece lo que haga falta.
@@ -1754,7 +1969,7 @@
         html +=
           `<div role="button" tabindex="0" class="enc-item${late ? " is-late" : ""}${isToday ? " is-today" : ""}" data-id="${o.id}">` +
           `<div class="enc-item-time"><strong>${escapeHtml(String(o.pickupAt).slice(11, 16))}</strong><small>${late ? "vencido" : "recogida"}</small></div>` +
-          `<div class="enc-item-main"><strong>${escapeHtml(o.customerName)}</strong>${o.customerPhone ? `<small>📞 ${escapeHtml(o.customerPhone)}</small>` : ""}${orderLinesHtml(o)}</div>` +
+          `<div class="enc-item-main"><strong>${escapeHtml(o.customerName)}</strong>${o.customerPhone ? `<small>📞 ${escapeHtml(o.customerPhone)}</small>` : ""}${orderRouteHtml(o)}${orderLinesHtml(o)}</div>` +
           `<div class="enc-item-money"><span>Total ${escapeHtml(fmtMoney(o.total))}</span><small>Anticipo ${escapeHtml(fmtMoney(o.collected))}</small></div>` +
           `<div class="enc-item-pend ${o.pending > 0 ? "is-due" : "is-ok"}">${o.status === "pendiente" ? `Falta ${escapeHtml(fmtMoney(o.pending))}` : ""}</div>` +
           `<div class="enc-item-chip ${chip.cls}">${chip.text}</div>` +
@@ -1808,9 +2023,25 @@
     $("encDetChip").textContent = chip.text;
     $("encDetChip").className = `enc-item-chip ${chip.cls}`;
     const invName = customerNameForCod(o.codcliente);
+    const pend = o.status === "pendiente";
+    const here = deliversHere(o);
+    const sent = isSentOrder(o);
+    const cancelHere = canCancelHere(o);
+    syncHelpButtons();
+    // Aviso de lo que NO se puede hacer aquí con este encargo (y por qué), en vez de botones que fallan.
+    const notices = [];
+    if (pend && !here)
+      notices.push(
+        `Se entrega en <b>${escapeHtml(destNameOf(o))}</b>: allí se recoge${o.pending > 0 ? " y se cobra" : ""}. Si el cliente viene a este terminal, cambia antes dónde se entrega.`,
+      );
+    if (pend && sent && o.collected > 0) notices.push("Está cobrado y lo entrega otro terminal: no se pueden cambiar sus productos (sí sus datos y dónde se entrega).");
+    if (pend && !cancelHere) notices.push("El dinero se cobró en otro terminal: se cancela allí, para que la devolución salga de la misma caja.");
     $("encDetInfo").innerHTML =
       `<div class="enc-det-when">Recoge ${escapeHtml(pickupLabel(o.pickupAt))}</div>` +
       `<div class="enc-det-meta">` +
+      (sent
+        ? `<span class="enc-det-tag is-route">Se entrega en: ${escapeHtml(destNameOf(o))}</span><span class="enc-det-tag">Creado en: ${escapeHtml(originNameOf(o))}</span>`
+        : "") +
       (o.customerPhone ? `<span class="enc-det-tag">📞 ${escapeHtml(o.customerPhone)}</span>` : "") +
       (invName && String(o.codcliente) !== String(currentTerminal?.codcliente || "1")
         ? `<span class="enc-det-tag is-invoice">Factura a nombre de: ${escapeHtml(invName)}</span>`
@@ -1820,6 +2051,7 @@
       (o.fsFacturaCodigo ? `<span class="enc-det-tag">Factura ${escapeHtml(o.fsFacturaCodigo)}</span>` : "") +
       `<span class="enc-det-tag">Creado por ${escapeHtml(o.createdBy || "—")} · ${escapeHtml(formatDateTimeEs(o.createdAtMs))}</span>` +
       `</div>` +
+      notices.map((n) => `<div class="enc-det-notice">${n}</div>`).join("") +
       (o.notes ? `<div class="enc-det-notecard"><b>Nota</b><span>${escapeHtml(o.notes)}</span></div>` : "");
     $("encDetLines").innerHTML = (Array.isArray(o.lines) ? o.lines : [])
       .map((l) => `<div class="enc-detail-row"><span>${escapeHtml(fmtQty(l.qty))} × ${escapeHtml(l.name)}</span><span>${escapeHtml(fmtMoney(l.total))}</span></div>`)
@@ -1836,17 +2068,76 @@
       `<div class="enc-stat"><small>Total</small><strong>${escapeHtml(fmtMoney(o.total))}</strong></div>` +
       `<div class="enc-stat"><small>Cobrado a cuenta</small><strong>${escapeHtml(fmtMoney(o.collected))}</strong></div>` +
       (o.status === "pendiente" ? `<div class="enc-stat is-due"><small>Falta por cobrar</small><strong>${escapeHtml(fmtMoney(o.pending))}</strong></div>` : "");
-    const pend = o.status === "pendiente";
-    $("encDetAdvanceBtn").classList.toggle("hidden", !(pend && o.pending > 0));
-    $("encDetPickupBtn").classList.toggle("hidden", !pend);
-    $("encDetEditBtn").classList.toggle("hidden", !pend);
+    // Lo entrega otro terminal: aquí no se recoge ni se cierra, y solo se cobra entero si aún no hay nada cobrado.
+    $("encDetAdvanceBtn").classList.toggle("hidden", !(pend && o.pending > 0 && (here || !(o.collected > 0))));
+    $("encDetAdvanceBtn").textContent = here ? "Cobrar otro anticipo" : "Cobrar entero " + fmtMoney(o.pending);
+    $("encDetPickupBtn").classList.toggle("hidden", !(pend && here));
+    $("encDetEditBtn").classList.toggle("hidden", !(pend && !(sent && o.collected > 0)));
     $("encDetEditDataBtn").classList.toggle("hidden", !pend);
+    $("encDetDestBtn")?.classList.toggle("hidden", !(pend && destChoiceActive()));
     $("encDetEmailBtn").classList.toggle("hidden", !pend);
-    $("encDetCloseUnclaimedBtn").classList.toggle("hidden", !(pend && o.collected > 0));
+    $("encDetCloseUnclaimedBtn").classList.toggle("hidden", !(pend && o.collected > 0 && here));
     $("encDetPickupBtn").textContent = o.pending > 0 ? "Recoger y cobrar " + fmtMoney(o.pending) : "Entregar (ya pagado)";
-    $("encDetCancelBtn").classList.toggle("hidden", !pend);
+    $("encDetCancelBtn").classList.toggle("hidden", !(pend && cancelHere));
     $("encDetVoucherBtn").classList.toggle("hidden", !(o.collected > 0));
     $("encDetRefundBtn").classList.toggle("hidden", !(o.moves || []).some((m) => m.kind === "devolucion"));
+  }
+
+  // ------------------------------------------------------------------ cambiar el terminal que entrega
+
+  async function changeDestinationFlow() {
+    const o0 = detail.order;
+    if (!o0 || o0.status !== "pendiente" || !destChoiceActive()) return;
+    if (typeof TPV_STATE !== "undefined" && TPV_STATE?.offline) return toast("Encargos necesita conexión con el servidor.", "warn", "Encargos");
+    if (o0.collected > 0 && o0.pending > 0) {
+      return showMessageModal(
+        "Antes hay que cobrarlo entero",
+        `Este encargo tiene un anticipo a medias (${fmtMoney(o0.collected)} de ${fmtMoney(o0.total)}). Para que lo entregue otro terminal, cobra primero lo que falta con «Cobrar otro anticipo»: así el dinero no queda repartido entre dos cajas.`,
+      );
+    }
+    const cur = String(o0.destIdtpv || "");
+    const d = await pickDestination({
+      currentId: cur,
+      title: "¿Qué terminal entrega este encargo?",
+      sub: o0.pending > 0 ? "Está sin cobrar: lo cobrará entero el terminal que lo entregue." : "Está cobrado entero: el terminal que lo entregue no cobra nada.",
+    });
+    if (!d || d.id === cur) return;
+    let r;
+    try {
+      r = await postWithRetry("set-customer-order-destination", {
+        orderId: o0.id,
+        expectedVersion: o0.version,
+        destIdtpv: d.id,
+        destName: d.name,
+        userName: wizAgentName(),
+        terminalId: myTerminalId(),
+        sessionId: sessionId(),
+      });
+    } catch {
+      return toast("No hay conexión con el servidor. No se ha cambiado nada.", "warn", "Encargos");
+    }
+    if (r.status === 412) {
+      if (detail.open && r.json?.data) {
+        detail.order = r.json.data;
+        await renderDetail();
+      }
+      return showMessageModal("El encargo ha cambiado", "Otro terminal lo modificó mientras lo cambiabas. Revisa los datos actualizados y vuelve a intentarlo. No se ha cambiado nada.");
+    }
+    if (r.status === 423) return showMessageModal("Se está atendiendo en otro dispositivo", "Este encargo se está recogiendo o editando en otro terminal. Espera unos segundos y vuelve a intentarlo.");
+    if (!r.ok || !r.json?.data) return showMessageModal("No se pudo cambiar", r.json?.error || `El servidor no aceptó el cambio (HTTP ${r.status}).`);
+    const order = r.json.data;
+    syncFsObservaciones(order).catch(() => {});
+    const stillMine = String(order.originIdtpv || "") === myTerminalId() || String(order.destIdtpv || "") === myTerminalId();
+    if (stillMine) {
+      detail.order = order;
+      if (detail.open) await renderDetail();
+    } else {
+      // Ya no es de este terminal (ni lo creó ni lo entrega): desaparece de su lista.
+      closeDetail();
+      toast(`Enviado a ${d.name}: ya no aparece en este terminal.`, "info", "Encargos");
+    }
+    refreshCount().catch(() => {});
+    if (list.open) loadList().catch(() => {});
   }
 
   // ------------------------------------------------------------------ cancelar un encargo
@@ -1889,6 +2180,16 @@
       detail.order = fresh;
       await renderDetail();
       return toast("Este encargo ya no está pendiente.", "info", "Encargos");
+    }
+    if (!canCancelHere(fresh)) {
+      if (detail.open) {
+        detail.order = fresh;
+        await renderDetail();
+      }
+      return showMessageModal(
+        "Se cancela en el terminal que lo cobró",
+        "El dinero de este encargo se cobró en otro terminal. Cancélalo allí, para que la devolución salga de la misma caja.",
+      );
     }
     // Se devuelve cada anticipo con su forma de pago (efectivo: se entrega; tarjeta/transferencia: se reversa).
     const advances = (fresh.moves || []).filter((m) => m.kind === "anticipo");
@@ -1977,7 +2278,8 @@
     try {
       const r = await call("list-customer-orders", { query: { status: "pendiente", to: today, withLines: "1", limit: "500" } });
       if (!r.ok) throw new Error();
-      rows = (r.json.data || []).sort((a, b) => String(a.pickupAt).localeCompare(String(b.pickupAt)));
+      // La lista de la pared es la de lo que se entrega AQUÍ (lo enviado a otro terminal lo imprime ese terminal).
+      rows = (r.json.data || []).filter(deliversHere).sort((a, b) => String(a.pickupAt).localeCompare(String(b.pickupAt)));
     } catch {
       return toast("No se pudo cargar la lista de hoy.", "warn", "Encargos");
     }
@@ -2068,6 +2370,7 @@
     $("encDetPickupBtn")?.addEventListener("click", () => pickupFlow());
     $("encDetCloseUnclaimedBtn")?.addEventListener("click", () => closeUnclaimedFlow());
     $("encDetCancelBtn")?.addEventListener("click", () => cancelOrderFlow());
+    $("encDetDestBtn")?.addEventListener("click", () => changeDestinationFlow());
     $("encDetReceiptBtn")?.addEventListener("click", () => detail.order && printReceipt(detail.order));
     $("encDetRefundBtn")?.addEventListener("click", () => detail.order && printRefundVoucher(detail.order));
     $("encDetEmailBtn")?.addEventListener("click", () => emailReceiptFlow(detail.order));
@@ -2199,6 +2502,8 @@
     if (typeof TPV_STATE !== "undefined" && TPV_STATE?.offline) return toast("Encargos necesita conexión con el servidor.", "warn", "Encargos");
     if (!cashSession?.open) return toast("Abre la caja para poder cobrar.", "warn", "Encargos");
     if (!currentTerminal?.id) return toast("Selecciona un terminal para cobrar.", "warn", "Encargos");
+    if (!deliversHere(o0))
+      return showMessageModal("Se entrega en otro terminal", `Este encargo se entrega en ${destNameOf(o0)}. Para entregarlo aquí, cambia antes dónde se entrega.`);
     if (!(await requireAssignedAgentOrBlock({ showModal: true }))) return;
 
     // 1) candado
@@ -2536,6 +2841,8 @@
     if (typeof TPV_STATE !== "undefined" && TPV_STATE?.offline) return toast("Encargos necesita conexión con el servidor.", "warn", "Encargos");
     if (!cashSession?.open) return toast("Abre la caja para poder facturar.", "warn", "Encargos");
     if (!currentTerminal?.id) return toast("Selecciona un terminal para facturar.", "warn", "Encargos");
+    if (!deliversHere(o0))
+      return showMessageModal("Se entrega en otro terminal", `Este encargo se entrega en ${destNameOf(o0)}. Para entregarlo aquí, cambia antes dónde se entrega.`);
     if (!(await requireAssignedAgentOrBlock({ showModal: true }))) return;
 
     let lockR;
@@ -2965,6 +3272,8 @@
     if (typeof TPV_STATE !== "undefined" && TPV_STATE?.offline) return toast("Encargos necesita conexión con el servidor.", "warn", "Encargos");
     if (!cashSession?.open) return toast("Abre la caja para poder editar un encargo.", "warn", "Encargos");
     if (edit.active) return toast("Ya estás editando un encargo: guarda o descarta los cambios.", "info", "Encargos");
+    if (isSentOrder(o0) && o0.collected > 0)
+      return showMessageModal("No se pueden cambiar los productos", "Este encargo está cobrado y lo entrega otro terminal: sus productos ya no se cambian. Sí puedes editar sus datos o cambiar dónde se entrega.");
     if (inMesasView()) return showMessageModal("Editar encargo", MESAS_EDIT_MSG);
     if (hasVisibleCartLines()) {
       return showMessageModal(
@@ -3411,6 +3720,9 @@
     fsTotalWithDiscounts,
     onRealtime,
     printTodayList,
+    pickDestination,
+    changeDestinationFlow,
+    destChoiceActive,
     createFsPedido,
     cancelFsPedidoQuietly,
     getFsPedidoStateId,

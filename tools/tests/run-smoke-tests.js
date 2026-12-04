@@ -8769,6 +8769,30 @@ mustContain(
   "The connectivity check only re-renders the pay rows when the payment methods actually changed (a rebuild mid-charge detached the Cashlogy row)",
 );
 
+// Encargos por terminal (4-dic-2026, reglas del jefe): cada terminal ve los encargos que creo o le han enviado y al crear uno se
+// elige quien lo entrega. Lo decide el servidor por empresa (byTerminal); sin eso, o con un solo terminal, no cambia nada.
+// Prueba de comportamiento: run-encargos-por-terminal.js (bateria, standard).
+{
+  const encJs = fs.readFileSync(path.join(__dirname, "..", "..", "js", "tpv", "encargos.js"), "utf8");
+  const okEncTerminal =
+    encJs.includes('return state.byTerminal === true && !!myTerminalId() && realTerminals().length > 1;') &&
+    encJs.includes('const viewer = { viewerIdtpv: myTerminalId(), viewerName: String(currentTerminal?.name || "").trim() };') &&
+    encJs.includes("else if (res.ok && state.byTerminal === null) state.byTerminal = false;") &&
+    /if \(destChoiceActive\(\)\) \{\s*dest = await pickDestination\(\);\s*if \(!dest\) return;/.test(encJs) &&
+    encJs.includes("if (wizDestElsewhere() && cents > 0 && cents !== toCents(wizRemaining()))") &&
+    encJs.includes('$("encDetPickupBtn").classList.toggle("hidden", !(pend && here));') &&
+    encJs.includes('$("encDetEditBtn").classList.toggle("hidden", !(pend && !(sent && o.collected > 0)));') &&
+    encJs.includes('scope: "reserva"') &&
+    encJs.includes("const here = rows.filter(deliversHere);") &&
+    index.includes('id="encargoDestOverlay"') &&
+    index.includes('id="encargoHelpOverlay"') &&
+    index.includes('id="encDetDestBtn"') &&
+    (index.match(/data-enc-help/g) || []).length === 4 &&
+    styles.includes(".enc-dest-opt.is-here");
+  if (okEncTerminal) ok("Encargos por terminal: destino al crear (solo con varios terminales y si el servidor lo activa), todo-o-nada para otro terminal, recoger solo en el destino y ayuda «?»");
+  else fail("Encargos por terminal: destino al crear (solo con varios terminales y si el servidor lo activa), todo-o-nada para otro terminal, recoger solo en el destino y ayuda «?»");
+}
+
 // Cobro en un paso (4-dic-2026, jefe + Ochoa): «Confirmar Pago» es el unico boton, apagado hasta llegar al total (todos los clientes);
 // con el cajon automatico conectado la maquina cobra SOLO la parte de efectivo y «Cobrar» se parte en «Efectivo» / «Tarjeta / otros».
 // Prueba de comportamiento: run-cashlogy-pay-flow.js (bateria, standard).
@@ -11982,6 +12006,15 @@ if (
   else fail("Encargos clientes concretos: seccion=" + okSec + ", admin=" + okAdmin + ", open=" + okOpen + ", js=" + okJs + ", changelog=" + okChangelog);
 }
 
+// El changelog lo leen TODOS los clientes: nunca nombra a uno ni cuenta su caso (peticion de Sergi, 4-dic-2026; hasta la 0.2.83
+// habia 23 entradas con nombres, fechas de incidentes o cifras de clientes). Las entradas se escriben en general.
+{
+  const clRaw = fs.readFileSync(path.join(__dirname, "..", "..", "changelog.json"), "utf8");
+  const m = clRaw.match(/ochoa|asador el gallo|\basador\b|los argentinos|trempat|marevella|\blumi\b|sussu|reciplus|ampaestelles|pan_artesano|reuni[oó]n con|aportaci[oó]n de/i) || clRaw.match(/[Cc]aso (real )?de [A-Z]/);
+  if (!m) ok("El changelog no nombra clientes ni cuenta sus casos (entradas generales)");
+  else fail("El changelog nombra a un cliente o su caso: «" + m[0] + "» (las entradas tienen que ser generales)");
+}
+
 // Los Argentinos (2026-11-05): un TPV llevado a otra sucursal mantenia la caja abierta del terminal anterior al
 // cambiar de terminal (en FacturaScripts esa caja es de otro terminal). Al cambiar, el TPV suelta la caja local (sin
 // cerrarla en FS) y busca o pide abrir la del terminal nuevo; en modo caja compartida no se toca.
@@ -12773,7 +12806,7 @@ if (
     encargosJs.includes("const reserved = { map: new Map(), day: \"\" };") &&
     encargosJs.includes('withLines: "slim"') &&
     // solo cuenta lo pendiente con recogida de hoy o anterior y se libera sola
-    encargosJs.includes('query: { status: "pendiente", to: today, limit: "500", withLines: "slim" }') &&
+    encargosJs.includes('query: { status: "pendiente", to: today, limit: "500", withLines: "slim", scope: "reserva" }') &&
     encargosJs.includes("reserved.day !== dateKey(new Date())") &&
     // al recoger se compara con el stock fisico, no con la reserva
     encargosJs.includes("checkCartStockProblems(items, { ignoreEncargos: true })") &&
