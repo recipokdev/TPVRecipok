@@ -57202,7 +57202,10 @@ function renderPayMethods() {
         if (collected == null) return;
 
         // La ventana de cobro se cerro MIENTRAS la maquina cobraba: el dinero esta dentro y no habra venta. Se avisa con el importe.
-        if (!payMethodsList.contains(row) || payOverlay.classList.contains("hidden")) {
+        // OJO (4-dic-2026, Ochoa): NO se mira si «row» sigue en pantalla. El TPV reconstruye las filas de pago de la ventana abierta
+        // (comprobacion de conexion cada ~10 s) y la fila vieja deja de estar en el DOM aunque la ventana siga abierta: se daba por
+        // cerrada, se avisaba «la venta no se ha completado» y la venta se quedaba sin importe puesto ni confirmacion.
+        if (payOverlay.classList.contains("hidden")) {
           const c = (toCents(collected) / 100).toFixed(2).replace(".", ",");
           toast(`Se cobraron ${c} € en el cajón automático pero la ventana de cobro ya estaba cerrada y la venta no se ha completado. Devuelve ese dinero desde la máquina o vuelve a cobrar la venta.`, "error", "Cajón automático");
           try { reportClientEvent("cobro", "cashlogy-cobro-sin-venta", `cobro de ${c} EUR en el cajon con la ventana de cobro ya cerrada`, { cents: toCents(collected) }, "warning", { trail: true }); } catch {}
@@ -57223,7 +57226,9 @@ function renderPayMethods() {
           }
         } catch {}
         payModalState.values[cod] = centsToEuro2(filledC);
-        inp.value = payModalState.values[cod];
+        // La caja de importe VIVA de esa forma de pago (la de «row» puede ser una vieja si las filas se reconstruyeron durante el cobro).
+        const liveInp = payMethodsList.querySelector(`.pay-amount[data-codpago="${cod}"]`);
+        if (liveInp) liveInp.value = payModalState.values[cod];
         selectPayInput(cod);
         clampNonCashValue(cod);
         renderPayHeaderTotals();
@@ -57234,7 +57239,7 @@ function renderPayMethods() {
         // (solo si es EXACTO: si la maquina se quedo con mas de lo pedido, hay cambio por devolver y lo decide el cajero)
         if (Math.abs(toCents(collected) - neededC) <= 1) {
           setTimeout(() => {
-            if (!payMethodsList.contains(row) || payOverlay.classList.contains("hidden")) return;
+            if (payOverlay.classList.contains("hidden")) return;
             if (!paySaveBtn || paySaveBtn.disabled || typeof paySaveBtn.onclick !== "function") return;
             try { reportClientEvent("cobro", "cashlogy-confirmacion-automatica", `venta confirmada sola tras cobrar ${(toCents(collected) / 100).toFixed(2).replace(".", ",")} EUR en el cajon`, { cents: toCents(collected), needed: neededC }, "info", { trail: true }); } catch {}
             paySaveBtn.onclick();
@@ -69035,7 +69040,7 @@ async function startOnlineMonitor() {
           const formas = await fetchFormasPagoActivas({
             forceOnlineIfPossible: true,
           });
-          payModalState.formas = (formas || [])
+          const nextFormas = (formas || [])
             .map((f) => ({
               codpago: String(f.codpago || "").trim(),
               descripcion: String(f.descripcion || f.codpago || "").trim(),
@@ -69043,7 +69048,14 @@ async function startOnlineMonitor() {
             }))
             .filter((x) => x.codpago);
 
-          renderPayMethods();
+          // Antes se reconstruian las filas en CADA comprobacion (cada ~10 s) aunque no hubiera cambiado nada: con un cobro del cajon
+          // automatico en marcha eso tiraba el boton «Cashlogy» y la fila (4-dic-2026). Solo se repinta si las formas han cambiado.
+          const sameFormas =
+            JSON.stringify(nextFormas) === JSON.stringify(payModalState.formas || []);
+          if (!sameFormas) {
+            payModalState.formas = nextFormas;
+            renderPayMethods();
+          }
         } catch {}
       }
     }

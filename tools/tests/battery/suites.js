@@ -320,6 +320,11 @@ const SUITES = [
     args: ["tools/tests/run-summary-web-orders.js"], timeoutMs: 200000,
   },
   {
+    id: "cashlogy-cobro-filas-reconstruidas", area: B, level: "standard", title: "Cashlogy: el cobro se completa solo aunque el cliente tarde en meter el dinero",
+    what: "Fallo real de Confitería Ochoa (4-dic-2026): con la ventana de cobro abierta, el TPV reconstruía las filas de pago en cada comprobación de conexión (cada ~10 s); si el cliente tardaba en meter el dinero, al terminar el cobro del cajón automático el TPV creía que la ventana estaba cerrada, avisaba «la venta no se ha completado» y no ponía el importe ni confirmaba la venta. Con una máquina de mentira (sin red ni demo) se reconstruyen las filas a mitad del cobro y se comprueba que el importe queda puesto y la venta se confirma sola; y que si la ventana se cierra de verdad, se avisa y no se confirma nada.",
+    args: ["tools/tests/run-cashlogy-paymodal-rebuild.js"], timeoutMs: 200000,
+  },
+  {
     id: "mesas-boton-al-cargar", area: C, level: "full", demo: true, title: "Pulsar Mesas mientras el TPV todavía está cargando",
     what: "Se pulsa el botón de Mesas justo al arrancar, antes de que termine la carga: el TPV lo recuerda, avisa «entrará en Modo Mesas al terminar» y entra solo en Modo Mesas cuando acaba de cargar (antes no hacía nada y sin aviso).",
     args: ["tools/tests/run-mesas-button-during-load.js"], timeoutMs: 200000,

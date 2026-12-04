@@ -8761,6 +8761,19 @@ mustContain(
   "If FacturaScripts fails the Resumen still opens, without web orders, and warns instead of blocking",
 );
 
+// Cashlogy (Ochoa, 4-dic-2026): las filas de pago se reconstruian cada ~10 s con la ventana de cobro abierta y el cobro del cajon
+// automatico tomaba la fila vieja por «ventana cerrada». Prueba de comportamiento: run-cashlogy-paymodal-rebuild.js (bateria, standard).
+mustContain(
+  renderer,
+  "if (!sameFormas) {",
+  "The connectivity check only re-renders the pay rows when the payment methods actually changed (a rebuild mid-charge detached the Cashlogy row)",
+);
+mustContain(
+  renderer,
+  'const liveInp = payMethodsList.querySelector(`.pay-amount[data-codpago="${cod}"]`);',
+  "After a Cashlogy charge the amount goes into the LIVE amount box of that payment method, not into a possibly detached row",
+);
+
 // App de camareros (Android): la comanda debe imprimirse sola cuando el poll
 // remoto de aparcados detecta cambios en una mesa, no solo cuando se guarda
 // localmente en este mismo TPV (maybeAutoPrintComandaOnSave).
