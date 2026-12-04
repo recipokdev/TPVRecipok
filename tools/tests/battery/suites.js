@@ -315,6 +315,11 @@ const SUITES = [
     args: ["tools/tests/run-recipok-format-names.js"], timeoutMs: 200000,
   },
   {
+    id: "resumen-pedidos-web", area: B, level: "standard", title: "Resumen de aparcados con pedidos web (Asador): pestaña «Web» y «TPV · Web» por producto",
+    what: "Contra un servidor falso local (sin red ni demo) que imita a FacturaScripts: las facturas «Pedido web #NNNN» que se preparan HOY (el «Preparar:» manda sobre la fecha) entran en el Resumen de aparcados con sus lineas sumadas por REFERENCIA (sin «Gastos de envío» ni lineas sin referencia); cuentan en «Todos», «Cobrados» y la pestaña nueva «Web» pero no en «Sin cobrar», y cada producto muestra «TPV 3 · Web 3». Se abre con el boton Resumen de verdad. Si FacturaScripts falla, avisa y el Resumen sale igual sin ellos; en los clientes sin la funcion el Resumen no cambia (agrupa por nombre).",
+    args: ["tools/tests/run-summary-web-orders.js"], timeoutMs: 200000,
+  },
+  {
     id: "mesas-boton-al-cargar", area: C, level: "full", demo: true, title: "Pulsar Mesas mientras el TPV todavía está cargando",
     what: "Se pulsa el botón de Mesas justo al arrancar, antes de que termine la carga: el TPV lo recuerda, avisa «entrará en Modo Mesas al terminar» y entra solo en Modo Mesas cuando acaba de cargar (antes no hacía nada y sin aviso).",
     args: ["tools/tests/run-mesas-button-during-load.js"], timeoutMs: 200000,

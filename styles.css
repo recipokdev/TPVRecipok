@@ -4928,6 +4928,13 @@ body.theme-dark .parked-reset-btn:hover {
   white-space: nowrap;
 }
 
+.parked-summary-product-split {
+  margin-left: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #7a8aa6;
+}
+
 .parked-summary-empty {
   padding: 12px;
   color: #7a8aa6;

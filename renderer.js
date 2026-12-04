@@ -23358,17 +23358,25 @@ function buildParkedDiscountSummarySnapshot(items) {
   };
 }
 
-function buildParkedSummaryStats(sourceTickets, mode = "pending") {
+function buildParkedSummaryStats(sourceTickets, mode = "pending", web = null) {
   const list = Array.isArray(sourceTickets) ? sourceTickets : [];
   const normalizedMode = String(mode || "pending")
     .trim()
     .toLowerCase();
+  const isWebMode = normalizedMode === "web";
   const includePaid = normalizedMode === "paid" || normalizedMode === "all";
   const includePending = normalizedMode !== "paid";
-  const scopedList = list.filter((t) => {
-    if (t?.paid) return includePaid;
-    return includePending;
-  });
+  // Pedidos web (Asador, 4-dic-2026; ver js/tpv/summary-web-orders.js): ya vienen pagados, asi que cuentan en «Todos», «Cobrados» y «Web», no en «Sin cobrar».
+  // Con ellos activos los productos se agrupan por REFERENCIA (no por nombre) para poder sumar lo del TPV y lo de la web.
+  const hasWebFeature = !!(web && Array.isArray(web.products));
+  const includeWeb =
+    hasWebFeature && (isWebMode || normalizedMode === "all" || normalizedMode === "paid");
+  const scopedList = isWebMode
+    ? []
+    : list.filter((t) => {
+        if (t?.paid) return includePaid;
+        return includePending;
+      });
 
   let linesTotal = 0;
   let unitsTotal = 0;
@@ -23393,14 +23401,43 @@ function buildParkedSummaryStats(sourceTickets, mode = "pending") {
       unitsTotal += qty;
 
       const productName = parkedBuildItemDisplayName(it);
-      const productKey = productName.toLowerCase();
+      const itemRef = hasWebFeature ? String(it?.referencia || "").trim() : "";
+      const productKey = itemRef
+        ? `ref:${normalizeSearchText(itemRef)}`
+        : productName.toLowerCase();
       if (!productKey) return;
 
-      const prev = productsMap.get(productKey) || { name: productName, qty: 0 };
+      const prev = productsMap.get(productKey) || { name: productName, qty: 0, tpv: 0, web: 0 };
       prev.qty += qty;
+      prev.tpv += qty;
       productsMap.set(productKey, prev);
     });
   });
+
+  let webOrdersCount = 0;
+  let webAmount = 0;
+  if (includeWeb) {
+    const webOrders = Array.isArray(web.orders) ? web.orders : [];
+    webOrdersCount = webOrders.length;
+    webAmount = webOrders.reduce((acc, o) => acc + (Number(o?.total || 0) || 0), 0);
+    web.products.forEach((wp) => {
+      const qty = Number(wp?.qty || 0) || 0;
+      if (!qty) return;
+      const key = `ref:${normalizeSearchText(wp.ref || wp.key || "")}`;
+      const prev = productsMap.get(key) || {
+        name: String(wp.name || wp.ref || "Producto"),
+        qty: 0,
+        tpv: 0,
+        web: 0,
+      };
+      prev.qty += qty;
+      prev.web += qty;
+      productsMap.set(key, prev);
+      unitsTotal += qty;
+    });
+    amountPending += webAmount;
+    amountAll += webAmount;
+  }
 
   const paidCount = scopedList.filter((t) => !!t?.paid).length;
   const pendingCount = Math.max(0, scopedList.length - paidCount);
@@ -23420,6 +23457,8 @@ function buildParkedSummaryStats(sourceTickets, mode = "pending") {
     products,
     amountPending,
     amountAll,
+    hasWeb: includeWeb,
+    webOrdersCount,
   };
 }
 
@@ -23432,25 +23471,33 @@ function buildParkedSummaryHtml(stats, mode = "pending") {
       ? "Tickets cobrados"
       : normalizedMode === "all"
         ? "Tickets totales"
-        : "Tickets sin cobrar";
+        : normalizedMode === "web"
+          ? "Pedidos web de hoy"
+          : "Tickets sin cobrar";
   const amountLabel =
     normalizedMode === "paid"
       ? "Importe total cobrado"
       : normalizedMode === "all"
         ? "Importe total"
-        : "Importe total aparcado";
+        : normalizedMode === "web"
+          ? "Importe total de los pedidos web"
+          : "Importe total aparcado";
   const productsLabel =
     normalizedMode === "paid"
       ? "Productos cobrados"
       : normalizedMode === "all"
         ? "Productos"
-        : "Productos aparcados";
+        : normalizedMode === "web"
+          ? "Productos de los pedidos web"
+          : "Productos aparcados";
   const emptyLabel =
     normalizedMode === "paid"
       ? "No hay productos cobrados en esta vista."
       : normalizedMode === "all"
         ? "No hay productos en esta vista."
-        : "No hay productos aparcados en esta vista.";
+        : normalizedMode === "web"
+          ? "No hay pedidos web para hoy."
+          : "No hay productos aparcados en esta vista.";
 
   const fmtQty = (value) => {
     const n = Number(value || 0);
@@ -23466,7 +23513,11 @@ function buildParkedSummaryHtml(stats, mode = "pending") {
       (p) => `
       <div class="parked-summary-product-row">
         <span class="parked-summary-product-name">${escapeHtmlForModal(p?.name || "Producto")}</span>
-        <strong class="parked-summary-product-qty">x ${escapeHtmlForModal(fmtQty(p?.qty))}</strong>
+        <strong class="parked-summary-product-qty">x ${escapeHtmlForModal(fmtQty(p?.qty))}${
+          stats.hasWeb && normalizedMode !== "web"
+            ? ` <span class="parked-summary-product-split">TPV ${escapeHtmlForModal(fmtQty(p?.tpv))} · Web ${escapeHtmlForModal(fmtQty(p?.web))}</span>`
+            : ""
+        }</strong>
       </div>
     `,
     )
@@ -23474,7 +23525,8 @@ function buildParkedSummaryHtml(stats, mode = "pending") {
 
   return `
     <div class="parked-summary-wrap">
-      ${row(ticketsLabel, stats.ticketsTotal)}
+      ${row(ticketsLabel, normalizedMode === "web" ? stats.webOrdersCount : stats.ticketsTotal)}
+      ${stats.hasWeb && normalizedMode !== "web" ? row("Pedidos web", stats.webOrdersCount) : ""}
       ${row(amountLabel, formatParkedAuditAmount(stats.amountPending))}
       ${row("Productos distintos", stats.productsDistinct)}
       ${row("Líneas de producto", stats.linesTotal)}
@@ -23497,17 +23549,18 @@ function buildParkedSummaryHtml(stats, mode = "pending") {
 // se abre desde la pestaña "Todos", para que el cliente pueda separar de un
 // vistazo (antes salían todos mezclados y confundía). Desde "Sin cobrar" o
 // "Cobrados" se sigue mostrando solo ese modo (buildParkedSummaryHtml directo).
-function buildParkedSummaryTabsHtml(scoped, defaultMode = "all") {
+function buildParkedSummaryTabsHtml(scoped, defaultMode = "all", web = null) {
   const modes = [
     { key: "all", label: "Todos" },
     { key: "pending", label: "Sin cobrar" },
     { key: "paid", label: "Cobrados" },
   ];
+  if (web && Array.isArray(web.products)) modes.push({ key: "web", label: "Web" });
   const def = modes.some((m) => m.key === defaultMode) ? defaultMode : "all";
 
   const tabsHtml = modes
     .map((m) => {
-      const stats = buildParkedSummaryStats(scoped, m.key);
+      const stats = buildParkedSummaryStats(scoped, m.key, web);
       const active = m.key === def;
       return `<button type="button" class="parked-summary-tab${active ? " is-active" : ""}" data-summary-tab="${m.key}" aria-selected="${active ? "true" : "false"}">${escapeHtmlForModal(m.label)} (${stats.ticketsTotal})</button>`;
     })
@@ -23515,7 +23568,7 @@ function buildParkedSummaryTabsHtml(scoped, defaultMode = "all") {
 
   const sectionsHtml = modes
     .map((m) => {
-      const stats = buildParkedSummaryStats(scoped, m.key);
+      const stats = buildParkedSummaryStats(scoped, m.key, web);
       const active = m.key === def;
       return `<div class="parked-summary-section" data-summary-section="${m.key}" style="display:${active ? "block" : "none"};">${buildParkedSummaryHtml(stats, m.key)}</div>`;
     })
@@ -23551,6 +23604,49 @@ function bindParkedSummaryTabs() {
         s.getAttribute("data-summary-section") === key ? "block" : "none";
     });
   });
+}
+
+// Pedidos web de HOY para el Resumen (js/tpv/summary-web-orders.js): facturas con observaciones «Pedido web #NNNN» cuyo dia de preparacion es hoy,
+// con sus lineas sumadas por referencia. Solo LEE de FacturaScripts. -> { orders: [...], products: [{ key, ref, name, qty }] }
+async function fetchTodayWebOrdersForSummary() {
+  const W = window.TPV_SUMMARY_WEB;
+  if (!W) throw new Error("Modulo de pedidos web no cargado");
+  const task = (async () => {
+    const rows = await fetchApiResourceWithParams("facturaclientes", {
+      "filter[observaciones_like]": "Pedido web #",
+      limit: 200,
+      "sort[idfactura]": "DESC",
+    });
+    const orders = W.selectTodayWebOrders(rows, W.todayIso());
+    const lines = [];
+    for (let i = 0; i < orders.length; i += 6) {
+      const chunk = orders.slice(i, i + 6);
+      const parts = await Promise.all(
+        chunk.map((o) =>
+          fetchApiResourceWithParams("lineafacturaclientes", {
+            "filter[idfactura]": o.idfactura,
+            limit: 500,
+          }),
+        ),
+      );
+      parts.forEach((p) => {
+        if (Array.isArray(p)) lines.push(...p);
+      });
+    }
+    return {
+      orders: orders.map((o) => ({ idfactura: o.idfactura, num: o.num, total: o.total, codigo: o.codigo })),
+      products: W.aggregateWebLines(lines),
+    };
+  })();
+  let timer = null;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error("Tiempo agotado leyendo los pedidos web")), 12000);
+  });
+  try {
+    return await Promise.race([task, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function parkedTicketMatchesSearch(t, term) {
@@ -24566,6 +24662,7 @@ function ensureParkedToolbar() {
   });
 
   parkedSummaryBtn?.addEventListener("click", async () => {
+    if (parkedSummaryBtn.dataset.loading === "1") return;
     const scopedBase = getScopedAllParkedTickets(parkedTickets).filter(
       (t) => !isPedidoTpvTicket(t),
     );
@@ -24582,10 +24679,27 @@ function ensureParkedToolbar() {
     // Desde "Todos": resumen con pestañas Todos/Sin cobrar/Cobrados (separado).
     // Desde "Sin cobrar"/"Cobrados": solo ese modo, como hasta ahora.
     const useTabs = summaryMode === "all";
+    // Pedidos web de hoy (solo clientes con la funcion; no cuentan en «Sin cobrar»). Si no se pueden leer, el Resumen sale igual, sin ellos.
+    let web = null;
+    if (summaryMode !== "pending" && window.TPV_SUMMARY_WEB?.isEnabledForSlug(getCurrentSlugForReservations())) {
+      parkedSummaryBtn.dataset.loading = "1";
+      parkedSummaryBtn.disabled = true;
+      try {
+        web = await fetchTodayWebOrdersForSummary();
+      } catch (e) {
+        toast("No se pudieron leer los pedidos web: el Resumen sale sin ellos.", "warn", "Resumen");
+        try {
+          reportClientEvent("other", "resumen-web-error", "No se pudieron leer los pedidos web del Resumen", String(e?.message || e).slice(0, 150), "warn");
+        } catch {}
+      } finally {
+        parkedSummaryBtn.disabled = false;
+        delete parkedSummaryBtn.dataset.loading;
+      }
+    }
     const html = useTabs
-      ? buildParkedSummaryTabsHtml(scoped, "all")
+      ? buildParkedSummaryTabsHtml(scoped, "all", web)
       : buildParkedSummaryHtml(
-          buildParkedSummaryStats(scoped, summaryMode),
+          buildParkedSummaryStats(scoped, summaryMode, web),
           summaryMode,
         );
 

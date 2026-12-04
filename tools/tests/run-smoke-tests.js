@@ -8739,6 +8739,28 @@ mustContain(
   "The product search also matches the reference (code), with or without dashes: a Recipok format shows as 'Recipe · Format' but staff may type its F- code from a ticket",
 );
 
+// Resumen de aparcados con pedidos web (Asador, 4-dic-2026). La prueba de comportamiento es run-summary-web-orders.js (bateria, standard).
+mustContain(
+  index,
+  '<script src="js/tpv/summary-web-orders.js"></script>',
+  "The web-orders summary module is loaded before renderer.js",
+);
+mustContain(
+  renderer,
+  'summaryMode !== "pending" && window.TPV_SUMMARY_WEB?.isEnabledForSlug(getCurrentSlugForReservations())',
+  "The parked Resumen reads today's web orders only for clients with the feature and never from the 'Sin cobrar' view (web orders arrive already paid)",
+);
+mustContain(
+  renderer,
+  '"filter[observaciones_like]": "Pedido web #"',
+  "Web orders are the invoices whose observations start with 'Pedido web #' (read-only query)",
+);
+mustContain(
+  renderer,
+  "No se pudieron leer los pedidos web: el Resumen sale sin ellos.",
+  "If FacturaScripts fails the Resumen still opens, without web orders, and warns instead of blocking",
+);
+
 // App de camareros (Android): la comanda debe imprimirse sola cuando el poll
 // remoto de aparcados detecta cambios en una mesa, no solo cuando se guarda
 // localmente en este mismo TPV (maybeAutoPrintComandaOnSave).
