@@ -1,22 +1,25 @@
 // run-encargos-por-terminal.js -- ENCARGOS POR TERMINAL (reglas del jefe, 4-dic-2026) de punta a punta y sin tocar nada real:
 // el TPV de verdad (Electron) contra el codigo REAL de servidor de Encargos (paraPlesk/tpv/api/lib/customer_orders*.php, servido
-// en local con `php -S` y una MariaDB temporal) y un FacturaScripts de mentira. Tres terminales de la misma empresa; se cambia de
+// en local con php-cgi y una MariaDB temporal) y un FacturaScripts de mentira. Tres terminales de la misma empresa; se cambia de
 // terminal dentro de la misma ventana.
 //   - cada terminal ve solo los encargos que creo o que le han enviado;
-//   - al crear un encargo sale la ventana para elegir el terminal que lo entrega (solo si hay mas de un terminal);
+//   - un encargo nuevo lo entrega por defecto el terminal que lo crea (sin ventana previa); con «Enviar a otro terminal», dentro
+//     del asistente, se elige otro (el boton solo sale si hay mas de un terminal);
 //   - a otro terminal va SIN cobrar o cobrado ENTERO (con un anticipo a medias no deja guardar ni cambiar el destino);
 //   - enviado y cobrado: no se editan los productos; se recoge solo en el destino; el «?» recuerda las reglas.
 // Necesita en este PC: XAMPP (C:\xampp\php\php.exe y C:\xampp\mysql\bin\mysqld.exe) y la carpeta paraPlesk/. Sin ellos se omite
 // (sale con 0 y lo dice). Nada de esto habla con plus.recipok.com: ese nombre se resuelve al servidor de mentira de esta prueba.
 // Uso: node tools/tests/run-encargos-por-terminal.js      (ENC_SHOTS=carpeta guarda capturas; ENC_TEST_DB_PORT=n usa una MariaDB ya arrancada)
 process.env.TPV_RUN_BACKGROUND = "1";
-const path = require("path"), os = require("os"), https = require("https"), http = require("http"), fs = require("fs"), net = require("net");
+const path = require("path"), os = require("os"), https = require("https"), fs = require("fs"), net = require("net");
 const { spawn, spawnSync, execSync } = require("child_process");
 const { _electron: electron } = require("playwright");
 const { emitVerdict } = require("./battery/verdict.js");
 const ROOT = path.resolve(__dirname, "..", "..");
 const FIX = path.join(__dirname, "fixtures");
 const PHP = process.env.ENC_PHP || "C:\\xampp\\php\\php.exe";
+const PHP_CGI = path.join(path.dirname(PHP), "php-cgi.exe");
+const STUB = path.join(__dirname, "fixtures", "encargos-api-stub.php");
 const MYSQL_BIN = process.env.ENC_MYSQL_BIN || "C:\\xampp\\mysql\\bin";
 const LIB = path.join(ROOT, "paraPlesk", "tpv", "api", "lib");
 const SHOTS = process.env.ENC_SHOTS || "";
@@ -29,7 +32,7 @@ const freePort = () => new Promise((res, rej) => { const s = net.createServer();
 const waitPort = async (port, ms) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { const ok = await new Promise((r) => { const c = net.connect(port, "127.0.0.1"); c.once("connect", () => { c.destroy(); r(true); }); c.once("error", () => r(false)); }); if (ok) return true; await sleep(300); } return false; };
 
 const missing = [];
-if (!fs.existsSync(PHP)) missing.push("PHP de XAMPP");
+if (!fs.existsSync(PHP) || !fs.existsSync(PHP_CGI)) missing.push("PHP de XAMPP (php.exe y php-cgi.exe)");
 if (!fs.existsSync(path.join(LIB, "customer_orders_db.php"))) missing.push("paraPlesk/tpv/api/lib");
 if (!process.env.ENC_TEST_DB_PORT && !fs.existsSync(path.join(MYSQL_BIN, "mysqld.exe"))) missing.push("MariaDB de XAMPP");
 if (missing.length) {
@@ -54,13 +57,14 @@ const DATA = {
   tpvterminales: TERMINALS,
 };
 const pedidos = [];
-let phpPort = 0;
+let phpEnv = null;
 const encCalls = [];
 const server = https.createServer({ key: fs.readFileSync(path.join(FIX, "mock-api-test.key")), cert: fs.readFileSync(path.join(FIX, "mock-api-test.crt")) }, (req, res) => {
   const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "*", "Access-Control-Allow-Methods": "GET, POST, PATCH, PUT, DELETE, OPTIONS" };
   if (req.method === "OPTIONS") { res.writeHead(204, cors); return res.end(); }
   const send = (code, body) => { res.writeHead(code, { ...cors, "Content-Type": "application/json" }); res.end(JSON.stringify(body)); };
   const [pathname, qs = ""] = req.url.split("?");
+  if (process.env.ENC_VERBOSE && req.method !== "GET" || process.env.ENC_VERBOSE && pathname.startsWith("/tpv/api/")) { const t0 = Date.now(); const tag = `${req.method} ${pathname.split("/").slice(-2).join("/")} ${(new URLSearchParams(qs).get("action") || "")}`; console.log(new Date().toISOString().slice(14, 23), "  >>", tag); res.on("finish", () => console.log(new Date().toISOString().slice(14, 23), "  <<", tag, res.statusCode, Date.now() - t0, "ms")); }
   const chunks = [];
   req.on("data", (c) => chunks.push(c));
   req.on("end", () => {
@@ -70,13 +74,24 @@ const server = https.createServer({ key: fs.readFileSync(path.join(FIX, "mock-ap
       const action = new URLSearchParams(qs).get("action") || "";
       if (!/customer-order/.test(action)) return send(404, { ok: false, error: "no disponible en la prueba" });
       encCalls.push(`${req.method} ${action}`);
-      const p = http.request({ host: "127.0.0.1", port: phpPort, path: `/index.php?${qs}`, method: req.method, headers: { "Content-Type": req.headers["content-type"] || "application/json", "Content-Length": body.length } }, (pr) => {
-        const out = [];
-        pr.on("data", (c) => out.push(c));
-        pr.on("end", () => { res.writeHead(pr.statusCode || 500, { ...cors, "Content-Type": "application/json" }); res.end(Buffer.concat(out)); });
+      // Cada peticion ejecuta el PHP de Encargos con php-cgi (un proceso por peticion), sin servidor intermedio. Antes se usaba
+      // `php -S`, pero en este PC deja de aceptar conexiones a los 8-10 s de arrancar (incluso con un script de una linea) y la
+      // prueba se colgaba a mitad (4-dic-2026).
+      const cgi = spawn(PHP_CGI, [], { env: { ...phpEnv, REDIRECT_STATUS: "200", GATEWAY_INTERFACE: "CGI/1.1", SERVER_PROTOCOL: "HTTP/1.1", REQUEST_METHOD: req.method, QUERY_STRING: qs, SCRIPT_FILENAME: STUB, SCRIPT_NAME: "/index.php", REQUEST_URI: `/index.php?${qs}`, CONTENT_TYPE: req.headers["content-type"] || "application/json", CONTENT_LENGTH: String(body.length), REMOTE_ADDR: "127.0.0.1" } });
+      const out = [];
+      cgi.stdout.on("data", (c) => out.push(c));
+      cgi.on("error", (e) => send(502, { ok: false, error: String(e.message) }));
+      cgi.on("close", () => {
+        const raw = Buffer.concat(out);
+        let cut = raw.indexOf("\r\n\r\n"); let skip = 4;
+        if (cut < 0) { cut = raw.indexOf("\n\n"); skip = 2; }
+        if (cut < 0) return send(502, { ok: false, error: "php-cgi sin cabeceras: " + raw.toString("utf8").slice(0, 200) });
+        const st = /^Status:\s*(\d{3})/im.exec(raw.subarray(0, cut).toString("latin1"));
+        res.writeHead(st ? Number(st[1]) : 200, { ...cors, "Content-Type": "application/json" });
+        res.end(raw.subarray(cut + skip));
       });
-      p.on("error", (e) => send(502, { ok: false, error: String(e.message) }));
-      p.end(body);
+      cgi.stdin.on("error", () => {});
+      cgi.stdin.end(body);
       return;
     }
     const m = pathname.match(/^\/[^/]+\/api\/3\/?(.*)$/);
@@ -128,6 +143,7 @@ const server = https.createServer({ key: fs.readFileSync(path.join(FIX, "mock-ap
     if (mk.status !== 0) throw new Error("crear base de prueba: " + (mk.stderr || mk.stdout));
     cleanups.push(() => spawnSync(PHP, ["-r", `(new PDO('mysql:host=127.0.0.1;port=${dbPort}', 'root', ''))->exec('DROP DATABASE IF EXISTS ${dbName}');`]));
     log("db lista", dbPort, dbName);
+    global.__dbPort = dbPort;
     // 1b) las reglas del servidor, una a una (prueba en PHP, contra la misma base de prueba: crea y borra sus tablas)
     const rulesTest = path.join(ROOT, "paraPlesk", "tpv", "api", "tools", "customer_orders_by_terminal_test.php");
     if (fs.existsSync(rulesTest)) {
@@ -137,15 +153,8 @@ const server = https.createServer({ key: fs.readFileSync(path.join(FIX, "mock-ap
       check("Servidor: la prueba de reglas en PHP se ejecuta entera", rt.status === 0 && lines.length >= 50, `salida ${rt.status}, ${lines.length} comprobaciones: ${String(rt.stderr || rt.stdout || "").slice(-300)}`);
       spawnSync(PHP, ["-r", `(new PDO('mysql:host=127.0.0.1;port=${dbPort};dbname=${dbName}', 'root', ''))->exec('DROP TABLE IF EXISTS customer_order_moves, customer_orders');`]);
     }
-    phpPort = await freePort();
-    const php = spawn(PHP, ["-S", `127.0.0.1:${phpPort}`, path.join(FIX, "encargos-api-stub.php")], {
-      stdio: "ignore",
-      env: { ...process.env, ENC_API_LIB: LIB, ENC_TEST_DB_HOST: "127.0.0.1", ENC_TEST_DB_PORT: String(dbPort), ENC_TEST_DB_NAME: dbName, ENC_TEST_DB_USER: "root", ENC_TEST_DB_PASS: "", ENC_BY_TERMINAL_SLUGS: SLUG },
-    });
-    cleanups.push(() => killTree(php.pid));
-    if (!(await waitPort(phpPort, 15000))) throw new Error("la API de Encargos en PHP no arranco");
-
-    log("php listo", phpPort);
+    phpEnv = { ...process.env, ENC_API_LIB: LIB, ENC_TEST_DB_HOST: "127.0.0.1", ENC_TEST_DB_PORT: String(dbPort), ENC_TEST_DB_NAME: dbName, ENC_TEST_DB_USER: "root", ENC_TEST_DB_PASS: "", ENC_BY_TERMINAL_SLUGS: SLUG };
+    log("php listo (php-cgi por peticion)");
     // 2) el servidor de mentira y el TPV: plus.recipok.com se resuelve a este servidor (nada sale a internet)
     await new Promise((r) => server.listen(0, "127.0.0.1", r));
     cleanups.push(() => server.close());
@@ -233,17 +242,13 @@ const server = https.createServer({ key: fs.readFileSync(path.join(FIX, "mock-ap
     log("setup", JSON.stringify(setup));
     // ---- A) encargo local con anticipo a medias (Sierpes 1 lo crea y lo entrega)
     await startWizard();
-    const pickerA = (await waitVis("encargoDestOverlay")) ? await win.evaluate(() => [...document.querySelectorAll("#encDestList .enc-dest-opt")].map((b) => ({ name: b.querySelector("strong").textContent, here: b.classList.contains("is-here") }))) : [];
-    const dbgA = pickerA.length ? null : await win.evaluate(() => ({ btn: { disabled: document.getElementById("passToEncargoBtn").disabled, hidden: document.getElementById("passToEncargoBtn").classList.contains("hidden"), title: document.getElementById("passToEncargoBtn").title }, cart: cart.length, toasts: window.__toasts, overlays: [...document.querySelectorAll(".simple-overlay:not(.hidden)")].map((o) => o.id), offline: typeof TPV_STATE !== "undefined" ? TPV_STATE.offline : null, products: products.length }));
-    check("Al pasar a encargo sale la ventana «¿Dónde se recoge?» con los 3 terminales, el propio primero", pickerA.length === 3 && pickerA[0].name === "Sierpes 1" && pickerA[0].here && !pickerA[1].here, dbgA || pickerA);
-    if (dbgA) throw new Error("no se abrio la ventana de destino: " + JSON.stringify(dbgA));
-    check("...y el asistente todavía no se ha abierto", !(await vis("encargoWizardOverlay")));
-    await shot("1-elegir-destino");
-    await pickDest("Sierpes 1");
-    await waitVis("encargoWizardOverlay");
+    const openedA = await waitVis("encargoWizardOverlay");
+    const dbgA = openedA ? null : await win.evaluate(() => ({ btn: { disabled: document.getElementById("passToEncargoBtn").disabled, hidden: document.getElementById("passToEncargoBtn").classList.contains("hidden"), title: document.getElementById("passToEncargoBtn").title }, cart: cart.length, toasts: window.__toasts, overlays: [...document.querySelectorAll(".simple-overlay:not(.hidden)")].map((o) => o.id) }));
+    if (dbgA) throw new Error("no se abrio el asistente: " + JSON.stringify(dbgA));
     await sleep(300);
-    const barA = await win.evaluate(() => ({ shown: !document.getElementById("encDestBar").classList.contains("hidden"), name: document.getElementById("encDestBarName").textContent, elsewhere: document.getElementById("encDestBar").classList.contains("is-elsewhere") }));
-    check("El asistente enseña «Se recoge en Sierpes 1» (este terminal)", barA.shown && barA.name === "Sierpes 1" && !barA.elsewhere, barA);
+    check("Al pasar a encargo el asistente abre directo, SIN preguntar el destino (por defecto, este terminal)", openedA && !(await vis("encargoDestOverlay")));
+    const barA = await win.evaluate(() => ({ shown: !document.getElementById("encDestBar").classList.contains("hidden"), name: document.getElementById("encDestBarName").textContent, elsewhere: document.getElementById("encDestBar").classList.contains("is-elsewhere"), btn: document.getElementById("encDestChangeBtn").textContent }));
+    check("El asistente enseña «Se recoge en Sierpes 1» (este terminal) y el botón «Enviar a otro terminal»", barA.shown && barA.name === "Sierpes 1" && !barA.elsewhere && /Enviar a otro terminal/.test(barA.btn), barA);
     await win.evaluate(() => { document.getElementById("encName").value = "Ana Local"; });
     await click("#encNextBtn");
     await sleep(300);
@@ -257,12 +262,16 @@ const server = https.createServer({ key: fs.readFileSync(path.join(FIX, "mock-ap
 
     // ---- B) encargo para OTRO terminal: todo o nada
     await startWizard();
-    await waitVis("encargoDestOverlay");
-    await pickDest("Remedios");
     await waitVis("encargoWizardOverlay");
     await sleep(300);
-    const barB = await win.evaluate(() => ({ name: document.getElementById("encDestBarName").textContent, elsewhere: document.getElementById("encDestBar").classList.contains("is-elsewhere"), hint: document.getElementById("encDestBarHint").textContent }));
-    check("Eligiendo otro terminal, el asistente avisa «se cobra todo ahora o todo allí»", barB.name === "Remedios" && barB.elsewhere && /todo ahora o todo allí/.test(barB.hint), barB);
+    await click("#encDestChangeBtn");
+    const pickerB = (await waitVis("encargoDestOverlay")) ? await win.evaluate(() => [...document.querySelectorAll("#encDestList .enc-dest-opt")].map((b) => ({ name: b.querySelector("strong").textContent, here: b.classList.contains("is-here"), on: b.classList.contains("is-on") }))) : [];
+    check("«Enviar a otro terminal» abre la ventana con los 3 terminales, el propio primero y marcado", pickerB.length === 3 && pickerB[0].name === "Sierpes 1" && pickerB[0].here && pickerB[0].on && !pickerB[1].here, pickerB);
+    await shot("1-elegir-destino");
+    await pickDest("Remedios");
+    await sleep(300);
+    const barB = await win.evaluate(() => ({ name: document.getElementById("encDestBarName").textContent, elsewhere: document.getElementById("encDestBar").classList.contains("is-elsewhere"), hint: document.getElementById("encDestBarHint").textContent, btn: document.getElementById("encDestChangeBtn").textContent }));
+    check("Eligiendo otro terminal, el asistente avisa «se cobra todo ahora o todo allí» y el botón pasa a «Cambiar»", barB.name === "Remedios" && barB.elsewhere && /todo ahora o todo allí/.test(barB.hint) && barB.btn === "Cambiar", barB);
     await win.evaluate(() => { document.getElementById("encName").value = "Berta Pagada"; });
     await click("#encNextBtn");
     await sleep(300);
@@ -281,15 +290,29 @@ const server = https.createServer({ key: fs.readFileSync(path.join(FIX, "mock-ap
 
     // ---- C) para otro terminal SIN cobrar, y cambiando el destino dentro del asistente
     await startWizard();
+    await waitVis("encargoWizardOverlay");
+    await sleep(300);
+    await click("#encDestChangeBtn");
     await waitVis("encargoDestOverlay");
     await pickDest("Sierpes 2");
-    await waitVis("encargoWizardOverlay");
+    await sleep(300);
     await click("#encDestChangeBtn");
     await waitVis("encargoDestOverlay");
     const curMark = await win.evaluate(() => document.querySelector("#encDestList .enc-dest-opt.is-on strong")?.textContent || "");
     await pickDest("Remedios");
     await sleep(300);
     check("«Cambiar» dentro del asistente vuelve a abrir la ventana (marca el elegido) y aplica el nuevo destino", curMark === "Sierpes 2" && (await win.evaluate(() => document.getElementById("encDestBarName").textContent)) === "Remedios", curMark);
+    // volver a «este terminal» desde la misma ventana: vuelve el botón «Enviar a otro terminal» y los anticipos a medias
+    await click("#encDestChangeBtn");
+    await waitVis("encargoDestOverlay");
+    await pickDest("Sierpes 1");
+    await sleep(300);
+    const backC = await win.evaluate(() => ({ name: document.getElementById("encDestBarName").textContent, elsewhere: document.getElementById("encDestBar").classList.contains("is-elsewhere"), btn: document.getElementById("encDestChangeBtn").textContent }));
+    check("Eligiendo de nuevo el propio terminal, el encargo vuelve a ser local", backC.name === "Sierpes 1" && !backC.elsewhere && /Enviar a otro terminal/.test(backC.btn), backC);
+    await click("#encDestChangeBtn");
+    await waitVis("encargoDestOverlay");
+    await pickDest("Remedios");
+    await sleep(300);
     await win.evaluate(() => { document.getElementById("encName").value = "Carla Sin Cobrar"; });
     await click("#encSaveNoAdvBtn");
     await closeResult();
@@ -391,6 +414,7 @@ const server = https.createServer({ key: fs.readFileSync(path.join(FIX, "mock-ap
     check("Las llamadas de Encargos fueron al servidor local de la prueba", encCalls.length > 20 && encCalls.includes("POST set-customer-order-destination") && encCalls.includes("POST create-customer-order"), encCalls.length);
     check("El pedido de FacturaScripts del reenviado dice dónde se entrega", pedidos.some((p) => /Se entrega en: Sierpes 2 \(creado en Sierpes 1\)/.test(String(p.observaciones))), pedidos.map((p) => p.observaciones));
   } catch (e) {
+    if (process.env.ENC_VERBOSE) { try { const pl = spawnSync(PHP, ["-r", `$p=new PDO('mysql:host=127.0.0.1;port=${global.__dbPort}', 'root', ''); foreach($p->query('SHOW FULL PROCESSLIST') as $r) echo json_encode($r), PHP_EOL; foreach($p->query('SELECT * FROM information_schema.INNODB_TRX') as $r) echo 'TRX ', json_encode($r), PHP_EOL;`], { encoding: "utf8", timeout: 15000 }); console.log("PROCESSLIST", pl.status, pl.stdout, pl.stderr); } catch (e2) { console.log("diag", e2.message); } }
     checks.push(["La prueba se ha ejecutado entera", false, String(e?.stack || e).slice(0, 600)]);
   }
   clearTimeout(hard);

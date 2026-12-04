@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 // Puerta de entrada MINIMA para probar en local la parte de servidor de Encargos (lib/customer_orders*.php, que
-// vive fuera del repositorio, en paraPlesk/). La usa tools/tests/run-encargos-por-terminal.js con `php -S`.
+// vive fuera del repositorio, en paraPlesk/). La usa tools/tests/run-encargos-por-terminal.js con php-cgi (un proceso por peticion).
 // Carga el codigo REAL de Encargos y sustituye solo lo de alrededor (clave, limite de peticiones, auditoria,
 // tiempo real). La base de datos es una de PRUEBA que le llega por variables de entorno; nunca usa config.php.
 

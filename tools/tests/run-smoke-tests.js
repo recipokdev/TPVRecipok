@@ -8769,8 +8769,8 @@ mustContain(
   "The connectivity check only re-renders the pay rows when the payment methods actually changed (a rebuild mid-charge detached the Cashlogy row)",
 );
 
-// Encargos por terminal (4-dic-2026, reglas del jefe): cada terminal ve los encargos que creo o le han enviado y al crear uno se
-// elige quien lo entrega. Lo decide el servidor por empresa (byTerminal); sin eso, o con un solo terminal, no cambia nada.
+// Encargos por terminal (4-dic-2026, reglas del jefe): cada terminal ve los encargos que creo o le han enviado; uno nuevo lo
+// entrega por defecto el terminal que lo crea y con un boton del asistente se manda a otro. Lo decide el servidor por empresa (byTerminal); sin eso, o con un solo terminal, no cambia nada.
 // Prueba de comportamiento: run-encargos-por-terminal.js (bateria, standard).
 {
   const encJs = fs.readFileSync(path.join(__dirname, "..", "..", "js", "tpv", "encargos.js"), "utf8");
@@ -8778,7 +8778,10 @@ mustContain(
     encJs.includes('return state.byTerminal === true && !!myTerminalId() && realTerminals().length > 1;') &&
     encJs.includes('const viewer = { viewerIdtpv: myTerminalId(), viewerName: String(currentTerminal?.name || "").trim() };') &&
     encJs.includes("else if (res.ok && state.byTerminal === null) state.byTerminal = false;") &&
-    /if \(destChoiceActive\(\)\) \{\s*dest = await pickDestination\(\);\s*if \(!dest\) return;/.test(encJs) &&
+    // por defecto lo entrega el terminal que lo crea (sin ventana previa); a otro terminal, con el boton del asistente
+    encJs.includes("wiz.dest = destChoiceActive() ? { id: myTerminalId(), name: terminalNameFor(myTerminalId(), currentTerminal?.name) } : null;") &&
+    !/dest = await pickDestination\(\);/.test(encJs) &&
+    encJs.includes('$("encDestChangeBtn").textContent = wizDestElsewhere() ? "Cambiar" : "📍 Enviar a otro terminal";') &&
     encJs.includes("if (wizDestElsewhere() && cents > 0 && cents !== toCents(wizRemaining()))") &&
     encJs.includes('$("encDetPickupBtn").classList.toggle("hidden", !(pend && here));') &&
     encJs.includes('$("encDetEditBtn").classList.toggle("hidden", !(pend && !(sent && o.collected > 0)));') &&
@@ -8789,8 +8792,8 @@ mustContain(
     index.includes('id="encDetDestBtn"') &&
     (index.match(/data-enc-help/g) || []).length === 4 &&
     styles.includes(".enc-dest-opt.is-here");
-  if (okEncTerminal) ok("Encargos por terminal: destino al crear (solo con varios terminales y si el servidor lo activa), todo-o-nada para otro terminal, recoger solo en el destino y ayuda «?»");
-  else fail("Encargos por terminal: destino al crear (solo con varios terminales y si el servidor lo activa), todo-o-nada para otro terminal, recoger solo en el destino y ayuda «?»");
+  if (okEncTerminal) ok("Encargos por terminal: por defecto este terminal y boton «Enviar a otro terminal» (solo con varios terminales y si el servidor lo activa), todo-o-nada para otro terminal, recoger solo en el destino y ayuda «?»");
+  else fail("Encargos por terminal: por defecto este terminal y boton «Enviar a otro terminal» (solo con varios terminales y si el servidor lo activa), todo-o-nada para otro terminal, recoger solo en el destino y ayuda «?»");
 }
 
 // Cobro en un paso (4-dic-2026, jefe + Ochoa): «Confirmar Pago» es el unico boton, apagado hasta llegar al total (todos los clientes);

@@ -840,14 +840,11 @@
     wiz.codcliente = String(customer.codcliente || currentTerminal?.codcliente || "1");
     wiz.customerName = String(customer.nombre || "").trim() || "Cliente por defecto";
 
-    // Encargos por terminal: antes de nada se elige quién lo entrega (solo si hay más de un terminal).
+    // Encargos por terminal: por defecto lo entrega ESTE terminal, sin preguntar (decisión del jefe, 4-dic-2026: lo normal es
+    // encargar y recoger en el mismo sitio y así el alta es más ágil). Para mandarlo a otro terminal está el botón
+    // «Enviar a otro terminal» dentro del asistente (solo si hay más de un terminal).
     await ensureByTerminalKnown();
-    let dest = null;
-    if (destChoiceActive()) {
-      dest = await pickDestination();
-      if (!dest) return;
-    }
-    wiz.dest = dest;
+    wiz.dest = destChoiceActive() ? { id: myTerminalId(), name: terminalNameFor(myTerminalId(), currentTerminal?.name) } : null;
     wiz.fullOnly = false;
 
     wiz.mode = "new";
@@ -946,7 +943,7 @@
 
   async function changeWizDestination() {
     if (wiz.mode !== "new" || !wiz.dest || wiz.saving) return;
-    const d = await pickDestination({ currentId: wiz.dest.id });
+    const d = await pickDestination({ currentId: wiz.dest.id, title: "¿Qué terminal entrega este encargo?" });
     if (!d || !wiz.open) return;
     wiz.dest = d;
     wiz.serverError = "";
@@ -964,6 +961,7 @@
         $("encDestBarName").textContent = wiz.dest.name;
         $("encDestBarHint").textContent = wizDestElsewhere() ? "Otro terminal: se cobra todo ahora o todo allí al recogerlo." : "Este terminal.";
         $("encDestBar").classList.toggle("is-elsewhere", wizDestElsewhere());
+        $("encDestChangeBtn").textContent = wizDestElsewhere() ? "Cambiar" : "📍 Enviar a otro terminal";
       }
       syncHelpButtons();
     }
