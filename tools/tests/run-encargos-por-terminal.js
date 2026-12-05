@@ -6,7 +6,8 @@
 //   - un encargo nuevo lo entrega por defecto el terminal que lo crea (sin ventana previa); con «Enviar a otro terminal», dentro
 //     del asistente, se elige otro (el boton solo sale si hay mas de un terminal);
 //   - a otro terminal va SIN cobrar o cobrado ENTERO (con un anticipo a medias no deja guardar ni cambiar el destino);
-//   - enviado y cobrado: no se editan los productos; se recoge solo en el destino; el «?» recuerda las reglas.
+//   - enviado y cobrado: no se editan los productos; se recoge solo en el destino; el «?» recuerda las reglas;
+//   - la fecha y la hora de recogida van al pedido de FacturaScripts (rkfechaentrega / rkhoraentrega) al crear y al cambiarlas.
 // Necesita en este PC: XAMPP (C:\xampp\php\php.exe y C:\xampp\mysql\bin\mysqld.exe) y la carpeta paraPlesk/. Sin ellos se omite
 // (sale con 0 y lo dice). Nada de esto habla con plus.recipok.com: ese nombre se resuelve al servidor de mentira de esta prueba.
 // Uso: node tools/tests/run-encargos-por-terminal.js      (ENC_SHOTS=carpeta guarda capturas; ENC_TEST_DB_PORT=n usa una MariaDB ya arrancada)
@@ -107,7 +108,7 @@ const server = https.createServer({ key: fs.readFileSync(path.join(FIX, "mock-ap
     }
     const form = Object.fromEntries(new URLSearchParams(body.toString("utf8")));
     if (resource === "crearPedidoCliente") {
-      const doc = { idpedido: pedidos.length + 1, codigo: `PED2026A${pedidos.length + 1}`, numero2: form.numero2 || "", observaciones: form.observaciones || "", codalmacen: form.codalmacen || "" };
+      const doc = { idpedido: pedidos.length + 1, codigo: `PED2026A${pedidos.length + 1}`, numero2: form.numero2 || "", observaciones: form.observaciones || "", codalmacen: form.codalmacen || "", creadoCon: { rkfechaentrega: form.rkfechaentrega, rkhoraentrega: form.rkhoraentrega } };
       pedidos.push(doc);
       return send(200, { doc });
     }
@@ -409,6 +410,29 @@ const server = https.createServer({ key: fs.readFileSync(path.join(FIX, "mock-ap
     check("Empresa con UN solo terminal: el asistente abre directo, sin ventana de destino, sin barra y sin «?»", single.wizard && !single.picker && !single.bar && !single.help, single);
     await click("#encCancelBtn");
     await win.evaluate(() => { terminals = window.__allTerminals; });
+
+    // ---- J) la fecha y la hora de recogida van en dos campos del pedido de FacturaScripts (los lee Recipok)
+    await as(1);
+    const rk = (o) => { const m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})/.exec(String(o?.pickupAt || "")); return m ? { f: `${m[3]}-${m[2]}-${m[1]}`, h: `${m[4]}:${m[5]}:00` } : {}; };
+    const getOrder = (id) => win.evaluate(async (id) => (await window.TPV_ENCARGOS.call("get-customer-order", { query: { orderId: String(id) } })).json.data, id);
+    const pedidoDe = (o) => pedidos.find((p) => String(p.idpedido) === String(o?.fsIdpedido)) || {};
+    const oJ = await getOrder(idLocal);
+    const pJ = pedidoDe(oJ);
+    check("Al crear el encargo, el pedido de FacturaScripts lleva la fecha (dd-mm-aaaa) y la hora (HH:MM:SS) de recogida", /^\d{2}-\d{2}-\d{4}$/.test(String(rk(oJ).f)) && /^\d{2}:\d{2}:00$/.test(String(rk(oJ).h)) && pJ.creadoCon?.rkfechaentrega === rk(oJ).f && pJ.creadoCon?.rkhoraentrega === rk(oJ).h, { pickupAt: oJ?.pickupAt, creadoCon: pJ.creadoCon });
+    check("...y se repiten al actualizar el pedido justo después (por si al crearlo no se guardan)", pJ.rkfechaentrega === rk(oJ).f && pJ.rkhoraentrega === rk(oJ).h, { pickupAt: oJ?.pickupAt, f: pJ.rkfechaentrega, h: pJ.rkhoraentrega });
+    await win.evaluate((id) => window.TPV_ENCARGOS.openDetail(id), idLocal);
+    await waitVis("encargoDetailOverlay");
+    await click("#encDetEditDataBtn");
+    await waitVis("encargoWizardOverlay");
+    await sleep(400);
+    await win.evaluate(() => document.querySelector('#encDayChips [data-day="tomorrow"]').click());
+    await click("#encTimePlus");
+    await click("#encSaveNoAdvBtn");
+    for (let i = 0; i < 40 && (await vis("encargoWizardOverlay")); i++) await sleep(250);
+    let oJ2 = null, pJ2 = {};
+    for (let i = 0; i < 20; i++) { oJ2 = await getOrder(idLocal); pJ2 = pedidoDe(oJ2); if (pJ2.rkfechaentrega === rk(oJ2).f && pJ2.rkhoraentrega === rk(oJ2).h && oJ2.pickupAt !== oJ.pickupAt) break; await sleep(250); }
+    check("Al cambiar el día y la hora de recogida, el pedido de FacturaScripts se pone al día", oJ2 && oJ2.pickupAt !== oJ.pickupAt && pJ2.rkfechaentrega === rk(oJ2).f && pJ2.rkhoraentrega === rk(oJ2).h, { antes: oJ?.pickupAt, ahora: oJ2?.pickupAt, f: pJ2.rkfechaentrega, h: pJ2.rkhoraentrega, error: await win.evaluate(() => document.getElementById("encWizError").textContent) });
+    await win.evaluate(() => { document.getElementById("encDetCloseBtn")?.click(); });
 
     // ---- I) el servidor recibió quién es cada terminal
     check("Las llamadas de Encargos fueron al servidor local de la prueba", encCalls.length > 20 && encCalls.includes("POST set-customer-order-destination") && encCalls.includes("POST create-customer-order"), encCalls.length);

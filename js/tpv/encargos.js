@@ -629,7 +629,19 @@
 
   // Crea el pedido de venta (reserva el stock, NO es una venta). Si ya existe uno con ese numero2 (un intento
   // anterior que dio timeout), se usa ese: nunca se duplica.
-  async function createFsPedido({ numero2, codcliente, codalmacen, observaciones, lineas, codagente, nick }) {
+  // Fecha y hora de recogida en dos campos propios del pedido de FacturaScripts (rkfechaentrega dd-mm-aaaa, rkhoraentrega
+  // HH:MM:SS). Los añade a los pedidos el plugin RecipokEntregaPedidos y los lee Recipok al traerse los pedidos (5-dic-2026);
+  // sin ellos Recipok toma la fecha del pedido como entrega. Donde el plugin no está, FacturaScripts ignora los campos
+  // (comprobado: ni crearPedidoCliente ni el PUT dan error), así que se mandan siempre.
+  function fsDeliveryFields(pickupAt) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2}))?/.exec(String(pickupAt || "").trim());
+    if (!m) return {};
+    const out = { rkfechaentrega: `${m[3]}-${m[2]}-${m[1]}` };
+    if (m[4]) out.rkhoraentrega = `${m[4]}:${m[5]}:00`;
+    return out;
+  }
+
+  async function createFsPedido({ numero2, codcliente, codalmacen, observaciones, lineas, codagente, nick, pickupAt }) {
     const existing = await findFsPedidoByNumero2(numero2).catch(() => null);
     if (existing) return normalizeFsDoc(existing);
 
@@ -644,6 +656,7 @@
     if (codalmacen) fields.codalmacen = codalmacen;
     if (codagente) fields.codagente = codagente;
     if (nick) fields.nick = nick;
+    Object.assign(fields, fsDeliveryFields(pickupAt));
     // FacturaScripts tarda ~2,7 s por linea en algunos clientes: el limite crece con las lineas.
     const timeoutMs = Math.min(120000, Math.max(20000, 12000 + 4000 * lineas.length));
     try {
@@ -727,7 +740,9 @@
     try {
       if (!order?.fsIdpedido) return false;
       const observaciones = await buildFsObservaciones(order);
-      await apiWrite(`pedidoclientes/${encodeURIComponent(order.fsIdpedido)}`, "PUT", { observaciones });
+      // Con las observaciones va siempre la fecha y la hora de recogida: así quedan puestas aunque crearPedidoCliente no las
+      // guarde, y se ponen al día cuando cambia la recogida o el encargo pasa a un pedido nuevo (edición de productos).
+      await apiWrite(`pedidoclientes/${encodeURIComponent(order.fsIdpedido)}`, "PUT", { observaciones, ...fsDeliveryFields(order.pickupAt) });
       return true;
     } catch (e) {
       console.warn("[ENCARGOS] no se pudieron actualizar las observaciones del pedido:", e?.message || e);
@@ -1177,6 +1192,7 @@
           lineas: buildFsLinesFromCart(wiz.snapshot),
           codagente: String(currentAgent?.codagente || "").trim(),
           nick: String(currentAgent?.nick || getLoginUser?.() || "").trim(),
+          pickupAt,
         });
       }
       // El total que cuenta es el de FacturaScripts (el de la factura que saldrá al recoger).
@@ -3576,6 +3592,7 @@
           lineas: buildFsLinesFromCart(wiz.snapshot),
           codagente: String(currentAgent?.codagente || "").trim(),
           nick: String(currentAgent?.nick || getLoginUser?.() || "").trim(),
+          pickupAt,
         });
       }
       const fsTotal = Number.isFinite(wiz.fsDoc.total) ? round2(wiz.fsDoc.total) : wiz.total;
@@ -3718,6 +3735,7 @@
     fsTotalWithDiscounts,
     onRealtime,
     printTodayList,
+    fsDeliveryFields,
     pickDestination,
     changeDestinationFlow,
     destChoiceActive,

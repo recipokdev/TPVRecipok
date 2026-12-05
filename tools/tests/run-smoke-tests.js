@@ -8796,6 +8796,28 @@ mustContain(
   else fail("Encargos por terminal: por defecto este terminal y boton «Enviar a otro terminal» (solo con varios terminales y si el servidor lo activa), todo-o-nada para otro terminal, recoger solo en el destino y ayuda «?»");
 }
 
+// Encargos: la fecha y la hora de recogida van al pedido de FacturaScripts en rkfechaentrega (dd-mm-aaaa) y rkhoraentrega (HH:MM:SS),
+// que lee Recipok (5-dic-2026). Al crear el pedido (alta y edicion de productos) y en cada actualizacion de las observaciones (alli se
+// ponen al dia si cambia la recogida). Donde el plugin no esta, FacturaScripts ignora los campos. Prueba: run-encargos-por-terminal.js.
+{
+  const encJs = fs.readFileSync(path.join(__dirname, "..", "..", "js", "tpv", "encargos.js"), "utf8");
+  let okFmt = false;
+  try {
+    const src = encJs.slice(encJs.indexOf("function fsDeliveryFields(pickupAt) {"));
+    const fn = new Function("return (" + src.slice(0, src.indexOf("async function createFsPedido")).trim() + ")")();
+    const a = fn("2026-12-07 16:30"), b = fn("2026-01-02"), c = fn("");
+    okFmt = a.rkfechaentrega === "07-12-2026" && a.rkhoraentrega === "16:30:00" && b.rkfechaentrega === "02-01-2026" && !("rkhoraentrega" in b) && Object.keys(c).length === 0;
+  } catch {
+    okFmt = false;
+  }
+  const okUse =
+    encJs.includes("Object.assign(fields, fsDeliveryFields(pickupAt));") &&
+    encJs.includes('"PUT", { observaciones, ...fsDeliveryFields(order.pickupAt) });') &&
+    (encJs.match(/\.trim\(\),\s*pickupAt,\s*\}\);/g) || []).length === 2;
+  if (okFmt && okUse) ok("Encargos: fecha y hora de recogida en rkfechaentrega / rkhoraentrega del pedido de FacturaScripts (al crear, al editar y al cambiar la recogida)");
+  else fail("Encargos: fecha y hora de recogida en el pedido de FacturaScripts: formato=" + okFmt + ", uso=" + okUse);
+}
+
 // Cobro en un paso (4-dic-2026, jefe + Ochoa): «Confirmar Pago» es el unico boton, apagado hasta llegar al total (todos los clientes);
 // con el cajon automatico conectado la maquina cobra SOLO la parte de efectivo y «Cobrar» se parte en «Efectivo» / «Tarjeta / otros».
 // Prueba de comportamiento: run-cashlogy-pay-flow.js (bateria, standard).
