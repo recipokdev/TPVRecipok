@@ -8826,6 +8826,34 @@ mustContain(
   "El aviso preprint-code-mismatch manda en «diag» los dos numeros de ticket y si hay varios terminales / otros equipos",
 );
 
+// Devoluciones por el cajon del Cashlogy: ENCENDIDAS por defecto desde el 7-dic-2026 (probadas con la maquina real el 4-dic); solo se apagan con
+// cashlogy.payoutEnabled === false. Los cuatro sitios que la leen deben coincidir, o una instalacion nueva tendria cada parte con un valor.
+{
+  const rd = (...p) => fs.readFileSync(path.join(__dirname, "..", "..", ...p), "utf8");
+  const okDef =
+    rd("main.js").includes('payoutEnabled: cfg["cashlogy.payoutEnabled"] !== false,') &&
+    rd("js", "tpv", "cashlogy", "cashlogy-manager.js").includes("payoutEnabled: raw.payoutEnabled !== false,") &&
+    rd("js", "tpv", "cashlogy", "cashlogy-options-ui.js").includes("payoutEnabled: payoutEnabled !== false,") &&
+    rd("renderer.js").includes("cashlogyPayoutToggle: true,") &&
+    /id="cashlogyPayoutToggle" checked/.test(rd("index.html"));
+  if (okDef) ok("Cashlogy: devoluciones por el cajon encendidas por defecto en main, gestor, Opciones, valor de fabrica y pantalla");
+  else fail("Cashlogy: devoluciones por el cajon encendidas por defecto: algun sitio sigue con otro valor");
+}
+
+// Ventanita de instalando de respaldo (7-dic-2026): el instalador cierra a la fuerza todo lo que se llame como el programa, ventanita incluida;
+// el vigilante (powershell.exe) dibuja la suya solo si la de siempre no esta viva, la cierra al ver la version nueva y cuenta el caso.
+{
+  const wdJs = fs.readFileSync(path.join(__dirname, "..", "..", "install_watchdog.js"), "utf8");
+  const okSplash =
+    wdJs.includes("function SplashAlive") &&
+    wdJs.includes("function ShowBackupSplash") &&
+    wdJs.includes("HideBackupSplash") &&
+    wdJs.includes("'install-splash-report'") &&
+    wdJs.includes('"splashProcessName", "splashGraceSec", "noSplashWindow", "splashTestFile"');
+  if (okSplash) ok("Instalacion: el vigilante dibuja una ventanita de respaldo si la de siempre no esta viva (y lo cuenta)");
+  else fail("Instalacion: falta la ventanita de respaldo del vigilante");
+}
+
 // Cobro en un paso (4-dic-2026, jefe + Ochoa): «Confirmar Pago» es el unico boton, apagado hasta llegar al total (todos los clientes);
 // con el cajon automatico conectado la maquina cobra SOLO la parte de efectivo y «Cobrar» se parte en «Efectivo» / «Tarjeta / otros».
 // Prueba de comportamiento: run-cashlogy-pay-flow.js (bateria, standard).

@@ -3964,8 +3964,8 @@ function readStoredCashlogyConfigFromCfg() {
     tillCode: Number.isFinite(Number(cfg["cashlogy.tillCode"]))
       ? Number(cfg["cashlogy.tillCode"])
       : 1,
-    // Devoluciones por el cajon: apagadas salvo que se activen (Opciones o esta clave).
-    payoutEnabled: !!cfg["cashlogy.payoutEnabled"],
+    // Devoluciones por el cajon: encendidas salvo que se apaguen a proposito (Opciones o esta clave a false).
+    payoutEnabled: cfg["cashlogy.payoutEnabled"] !== false,
   };
 }
 

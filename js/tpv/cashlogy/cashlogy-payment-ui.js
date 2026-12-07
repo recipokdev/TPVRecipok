@@ -169,8 +169,7 @@
   function getLastCharge() { return lastCharge ? { ...lastCharge } : null; }
 
   // ---- Devoluciones: el cajon ENTREGA dinero al cliente (manual 6.2.14) -----------------------------------
-  // El mismo filtro de empresa que el cobro, mas la clave cashlogy.payoutEnabled (apagada hasta probarlo en
-  // la maquina real) y que la maquina este conectada y libre.
+  // El mismo filtro de empresa que el cobro, mas la clave cashlogy.payoutEnabled (encendida salvo que se apague a proposito) y que la maquina este conectada y libre.
   // { available: la empresa lo tiene, enabled: encendido + clave de devoluciones activa, ready: ademas conectado y libre }
   async function getPayoutStatus() {
     try {

@@ -6,7 +6,9 @@
       "date": "",
       "title": "",
       "changes": [
-        "ARREGLO: impresión directa (térmicas que sacaban el ticket en blanco con su driver): el ticket salía pegado a la izquierda y con mucho blanco a la derecha (14 puntos de blanco a la izquierda y 42 a la derecha; el texto ocupaba el 89 % del ancho). Ahora se imprime solo el recuadro real del ticket, con el mismo margen estrecho por los dos lados: el texto ocupa más del 97 % del ancho y la letra queda un poco más grande. Vale para ticket, cierre de caja y comanda."
+        "ARREGLO: impresión directa (térmicas que sacaban el ticket en blanco con su driver): el ticket salía pegado a la izquierda y con mucho blanco a la derecha (14 puntos de blanco a la izquierda y 42 a la derecha; el texto ocupaba el 89 % del ancho). Ahora se imprime solo el recuadro real del ticket, con el mismo margen estrecho por los dos lados: el texto ocupa más del 97 % del ancho y la letra queda un poco más grande. Vale para ticket, cierre de caja y comanda.",
+        "MEJORA: las devoluciones por el cajón del Cashlogy ya vienen encendidas. Al devolver un ticket pagado en efectivo, la máquina entrega el dinero al cliente. Quien las tenía apagadas a propósito las sigue teniendo apagadas, y en Opciones se pueden apagar: en ese caso la devolución se hace igual y se entrega el efectivo a mano.",
+        "ARREGLO: durante una actualización, la ventanita «Instalando TPV Recipok…» podía desaparecer a los pocos segundos (el instalador cierra todo lo que se llama como el programa) y dejar el escritorio vacío hasta que se abría la versión nueva. Ahora, si la ventanita no sigue ahí, el vigilante de la instalación dibuja otra igual, que se cierra sola al abrirse la versión nueva."
       ]
     },
     {

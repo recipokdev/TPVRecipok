@@ -36,10 +36,10 @@ function normalizeCashlogyConfig(raw = {}) {
     chargeTimeoutMs: Number.isFinite(Number(raw.chargeTimeoutMs))
       ? Number(raw.chargeTimeoutMs)
       : 300000,
-    // Devoluciones por el cajon (manual 6.2.14 "Payout amount", orden #P#). APAGADO por defecto: la trama sigue el
-    // manual pero NO se ha probado con la maquina real; solo se enciende (cashlogy.payoutEnabled en
-    // tpv-config.json o desde Opciones) tras probarla.
-    payoutEnabled: !!raw.payoutEnabled,
+    // Devoluciones por el cajon (manual 6.2.14 "Payout amount", orden #P#). ENCENDIDO por defecto desde el 7-dic-2026: probado con
+    // la maquina real el 4-dic (venta de 1,20 € y devolucion entregada por el cajon). Solo se apaga si cashlogy.payoutEnabled vale
+    // false en tpv-config.json o desde Opciones.
+    payoutEnabled: raw.payoutEnabled !== false,
     // Entregar dinero tambien depende de una persona (el cliente recoge el efectivo): mismo orden de plazo que un cobro.
     payoutTimeoutMs: Number.isFinite(Number(raw.payoutTimeoutMs))
       ? Number(raw.payoutTimeoutMs)

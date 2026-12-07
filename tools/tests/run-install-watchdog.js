@@ -10,6 +10,7 @@
 //   S6 instalador lento que acaba bien       -> slow, sin failed
 //   S7 sin instalador guardado               -> failed + gave-up (sin-instalador)
 //   S8 dos vigilantes a la vez               -> el segundo sale sin hacer nada
+//   S13-S15 ventanita de instalando de respaldo -> solo si la de siempre no esta viva; se cierra y se cuenta
 // Uso: node tools/tests/run-install-watchdog.js
 const fs = require("fs");
 const os = require("os");
@@ -57,7 +58,7 @@ function runWatchdog(c, extra = {}) {
     cacheDir: c.cache, exePath: c.exe, installerPath: fs.existsSync(c.installer) ? c.installer : "", markerFile: c.marker, logFile: c.log,
     fromVersion: "9.9.8", targetVersion: "9.9.9", url: `http://127.0.0.1:${server.address().port}/index.php`, apiKey: "clave-de-prueba", slug: "prueba",
     pollSec: 1, waitSec: 4, slowExtraSec: 8, retryWaitSec: 4, relaunchWaitSec: 4, maxRetries: 2, earlyMinSec: 1, settleSec: 3, settleSeenSec: 3, retryPauseSec: 0,
-    desktopDir: path.join(c.d, "desktop"), noDialog: true, directSpawn: true, mutexName: "Local\\TPVRecipokWatchdogTest-" + path.basename(c.d), ...extra,
+    desktopDir: path.join(c.d, "desktop"), noDialog: true, noSplashWindow: true, directSpawn: true, mutexName: "Local\\TPVRecipokWatchdogTest-" + path.basename(c.d), ...extra,
   });
   if (!r.ok) throw new Error("no arranca el vigilante: " + r.error);
   const done = new Promise((res) => { r.child.on("exit", (code) => res(code)); });
@@ -286,6 +287,54 @@ exit /b 0
       check("S11: si el primer intento falla y el segundo funciona, se recupera solo (sale con 0)", code === 0, String(code));
       check("S11: avisa failed, retry(falla), retry(funciona) y recovered en el intento 2", JSON.stringify(ev) === JSON.stringify(["install-watchdog-failed", "install-watchdog-retry", "install-watchdog-retry", "install-watchdog-recovered"]) && b[1].ok === false && String(b[1].exitCode) === "5" && b[2].ok === true && b[3].attempt === 2, JSON.stringify(ev));
       check("S11: no aparece ningun icono REPARAR (la persona no se entera de nada)", !fs.existsSync(path.join(c.d, "desktop", "REPARAR TPV Recipok.lnk")));
+    }
+
+    // ---- S13/S14/S15: ventanita de instalando de respaldo (7-dic-2026). El instalador cierra a la fuerza todo lo que se llame como el
+    //      programa, ventanita incluida; el vigilante (powershell.exe) dibuja la suya SOLO si la de siempre no esta viva ----
+    {
+      const fakeSplash = (secs) => spawn("powershell.exe", ["-NoProfile", "-Command", `Start-Sleep ${secs} # --post-update-splash`], { stdio: "ignore", windowsHide: true });
+      const splashOpts = (c) => (fs.writeFileSync(c.exe, "@echo off" + String.fromCharCode(13, 10)), { noSplashWindow: false, splashTestFile: path.join(c.d, "splash.txt"), splashProcessName: "powershell.exe", splashGraceSec: 1, settleSec: 90, settleSeenSec: 90, missingStreak: 9999 });
+      const readSplash = (c) => { try { return fs.readFileSync(path.join(c.d, "splash.txt"), "utf8").split(/\r?\n/).filter(Boolean); } catch { return []; } };
+      // S13: la ventanita de siempre nunca esta viva -> se dibuja la de respaldo, se cierra al ver la version nueva y se cuenta al servidor
+      {
+        const c = mkCase("s13");
+        const w = runWatchdog(c, { ...splashOpts(c), waitSec: 30 });
+        await sleep(3500);
+        const shownBefore = readSplash(c).slice();
+        fs.writeFileSync(c.marker, "x");
+        const code = await TIMEOUT(w.done, 30000);
+        const b = w.bodies();
+        check("S13: sin ventanita viva se dibuja la de respaldo", shownBefore[0] === "shown", JSON.stringify(shownBefore));
+        check("S13: ... y se cierra cuando la version nueva se ve (sale con 0)", code === 0 && JSON.stringify(readSplash(c)) === JSON.stringify(["shown", "closed"]), code + " " + JSON.stringify(readSplash(c)));
+        check("S13: cuenta al servidor cuando la dibujo (install-splash-report, nunca vista viva)", JSON.stringify(w.events()) === JSON.stringify(["install-splash-report"]) && b[0].splashFirstAliveSec === -1 && b[0].backupShownAtSec >= 1, JSON.stringify(b));
+      }
+      // S14: la ventanita de siempre esta viva -> no se dibuja nada y no se cuenta nada
+      {
+        const c = mkCase("s14");
+        const sp = fakeSplash(14);
+        await sleep(1500);
+        const w = runWatchdog(c, { ...splashOpts(c), waitSec: 30 });
+        await sleep(4500);
+        fs.writeFileSync(c.marker, "x");
+        const code = await TIMEOUT(w.done, 30000);
+        try { sp.kill(); } catch {}
+        check("S14: con la ventanita de siempre viva NO se dibuja la de respaldo ni se avisa", code === 0 && readSplash(c).length === 0 && w.events().length === 0, code + " " + JSON.stringify(readSplash(c)) + JSON.stringify(w.events()));
+      }
+      // S15: estaba viva y el instalador la mato -> se dibuja la de respaldo y el aviso dice cuando se la vio por ultima vez
+      {
+        const c = mkCase("s15");
+        const sp = fakeSplash(3);
+        await sleep(1200);
+        const w = runWatchdog(c, { ...splashOpts(c), waitSec: 40 });
+        await sleep(9000);
+        const shownBefore = readSplash(c).slice();
+        fs.writeFileSync(c.marker, "x");
+        const code = await TIMEOUT(w.done, 30000);
+        try { sp.kill(); } catch {}
+        const b = w.bodies();
+        check("S15: si la ventanita de siempre desaparece a mitad, se dibuja la de respaldo", shownBefore[0] === "shown", JSON.stringify(shownBefore));
+        check("S15: el aviso dice que se la vio viva y cuando desaparecio", code === 0 && b[0] && b[0].splashFirstAliveSec >= 0 && b[0].splashLastAliveSec >= 0 && b[0].backupShownAtSec > b[0].splashLastAliveSec, code + " " + JSON.stringify(b));
+      }
     }
 
     // ---- S9 el vigilante sobrevive a que se cierre el programa que lo lanzo (como el TPV al instalar) ----

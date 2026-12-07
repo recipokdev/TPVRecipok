@@ -37582,7 +37582,7 @@ const OPT_STD = {
   customerDisplayToggle: false, // Pantalla de cliente
   virtualKeyboardToggle: true, // Teclado en pantalla
   autostartToggle: true, // Iniciar el TPV al encender el PC
-  cashlogyPayoutToggle: false, // Devoluciones por el cajón (apagadas de fábrica)
+  cashlogyPayoutToggle: true, // Devoluciones por el cajón (encendidas de fábrica desde el 7-dic-2026)
 };
 // Sin estandar: dependen del cliente, del equipo o del servidor (no entran en el filtro).
 const OPT_STD_NONE = new Set(["scalePortSelect", "terminalDefaultCustomerSelect", "encargosEnabledToggle", "tariffSelect", "currencySelect"]);

@@ -87,13 +87,17 @@ async function rejectionOf(p) { try { await p; return null; } catch (e) { return
   let fake = await startFake();
 
   let e = null;
-  // apagado por defecto
+  // apagado a proposito (por defecto esta ENCENDIDO desde el 7-dic-2026)
   let mOff = new CashlogyManager();
-  await mOff.setEnabled(true, { host: "127.0.0.1", port: fake.port });
+  await mOff.setEnabled(true, { host: "127.0.0.1", port: fake.port, payoutEnabled: false });
   fake.received.length = 0;
   e = await rejectionOf(mOff.payout(5));
-  check("payoutEnabled apagado (por defecto): payout() se rechaza y no llega ninguna orden", !!e && /disabled/.test(e.message) && fake.received.length === 0, { msg: e && e.message, recv: fake.received });
+  check("payoutEnabled apagado a proposito: payout() se rechaza y no llega ninguna orden", !!e && /disabled/.test(e.message) && fake.received.length === 0, { msg: e && e.message, recv: fake.received });
   await mOff.disconnect({ closeConnector: false });
+  const mDef = new CashlogyManager();
+  await mDef.setEnabled(true, { host: "127.0.0.1", port: fake.port });
+  check("Sin tocar nada, las devoluciones por el cajon estan ENCENDIDAS (desde el 7-dic-2026)", mDef.config.payoutEnabled === true, { cfg: mDef.config && mDef.config.payoutEnabled });
+  await mDef.disconnect({ closeConnector: false });
 
   let m = await newMgr(fake);
   fake.received.length = 0;
@@ -597,7 +601,7 @@ async function rejectionOf(p) { try { await p; return null; } catch (e) { return
   const mainJs = read("main.js").replace(/\r/g, "");
   check("Preload: expone payout con SOLO el importe (sin opciones de trama)", /payout: \(amount\) => ipcRenderer\.invoke\("cashlogy:payout", amount\),/.test(preload));
   check("IPC: cashlogy:payout valida el importe, solo reenvia el importe al gestor y no existe ningun IPC destructivo", /ipcMain\.handle\("cashlogy:payout", async \(_e, amount\) => \{[\s\S]{0,400}cashlogyManager\.payout\(n\)/.test(mainJs) && !/ipcMain\.handle\("cashlogy:(empty|remove|backoffice|vaciar)/i.test(mainJs));
-  check("Config: cashlogy.payoutEnabled se lee del almacen del TPV (apagado por defecto)", /payoutEnabled: !!cfg\["cashlogy\.payoutEnabled"\]/.test(mainJs));
+  check("Config: cashlogy.payoutEnabled se lee del almacen del TPV (encendido por defecto, solo se apaga con false)", /payoutEnabled: cfg\["cashlogy\.payoutEnabled"\] !== false/.test(mainJs));
   const html = read("index.html").replace(/\r/g, "");
   check("Pantalla: existen la fila «Entregar con Cashlogy», el cuadro de opciones del cajero y el script del controlador", /id="refundCashUseMachine"/.test(html) && /id="cashlogyChoiceOverlay"/.test(html) && /cashlogy-refund-ui\.js/.test(html) && /id="cashlogyPayoutToggle"/.test(html));
   check("Opciones: la clave de devoluciones se guarda y se aplica al gestor", /payoutEnabled: "cashlogy\.payoutEnabled"/.test(read("js", "tpv", "cashlogy", "cashlogy-options-ui.js")) && /const live = \{ host: cfg\.host, port: cfg\.port, payoutEnabled: !!cfg\.payoutEnabled \};/.test(read("js", "tpv", "cashlogy", "cashlogy-options-ui.js").replace(/\r/g, "")));

@@ -134,6 +134,13 @@ function Post($event, $extra) {
   } catch { Log ('no se pudo avisar al servidor: ' + $_.Exception.Message) }
 }
 function Finish($code) {
+  try { HideBackupSplash } catch {}
+  # Solo si hizo falta la ventanita de respaldo se cuenta (dato para saber si el instalador mata la de siempre)
+  try {
+    if ($script:backupShownAt -ge 0) {
+      Post 'install-splash-report' @{ backupShownAtSec = $script:backupShownAt; splashFirstAliveSec = $script:firstAliveAt; splashLastAliveSec = $script:lastAliveAt; endedAtSec = (Elapsed) }
+    }
+  } catch {}
   try { if (-not $ctx.keepCtx) { Remove-Item -LiteralPath $CtxFile -Force -ErrorAction SilentlyContinue } } catch {}
   exit $code
 }
@@ -195,6 +202,91 @@ function KillLeftovers {
     Get-CimInstance Win32_Process -Filter ("Name='" + $exeName + "'") -ErrorAction Stop | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
   } catch {}
 }
+# Ventanita de respaldo "Instalando..." (7-dic-2026). La ventanita de siempre es otro proceso del MISMO ejecutable que se esta instalando,
+# y el instalador cierra a la fuerza todo lo que se llame como el programa: si la mata, la persona ve el escritorio vacio hasta que abre el
+# TPV nuevo. Esta la dibuja el propio vigilante (powershell.exe, que el instalador no toca) SOLO si la de siempre no esta viva.
+$splashName = $exeName
+if ($ctx.splashProcessName) { $splashName = [string]$ctx.splashProcessName }
+$splashGraceSec = NumOr $ctx.splashGraceSec 4
+$script:backupForm = $null
+$script:backupShownAt = -1
+$script:backupSlow = $false
+$script:firstAliveAt = -1
+$script:lastAliveAt = -1
+function SplashAlive {
+  try {
+    $p = Get-CimInstance Win32_Process -Filter ("Name='" + $splashName + "'") -ErrorAction Stop | Where-Object { $_.CommandLine -match 'post-update-splash' -and $_.CommandLine -notmatch '--type=' }
+    return (@($p).Count -gt 0)
+  } catch { return $true }
+}
+function ShowBackupSplash {
+  $script:backupShownAt = (Elapsed)
+  Log ('la ventanita de instalando no esta viva a los {0} s: se dibuja la de respaldo' -f $script:backupShownAt)
+  if ($ctx.noSplashWindow) { return }
+  if ($ctx.splashTestFile) { try { Add-Content -Path $ctx.splashTestFile -Value 'shown' } catch {}; $script:backupForm = 'test'; return }
+  try {
+    Add-Type -AssemblyName System.Windows.Forms
+    Add-Type -AssemblyName System.Drawing
+    [System.Windows.Forms.Application]::EnableVisualStyles()
+    $bg = [System.Drawing.ColorTranslator]::FromHtml('#111827')
+    $fg = [System.Drawing.ColorTranslator]::FromHtml('#e5e7eb')
+    $f = New-Object System.Windows.Forms.Form
+    $f.Text = 'TPV Recipok'
+    $f.FormBorderStyle = 'None'
+    $f.StartPosition = 'CenterScreen'
+    $f.Size = New-Object System.Drawing.Size(420, 220)
+    $f.BackColor = $bg
+    $f.ControlBox = $false
+    $f.ShowInTaskbar = $true
+    $t = New-Object System.Windows.Forms.Label
+    $t.Name = 'title'
+    $t.Text = 'Instalando TPV Recipok...'
+    $t.ForeColor = $fg
+    $t.Font = New-Object System.Drawing.Font('Segoe UI', 13, [System.Drawing.FontStyle]::Bold)
+    $t.TextAlign = 'MiddleCenter'
+    $t.SetBounds(30, 40, 360, 36)
+    $pb = New-Object System.Windows.Forms.ProgressBar
+    $pb.Style = 'Marquee'
+    $pb.MarqueeAnimationSpeed = 30
+    $pb.SetBounds(40, 94, 340, 12)
+    $h = New-Object System.Windows.Forms.Label
+    $h.Name = 'hint'
+    $h.Text = 'No apagues el ordenador. Esto tarda solo unos segundos.'
+    $h.ForeColor = $fg
+    $h.Font = New-Object System.Drawing.Font('Segoe UI', 9)
+    $h.TextAlign = 'MiddleCenter'
+    $h.SetBounds(30, 124, 360, 50)
+    $f.Controls.Add($t); $f.Controls.Add($pb); $f.Controls.Add($h)
+    $f.Show()
+    $f.Activate()
+    $script:backupForm = $f
+  } catch { Log ('no se pudo dibujar la ventanita de respaldo: ' + $_.Exception.Message) }
+}
+function SlowBackupSplash {
+  if ($script:backupSlow) { return }
+  $script:backupSlow = $true
+  if (-not $script:backupForm -or $script:backupForm -eq 'test') { return }
+  try {
+    $a = [char]0xE1
+    $script:backupForm.Controls['hint'].Text = ('Est' + $a + ' tardando m' + $a + 's de lo normal. No abras el TPV otra vez: se abrir' + $a + ' solo cuando termine.')
+  } catch {}
+}
+function HideBackupSplash {
+  try {
+    if ($script:backupForm -eq 'test') { Add-Content -Path $ctx.splashTestFile -Value 'closed' }
+    elseif ($script:backupForm) { $script:backupForm.Close(); $script:backupForm.Dispose() }
+  } catch {}
+  $script:backupForm = $null
+}
+# Espera sin congelar la ventanita de respaldo (si esta dibujada)
+function Nap($sec) {
+  $until = (Get-Date).AddMilliseconds($sec * 1000)
+  while ((Get-Date) -lt $until) {
+    if ($script:backupForm -and $script:backupForm -ne 'test') { try { [System.Windows.Forms.Application]::DoEvents() } catch {} }
+    Start-Sleep -Milliseconds 100
+  }
+}
+
 function WaitReady($sec) {
   $until = (Get-Date).AddSeconds($sec)
   while ((Get-Date) -lt $until) { if (Ready) { return $true }; Start-Sleep -Seconds $poll }
@@ -263,8 +355,17 @@ while ($true) {
       if (-not $extended) { $extended = $true; Log 'el instalador sigue en marcha; se espera mas'; Post 'install-watchdog-slow' @{ secondsWaited = $el } }
     } else { break }
   }
-  Start-Sleep -Seconds $poll
+  # ventanita de instalando: si la de siempre no esta viva (el instalador la cierra a la fuerza), se dibuja la de respaldo
+  if (-not $ctx.noSplashWindow -or $ctx.splashTestFile) {
+    if (SplashAlive) {
+      if ($script:firstAliveAt -lt 0) { $script:firstAliveAt = $el }
+      $script:lastAliveAt = $el
+    } elseif (($script:backupShownAt -lt 0) -and ($el -ge $splashGraceSec)) { ShowBackupSplash }
+    if ($script:backupShownAt -ge 0 -and $el -ge 30) { SlowBackupSplash }
+  }
+  Nap $poll
 }
+HideBackupSplash
 
 # 2) no ha avisado: diagnostico
 $exeExists = [bool](Test-Path -LiteralPath $ctx.exePath)
@@ -369,7 +470,8 @@ function startInstallWatchdog(opts) {
     const ctx = {};
     for (const k of ["exePath", "installerPath", "repairInstallerPath", "markerFile", "logFile", "fromVersion", "targetVersion", "url", "apiKey", "slug",
       "pollSec", "waitSec", "slowExtraSec", "retryWaitSec", "maxRetries", "retryPauseSec", "relaunchWaitSec", "earlyMinSec", "settleSec", "settleSeenSec", "missingStreak",
-      "desktopDir", "shortcutName", "repairShortcutName", "noDialog", "mutexName", "keepCtx"]) {
+      "desktopDir", "shortcutName", "repairShortcutName", "noDialog", "mutexName", "keepCtx",
+      "splashProcessName", "splashGraceSec", "noSplashWindow", "splashTestFile"]) {
       if (opts[k] !== undefined) ctx[k] = opts[k];
     }
     fs.writeFileSync(ctxFile, JSON.stringify(ctx), "utf8");

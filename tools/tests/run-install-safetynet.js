@@ -60,7 +60,7 @@ const shortcutTarget = (lnk) => spawnSync("powershell.exe", ["-NoProfile", "-Com
   });
   await new Promise((r) => srv.listen(0, "127.0.0.1", r));
   prepararPaquete(srv.address().port);
-  const TIMES = JSON.stringify({ pollSec: 1, waitSec: 32, retryWaitSec: 4, relaunchWaitSec: 4, maxRetries: 1, earlyMinSec: 1, settleSec: 3, settleSeenSec: 3, retryPauseSec: 0 });
+  const TIMES = JSON.stringify({ noSplashWindow: true, pollSec: 1, waitSec: 32, retryWaitSec: 4, relaunchWaitSec: 4, maxRetries: 1, earlyMinSec: 1, settleSec: 3, settleSeenSec: 3, retryPauseSec: 0 });
   const lanza = (ud, desk) => {
     const env = { ...process.env, TPV_MULTI_INSTANCE: "1", TPV_USER_DATA: ud, TPV_RUN_BACKGROUND: "1", TPV_TEST_INSTALL_SAFETYNET: "1", TPV_TEST_DESKTOP_DIR: desk, TPV_TEST_WATCHDOG_TIMES: TIMES };
     delete env.TPV_E2E; delete env.TPV_E2E_USER_DATA; delete env.TPV_MODE;

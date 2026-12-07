@@ -48,7 +48,7 @@
       enabled: !!enabled,
       host: normalizeHost(host),
       port: normalizePort(port ?? DEFAULT_PORT),
-      payoutEnabled: !!payoutEnabled,
+      payoutEnabled: payoutEnabled !== false, // encendido salvo que se haya apagado a proposito
     };
   }
 
