@@ -10536,6 +10536,13 @@ function reportMesasLayoutConflict(attempted, winner, ownSave, writer) {
     }
     summary.diag = diagParts.join(" | ");
     summary.rooms = JSON.stringify(a?.roomList ?? null) === JSON.stringify(b?.roomList ?? null) ? "igual" : "distinto";
+    // Choque SIN diferencias (lo que intentabamos guardar y lo que habia son iguales en las cuatro tablas y en las salas): no se pierde nada, es el
+    // mismo contenido escrito por dos sitios a la vez. Ya medido (Lumi, 4 al 7-dic-2026: ~185 avisos, todos con d0 l0 r0): no se manda al servidor,
+    // solo se cuenta aqui. Los choques con diferencias SI se siguen anotando.
+    if (summary.rooms === "igual" && diagParts.every((p) => / d0 l0 r0$/.test(p))) {
+      window.__mesasHarmlessConflicts = (window.__mesasHarmlessConflicts || 0) + 1;
+      return;
+    }
     logFeatureWarn("MESAS", "layout-412", summary);
   } catch {}
 }

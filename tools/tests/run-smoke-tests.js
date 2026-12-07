@@ -8854,6 +8854,9 @@ mustContain(
   else fail("Instalacion: falta la ventanita de respaldo del vigilante");
 }
 
+// Choques (412) del plano de Mesas sin diferencias: no se mandan al servidor (7-dic-2026; ~185 avisos de un cliente en 3 dias, todos d0 l0 r0).
+mustContain(renderer, "window.__mesasHarmlessConflicts = (window.__mesasHarmlessConflicts || 0) + 1;", "Un choque del plano sin diferencias solo se cuenta en local; los choques con diferencias se siguen anotando en el servidor");
+
 // Cobro en un paso (4-dic-2026, jefe + Ochoa): «Confirmar Pago» es el unico boton, apagado hasta llegar al total (todos los clientes);
 // con el cajon automatico conectado la maquina cobra SOLO la parte de efectivo y «Cobrar» se parte en «Efectivo» / «Tarjeta / otros».
 // Prueba de comportamiento: run-cashlogy-pay-flow.js (bateria, standard).
