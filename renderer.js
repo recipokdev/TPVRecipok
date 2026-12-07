@@ -51429,6 +51429,16 @@ async function processConfirmedSale(ctx) {
           codserie: ticketPayload?.codserie || ticketPayload?.serie || null,
           numero2: ticketPayload?.numero2 || null,
           terminalId: ticketPayload?.idtpv || currentTerminal?.id || null,
+          // Sin esto el servidor solo veia «terminalId» (el recorte de safeLogDetailForReport tira los textos con otras claves) y no se podia saber
+          // por que no coincidian los numeros (5-dic-2026, una tienda con 1 terminal tuvo 35 avisos en una manana). Solo codigos de factura y banderas.
+          diag: (() => {
+            try {
+              const clean = (v) => String(v || "").replace(/[^A-Za-z0-9._-]/g, "").slice(0, 24);
+              return `pre=${clean(hadFastPreprintCode)} real=${clean(confirmedTicketCode)} variosTerminales=${isMultiTerminalCompany() ? 1 : 0} otrosEquipos=${hasOtherLiveMachinesRecently() ? 1 : 0} confirmadoAhora=${typeof fastNumberConfirmedNow !== "undefined" && fastNumberConfirmedNow ? 1 : 0}`;
+            } catch {
+              return "";
+            }
+          })(),
         });
       }
     }

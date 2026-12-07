@@ -8818,6 +8818,14 @@ mustContain(
   else fail("Encargos: fecha y hora de recogida en el pedido de FacturaScripts: formato=" + okFmt + ", uso=" + okUse);
 }
 
+// Aviso preprint-code-mismatch (numero pre-impreso distinto del real): lleva en «diag» los dos codigos y las banderas de varios terminales / otros
+// equipos / confirmado, porque safeLogDetailForReport tira los textos con otras claves y asi no se podia diagnosticar (5-dic-2026).
+mustContain(
+  renderer,
+  'return `pre=${clean(hadFastPreprintCode)} real=${clean(confirmedTicketCode)} variosTerminales=${isMultiTerminalCompany() ? 1 : 0} otrosEquipos=${hasOtherLiveMachinesRecently() ? 1 : 0}',
+  "El aviso preprint-code-mismatch manda en «diag» los dos numeros de ticket y si hay varios terminales / otros equipos",
+);
+
 // Cobro en un paso (4-dic-2026, jefe + Ochoa): «Confirmar Pago» es el unico boton, apagado hasta llegar al total (todos los clientes);
 // con el cajon automatico conectado la maquina cobra SOLO la parte de efectivo y «Cobrar» se parte en «Efectivo» / «Tarjeta / otros».
 // Prueba de comportamiento: run-cashlogy-pay-flow.js (bateria, standard).
