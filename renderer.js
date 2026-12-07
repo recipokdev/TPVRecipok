@@ -68760,6 +68760,12 @@ const DRAWER_LOG_SOURCES = new Set(["MAIN", "OPTIONS", "POSTPAY"]);
 // se puede confirmar desde aqui.
 function friendlyDrawerErrorMessage(rawError) {
   const msg = String(rawError || "");
+  // Excepcion al «nunca por el codigo de Windows»: 1722 («el servidor RPC no esta disponible») y 1753 son el servicio «Cola de impresion» de Windows
+  // parado o sin arrancar del todo, no un cajon desconectado (domingo 6-dic-2026: un TPV con 8 fallos seguidos con 1722 y la impresora «no instalada»
+  // para Windows, y el aviso mandaba a mirar el cable).
+  if (/OpenPrinter failed \((1722|1753)\)/i.test(msg)) {
+    return "No se pudo abrir el cajón: el servicio de impresión de Windows no responde (no es el cajón). Reinicia el equipo; si sigue igual, avisa al soporte de Recipok.";
+  }
   if (
     /OpenPrinter failed|StartDocPrinter failed|StartPagePrinter failed|WritePrinter failed/i.test(
       msg,

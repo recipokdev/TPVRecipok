@@ -96,11 +96,13 @@ const ps = (cmd) => spawnSync("powershell.exe", ["-NoProfile", "-Command", cmd],
     await sleep(800);
     const friendly = (raw) => win.evaluate((x) => friendlyDrawerErrorMessage(x), raw);
     const mPrinter = await friendly("OpenPrinter failed (1801) for 'x'");
+    const mSpooler = await friendly("OpenPrinter failed (1722) for 'x'");
     const mBlocked = await friendly(ar.error);
     const mGeneric = await friendly("otra cosa rara");
     const mNoFile = await friendly("lite: No existe open-drawer-lite.exe en: C:/x | net8: No existe open-drawer.exe en: C:/x");
     const mSpawn = await friendly("Error: spawn UNKNOWN");
     check("Aviso al cajero: impresora que no responde -> «no responde. Comprueba que esté conectado y encendido»", /no responde/.test(mPrinter), mPrinter);
+    check("Aviso al cajero: error 1722 (servicio de impresion de Windows parado) -> lo dice y NO manda a mirar el cable", /servicio de impresi/.test(mSpooler) && !/conectado/.test(mSpooler) && /1801/.test("OpenPrinter failed (1801)") && /conectado/.test(mPrinter), mSpooler);
     check("Aviso al cajero: programa auxiliar que no se puede ejecutar -> lo dice y menciona el antivirus y al soporte", /no se puede ejecutar/.test(mBlocked) && /antivirus/.test(mBlocked) && /soporte/.test(mBlocked), mBlocked);
     check("Aviso al cajero: programa auxiliar que falta o «spawn UNKNOWN» -> el mismo aviso", /no se puede ejecutar/.test(mNoFile) && /no se puede ejecutar/.test(mSpawn), `${mNoFile} / ${mSpawn}`);
     check("Aviso al cajero: cualquier otro error sigue siendo el generico", mGeneric === "No se pudo abrir el cajón.", mGeneric);
