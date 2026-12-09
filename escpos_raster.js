@@ -102,7 +102,9 @@ function dotsFromPrinterWidth(widthMicrons, dpi) {
   if (mm < 40 || mm > 100) return null; // no es un rollo de tickets
   if (d < 100 || d > 400) return null;
   const dots = Math.round(((w / 25400) * d) / 8) * 8;
-  return Math.max(384, Math.min(640, dots));
+  // Tope 576: es lo que tiene el cabezal de cualquier termica de 80 mm (72 mm a 203 ppp). Un driver de Epson que dice «80 mm imprimibles» daba 640 y
+  // el ticket llegaba mas ancho que el cabezal (9-dic-2026, Epson TM-T20III de confiteriaochoa). Quien tenga una de 640 puntos la elige a mano.
+  return Math.max(384, Math.min(576, dots));
 }
 
 module.exports = { pixelsToMono, trimBlankRows, buildRasterJob, parseRasterJob, dotsFromPrinterWidth };

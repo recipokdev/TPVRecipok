@@ -77,6 +77,7 @@ function check(name, cond, extra) {
 {
   check("Bixolon SRP-350III (72,248 mm a 180 ppp) -> 512 puntos", dotsFromPrinterWidth(72248, 180) === 512, dotsFromPrinterWidth(72248, 180));
   check("POS-80C (72,07 mm a 203 ppp) -> 576 puntos", dotsFromPrinterWidth(72070, 203) === 576, dotsFromPrinterWidth(72070, 203));
+  check("Una de 80 mm que dice 80 mm imprimibles (80 mm a 203 ppp, p. ej. Epson TM-T20III) -> 576, no 640 (no pasa del cabezal)", dotsFromPrinterWidth(80000, 203) === 576 && dotsFromPrinterWidth(79500, 203) === 576, [dotsFromPrinterWidth(80000, 203), dotsFromPrinterWidth(79500, 203)]);
   check("Una de 58 mm (48 mm a 203 ppp) -> 384 puntos", dotsFromPrinterWidth(48000, 203) === 384, dotsFromPrinterWidth(48000, 203));
   check("Un driver que dice A4 (210 mm) o datos vacios NO se toma por un rollo de tickets (null: se usa el valor de reserva)", dotsFromPrinterWidth(210000, 600) === null && dotsFromPrinterWidth(0, 180) === null && dotsFromPrinterWidth(72248, 0) === null && dotsFromPrinterWidth("x", 180) === null);
 }

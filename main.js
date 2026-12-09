@@ -3480,7 +3480,8 @@ async function printTicketRasterWin(html, deviceName) {
     // «Normal» = 1,1: con 1,0 el ticket directo salia un poco mas pequeno que el del driver normal (foto de Sergi, POS-80C, 1-dic-2026).
     const textScale = [1.2, 1.35].includes(scaleCfg) ? scaleCfg : 1.1;
     const r = await ticketRaster.renderHtmlToEscPos(html, { createWindow: createHiddenPrintWindow, dots, textScale });
-    return await sendRawToWindowsPrinter(r.bytes, deviceName); // (raw-print.exe tiene su propio tope de 20 s)
+    const sent = await sendRawToWindowsPrinter(r.bytes, deviceName); // (raw-print.exe tiene su propio tope: aborta el trabajo a los 18 s)
+    return { ...sent, dots, bytes: r.bytes.length };
   } catch (e) {
     return { ok: false, error: e?.message || String(e) };
   }
@@ -3759,7 +3760,7 @@ async function printTicketLogged(html, deviceName) {
     clearTimeout(slowTimer);
   }
   const ms = Date.now() - t0;
-  if (r && r.ok) tpvPrintLog({ code: "print-sent", kind, printer: String(deviceName || ""), mode, ms });
+  if (r && r.ok) tpvPrintLog({ code: "print-sent", kind, printer: String(deviceName || ""), mode, ms, dots: Number(r.dots) || 0, kb: Math.round((Number(r.bytes) || 0) / 1024) });
   else tpvPrintLog({ code: "print-failed", kind, printer: String(deviceName || ""), mode, ms, error: String(r?.error || "sin detalle").slice(0, 110), kb: Math.round(String(html || "").length / 1024) });
   schedulePrintQueueCheck(deviceName, kind);
   return r;

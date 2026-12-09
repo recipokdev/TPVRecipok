@@ -1251,7 +1251,7 @@ window.__tpvPrintLog = function (evt) {
     const printer = String(e.printer || "");
     const mode = String(e.mode || "");
     if (code === "print-sent") {
-      reportClientEvent("print", "print-sent", `Impreso ${kind} en «${printer}» (${Number(e.ms) || 0} ms)`, { kind, printer, mode, ms: Number(e.ms) || 0 }, "warn", { trail: true });
+      reportClientEvent("print", "print-sent", `Impreso ${kind} en «${printer}» (${Number(e.ms) || 0} ms)`, { kind, printer, mode, ms: Number(e.ms) || 0, dots: Number(e.dots) || 0, kb: Number(e.kb) || 0 }, "warn", { trail: true });
     } else if (code === "print-failed") {
       reportClientEvent("print", "print-failed", `No se pudo imprimir ${kind} en «${printer}»: ${String(e.error || "")}`, { kind, printer, mode, ms: Number(e.ms) || 0, error: String(e.error || ""), kb: Number(e.kb) || 0 }, "error");
     } else if (code === "print-slow") {

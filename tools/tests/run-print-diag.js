@@ -66,6 +66,10 @@ check("main: ticket:print pasa por el rastro", main.includes("return printTicket
 check("main: aviso de trabajo lento a los 12 s", main.includes('code: "print-slow"') && main.includes("waitedSec: 12 }), 12000);"));
 check("main: la cola se consulta con el script de print_diag, a los 6 s y como mucho cada 45 s", main.includes("printDiag.buildQueueScript(key)") && main.includes("PRINT_QUEUE_CHECK_DELAY_MS = 6000") && main.includes("PRINT_QUEUE_CHECK_MIN_GAP_MS = 45000"));
 check("renderer: recibe el rastro y lo manda como avisos «print»", rend.includes("window.__tpvPrintLog = function (evt)") && rend.includes('"print-queue-stuck"') && rend.includes('"print-failed"'));
+const rawSrc = fs.readFileSync(path.join(__dirname, "..", "..", "tools", "raw-print", "Program.cs"), "utf8");
+check("raw-print: un trabajo que falla o pasa de 18 s se ABORTA (no se cierra a medias, para que no desincronice el ticket siguiente)", rawSrc.includes("AbortPrinter(hPrinter);") && rawSrc.includes("18000") && rawSrc.includes("if (completed) EndDocPrinter(hPrinter);"));
+check("raw-print: envia en trozos de 4 KB con pausa corta", rawSrc.includes("Math.Min(4096, data.Length - offset)") && rawSrc.includes("Thread.Sleep(8)"));
+check("el rastro de «enviado» lleva los puntos de ancho y el tamano del trabajo", main.includes("dots: Number(r.dots) || 0") && rend.includes("dots: Number(e.dots) || 0"));
 check("renderer: el aviso a la cajera de cola atascada esta limitado a uno cada 5 min", rend.includes("now - __printQueueToastAt > 5 * 60 * 1000"));
 
 console.log(`\nRESULTADO: ${ok} OK, ${bad} FAIL`);

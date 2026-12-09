@@ -2,11 +2,16 @@
 // Uso: raw-print.exe "<NombreDeLaImpresora>" "<ruta del fichero con los bytes>"
 // Lo usa el TPV para la impresion directa (ESC/POS) cuando el driver grafico de una termica saca los tickets en blanco
 // (Bixolon SRP-350III de confiteriaochoa, 2026-12-01). Mismo patron que open-drawer-lite.exe: unos pocos KB, .NET Framework 4 que ya trae Windows.
+// 9-dic-2026 (fotos de confiteriaochoa: ticket de una Epson TM-T20III que sale bien al principio y luego son simbolos, los dos documentos seguidos
+// mezclados): (1) los datos se mandan en trozos de 4 KB con una pausa de 8 ms, para no desbordar el buffer de impresoras/puertos sin control de flujo;
+// (2) si algo falla o pasa de 18 s, el trabajo se ABORTA (AbortPrinter) en vez de cerrarlo con EndDoc: un trabajo a medias deja a la impresora esperando
+// el resto de una imagen, y se «come» como datos de imagen el inicio del ticket siguiente (lo que saca simbolos en el siguiente documento).
 // Salida: 0 = bien; 2 = argumentos; 3 = no se pudo abrir la impresora; 4 = StartDoc; 5 = StartPage; 6 = escritura; 7 = fichero.
 // Sintaxis C# 5 a proposito (se compila con el csc.exe que trae Windows, sin SDK): ver build.cmd.
 using System;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Threading;
 
 class Program
 {
@@ -29,6 +34,9 @@ class Program
 
     [DllImport("winspool.drv", SetLastError = true)]
     static extern bool EndDocPrinter(IntPtr hPrinter);
+
+    [DllImport("winspool.drv", SetLastError = true)]
+    static extern bool AbortPrinter(IntPtr hPrinter);
 
     [DllImport("winspool.drv", SetLastError = true)]
     static extern bool StartPagePrinter(IntPtr hPrinter);
@@ -72,6 +80,10 @@ class Program
             return 3;
         }
 
+        bool completed = false;
+        // Vigilante: si la escritura se queda colgada (cola en pausa, puerto sin respuesta), a los 18 s se aborta el trabajo. AbortPrinter hace que
+        // WritePrinter falle y el programa salga limpio, sin dejar un trabajo a medias en la cola.
+        Timer watchdog = new Timer(delegate(object state) { if (!completed) { try { AbortPrinter(hPrinter); } catch (Exception) { } } }, null, 18000, Timeout.Infinite);
         try
         {
             DOCINFO di = new DOCINFO();
@@ -94,11 +106,12 @@ class Program
 
                 try
                 {
-                    // en trozos de 16 KB: algunos drivers/puertos USB no aceptan escrituras enormes de golpe
+                    // en trozos de 4 KB con una pausa corta: algunos drivers/puertos USB no aceptan escrituras enormes de golpe y otros (puertos propios del
+                    // fabricante, adaptadores) no frenan al PC cuando el buffer de la impresora se llena
                     int offset = 0;
                     while (offset < data.Length)
                     {
-                        int count = Math.Min(16384, data.Length - offset);
+                        int count = Math.Min(4096, data.Length - offset);
                         byte[] chunk = new byte[count];
                         Buffer.BlockCopy(data, offset, chunk, 0, count);
                         int written;
@@ -109,7 +122,9 @@ class Program
                             return 6;
                         }
                         offset += count;
+                        if (offset < data.Length) Thread.Sleep(8);
                     }
+                    completed = true;
                 }
                 finally
                 {
@@ -118,7 +133,9 @@ class Program
             }
             finally
             {
-                EndDocPrinter(hPrinter);
+                // Bien -> se cierra el trabajo; mal -> se aborta para que no quede a medias en la cola.
+                if (completed) EndDocPrinter(hPrinter);
+                else AbortPrinter(hPrinter);
             }
 
             Console.WriteLine("OK " + data.Length);
@@ -126,6 +143,8 @@ class Program
         }
         finally
         {
+            completed = true;
+            watchdog.Dispose();
             ClosePrinter(hPrinter);
         }
     }
