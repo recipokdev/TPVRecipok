@@ -13432,6 +13432,8 @@ mustContain(renderer, "await getApiResourcesSet({ force: true }).catch(() => {})
   mustContain(csCss, ".csx-create-form.csx-quick [data-csx-extra]", "El modo rapido oculta los campos extra");
   mustContain(encBusy, "const prevTotal = Number(edit.total) || 0;", "Al editar un encargo se recuerda el total anterior para ofrecer cobrar la diferencia");
   mustContain(encBusy, '$("encResDiffBtn")?.addEventListener("click"', "La pantalla de resultado tiene el boton «Cobrar la diferencia»");
+  mustContain(encBusy, "const RESULT_AUTOCLOSE_SECS = 20;", "La pantalla de resultado de Encargos se cierra sola a los 20 s con cuenta atras en el boton");
+  mustContain(encBusy, "if (!$(\"encResDiffBox\")?.classList.contains(\"hidden\")) return;", "No se cierra sola si hay una diferencia por cobrar");
   mustContain(encBusy, "async function printBusy(btnId, job) {", "Los botones de imprimir de Encargos se quedan apagados mientras imprimen");
   mustContain(encBusy, 'printBusy("encDetReceiptBtn"', "El boton Resguardo del detalle usa el estado ocupado");
   mustContain(encBusy, 'printBusy("encResVoucherBtn"', "El boton Justificante del resultado usa el estado ocupado");

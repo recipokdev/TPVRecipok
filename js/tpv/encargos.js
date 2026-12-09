@@ -1367,9 +1367,34 @@
     }
     $("encargoResultOverlay").classList.remove("hidden");
     lockAppUI();
+    startResultAutoClose();
+  }
+
+  // Cierre automatico de la pantalla de resultado (como el panel de despues del cobro): 20 s con la cuenta atras en el propio boton «Cerrar».
+  // No arranca si hay que decidir algo (aviso «Cobrar la diferencia»), cualquier pulsacion de imprimir la reinicia y «Email» la para (abre otra ventana).
+  const RESULT_AUTOCLOSE_SECS = 20;
+  let resultCloseTimer = null;
+  function stopResultAutoClose() {
+    if (resultCloseTimer) clearInterval(resultCloseTimer);
+    resultCloseTimer = null;
+    const b = $("encResCloseBtn");
+    if (b) b.textContent = "Cerrar";
+  }
+  function startResultAutoClose() {
+    stopResultAutoClose();
+    if (!$("encResDiffBox")?.classList.contains("hidden")) return;
+    let left = RESULT_AUTOCLOSE_SECS;
+    const paint = () => { const b = $("encResCloseBtn"); if (b) b.textContent = `Cerrar (${left})`; };
+    paint();
+    resultCloseTimer = setInterval(() => {
+      left -= 1;
+      if (left <= 0) return closeResult();
+      paint();
+    }, 1000);
   }
 
   function closeResult() {
+    stopResultAutoClose();
     $("encargoResultOverlay").classList.add("hidden");
     unlockAppUI();
   }
@@ -2579,6 +2604,9 @@
     $("encDetRefundBtn")?.addEventListener("click", () => detail.order && printBusy("encDetRefundBtn", () => printRefundVoucher(detail.order)));
     $("encDetEmailBtn")?.addEventListener("click", () => emailReceiptFlow(detail.order));
     $("encResEmailBtn")?.addEventListener("click", () => lastResult && emailReceiptFlow(lastResult.order));
+    // Autocierre: Email abre otra ventana (se para); imprimir reinicia la cuenta para dar tiempo a coger el papel.
+    $("encResEmailBtn")?.addEventListener("click", () => stopResultAutoClose(), true);
+    ["encResReceiptBtn", "encResVoucherBtn"].forEach((id) => $(id)?.addEventListener("click", () => { if (resultCloseTimer) startResultAutoClose(); }, true));
     $("encDetVoucherBtn")?.addEventListener("click", () => detail.order && printBusy("encDetVoucherBtn", () => printAdvanceVoucher(detail.order, {})));
   }
 

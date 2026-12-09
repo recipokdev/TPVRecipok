@@ -214,7 +214,18 @@ const server = https.createServer({ key: fs.readFileSync(path.join(FIX, "mock-ap
       await click("#passToEncargoBtn");
     };
     const pickDest = (name) => win.evaluate((name) => { const b = [...document.querySelectorAll("#encDestList .enc-dest-opt")].find((x) => x.querySelector("strong").textContent === name); if (!b) return false; b.click(); return true; }, name);
-    const closeResult = async () => { await waitVis("encargoResultOverlay", 30000); const t = await win.evaluate(() => document.getElementById("encResText").innerText); await click("#encResCloseBtn"); return t; };
+    let resBtnChecked = false;
+    const closeResult = async () => {
+      await waitVis("encargoResultOverlay", 30000);
+      const t = await win.evaluate(() => document.getElementById("encResText").innerText);
+      if (!resBtnChecked) {
+        resBtnChecked = true;
+        const bt = await win.evaluate(() => document.getElementById("encResCloseBtn").textContent.trim());
+        check("La pantalla de resultado se cierra sola: el boton «Cerrar» lleva la cuenta atras", /^Cerrar \(\d+\)$/.test(bt), bt);
+      }
+      await click("#encResCloseBtn");
+      return t;
+    };
     const typeAmount = async (digits) => { for (const k of digits.split("")) await click(`#encKeypad [data-key="${k}"]`); };
     const listRows = async (id) => {
       await as(id);
