@@ -154,6 +154,15 @@ const server = https.createServer({ key: fs.readFileSync(path.join(FIX, "mock-ap
       check("Servidor: la prueba de reglas en PHP se ejecuta entera", rt.status === 0 && lines.length >= 50, `salida ${rt.status}, ${lines.length} comprobaciones: ${String(rt.stderr || rt.stdout || "").slice(-300)}`);
       spawnSync(PHP, ["-r", `(new PDO('mysql:host=127.0.0.1;port=${dbPort};dbname=${dbName}', 'root', ''))->exec('DROP TABLE IF EXISTS customer_order_moves, customer_orders');`]);
     }
+    // 1c) numero de encargo por dia (migracion, numeracion, empresas, creaciones simultaneas): otra prueba en PHP contra la misma base
+    const dayTest = path.join(ROOT, "paraPlesk", "tpv", "api", "tools", "customer_orders_dayno_test.php");
+    if (fs.existsSync(dayTest)) {
+      const dt = spawnSync(PHP, [dayTest], { encoding: "utf8", env: { ...process.env, ENC_TEST_DB_HOST: "127.0.0.1", ENC_TEST_DB_PORT: String(dbPort), ENC_TEST_DB_NAME: dbName, ENC_TEST_DB_USER: "root", ENC_TEST_DB_PASS: "" } });
+      const dl = String(dt.stdout || "").split(/\r?\n/).filter((l) => /^\[(OK|FAIL)\]/.test(l));
+      for (const l of dl) check("Numero por dia - " + l.replace(/^\[(OK|FAIL)\]\s*/, ""), l.startsWith("[OK]"), l);
+      check("Numero por dia: la prueba en PHP se ejecuta entera", dt.status === 0 && dl.length >= 12, `salida ${dt.status}, ${dl.length} comprobaciones: ${String(dt.stderr || dt.stdout || "").slice(-300)}`);
+      spawnSync(PHP, ["-r", `(new PDO('mysql:host=127.0.0.1;port=${dbPort};dbname=${dbName}', 'root', ''))->exec('DROP TABLE IF EXISTS customer_order_moves, customer_orders');`]);
+    }
     phpEnv = { ...process.env, ENC_API_LIB: LIB, ENC_TEST_DB_HOST: "127.0.0.1", ENC_TEST_DB_PORT: String(dbPort), ENC_TEST_DB_NAME: dbName, ENC_TEST_DB_USER: "root", ENC_TEST_DB_PASS: "", ENC_BY_TERMINAL_SLUGS: SLUG };
     log("php listo (php-cgi por peticion)");
     // 2) el servidor de mentira y el TPV: plus.recipok.com se resuelve a este servidor (nada sale a internet)
@@ -346,7 +355,7 @@ const server = https.createServer({ key: fs.readFileSync(path.join(FIX, "mock-ap
     check("Origen, enviado sin cobrar: se puede editar y «Cobrar entero», pero no recoger", !d.pickup && d.edit && d.advance && /^Cobrar entero/.test(d.advanceText) && d.cancel && d.notices.length === 1, d);
     await closeDetail();
     d = await detailState(idLocal);
-    check("Encargo local con anticipo: todo como siempre (recoger, anticipo, editar, cancelar) y además «Cambiar dónde se entrega»", d.pickup && d.advance && d.advanceText === "Cobrar otro anticipo" && d.edit && d.cancel && d.dest && d.notices.length === 0, d);
+    check("Encargo local con anticipo: todo como siempre (recoger, anticipo, editar, cancelar) y además «Cambiar dónde se entrega»", d.pickup && d.advance && /^Cobrar lo que falta/.test(d.advanceText) && d.edit && d.cancel && d.dest && d.notices.length === 0, d);
     await click("#encDetDestBtn");
     const msgLocal = await dismissMsg();
     check("Cambiar el destino con un anticipo a medias: explica que antes hay que cobrarlo entero y no abre la ventana", /cobra primero lo que falta/.test(msgLocal) && !(await vis("encargoDestOverlay")), msgLocal);
@@ -374,7 +383,7 @@ const server = https.createServer({ key: fs.readFileSync(path.join(FIX, "mock-ap
     const afterE = await win.evaluate(() => ({ detail: !document.getElementById("encargoDetailOverlay").classList.contains("hidden"), toast: window.__toasts.slice(-1)[0] || "" }));
     check("Al reenviarlo, deja de ser de Remedios: se cierra el detalle y lo avisa", !afterE.detail && /Enviado a Sierpes 2/.test(afterE.toast), afterE);
     d = await detailState(idC);
-    check("Destino, sin cobrar: «Recoger y cobrar», anticipo normal, editar y cancelar", d.pickup && /^Recoger y cobrar/.test(d.pickupText) && d.advance && d.advanceText === "Cobrar otro anticipo" && d.edit && d.cancel && d.notices.length === 0, d);
+    check("Destino, sin cobrar: «Recoger y cobrar», anticipo normal, editar y cancelar", d.pickup && /^Recoger y cobrar/.test(d.pickupText) && d.advance && /^Cobrar lo que falta/.test(d.advanceText) && d.edit && d.cancel && d.notices.length === 0, d);
     await closeDetail();
     await closeList();
     rows = await listRows(3);

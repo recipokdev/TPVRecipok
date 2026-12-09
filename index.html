@@ -1449,6 +1449,10 @@
               <button type="button" class="enc-chip" data-tab="recogido">Recogidos</button>
               <button type="button" class="enc-chip" data-tab="cancelado">Cancelados</button>
             </div>
+            <div id="encListGroups" class="enc-chips" title="Cómo se agrupa el listado">
+              <button type="button" class="enc-chip is-on" data-group="creacion" title="Por el día en que se creó el encargo, con su número del día">Por creación</button>
+              <button type="button" class="enc-chip" data-group="recogida" title="Por el día de recogida">Por recogida</button>
+            </div>
             <button type="button" id="encListPrintBtn" class="enc-btn enc-btn-outline enc-btn-sm">
               Imprimir lista de hoy
             </button>
@@ -1478,7 +1482,7 @@
         <div class="enc-foot enc-det-foot">
           <div class="enc-act-main">
             <button type="button" id="encDetPickupBtn" class="enc-act enc-act-green">Recoger y cobrar</button>
-            <button type="button" id="encDetAdvanceBtn" class="enc-act enc-act-blue">Cobrar otro anticipo</button>
+            <button type="button" id="encDetAdvanceBtn" class="enc-act enc-act-blue">Cobrar lo que falta</button>
           </div>
           <div class="enc-act-grid">
             <button type="button" id="encDetEditBtn" class="enc-act enc-act-soft">✏️ Editar encargo</button>
@@ -1540,7 +1544,7 @@
               <label class="enc-field enc-grow">
                 <span>Nº de encargo (opcional)</span>
                 <span class="enc-input-wrap">
-                  <input id="encLabel" type="text" autocomplete="off" maxlength="40" placeholder="Si no pones ninguno, se usa el código automático" />
+                  <input id="encLabel" type="text" autocomplete="off" maxlength="40" placeholder="Automático: el número del día (1, 2, 3...)" />
                   <button type="button" class="enc-input-x hidden" data-clear="encLabel" aria-label="Borrar número">✕</button>
                 </span>
               </label>

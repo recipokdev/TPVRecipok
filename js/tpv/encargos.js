@@ -31,6 +31,8 @@
     orderId: 0,
     orderCode: "",
     orderLabel: "",
+    dayNo: 0,
+    dayKey: "",
     version: 0,
     codcliente: "",
     customerName: "",
@@ -79,8 +81,24 @@
   }
 
   // Número de encargo que ve el cliente: el que se ha puesto a mano o, si no, el código que genera el TPV.
+  // Orden de prioridad: el que se haya puesto a mano; si no, el numero del dia en que se creo («3 (9 dic)»); si no (encargos de un servidor antiguo), el codigo.
+  function dayShortLabel(key) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(key || ""));
+    if (!m) return "";
+    return `${Number(m[3])} ${["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"][Number(m[2]) - 1] || ""}`;
+  }
+  function hasOrderNumber(o) {
+    return !!(String(o?.orderLabel || "").trim() || Number(o?.dayNo) > 0);
+  }
   function orderNo(o) {
-    return String(o?.orderLabel || "").trim() || String(o?.orderCode || "").trim();
+    const manual = String(o?.orderLabel || "").trim();
+    if (manual) return manual;
+    if (Number(o?.dayNo) > 0 && o?.dayKey) return `${Number(o.dayNo)} (${dayShortLabel(o.dayKey)})`;
+    return String(o?.orderCode || "").trim();
+  }
+  // Numero corto para la fila del listado (sin la fecha: ya va en el encabezado del grupo).
+  function orderNoShort(o) {
+    return String(o?.orderLabel || "").trim() || (Number(o?.dayNo) > 0 ? String(Number(o.dayNo)) : "");
   }
 
   const $ = (id) => document.getElementById(id);
@@ -752,7 +770,7 @@
     const money = (n) => fmtMoney(n, { symbol: true });
     const pay = (c) => labels[String(c || "").trim()] || String(c || "").trim();
     const out = [];
-    const lbl = String(order.orderLabel || "").trim();
+    const lbl = hasOrderNumber(order) ? orderNo(order) : "";
     out.push(`ENCARGO ${lbl ? `${lbl} (${order.orderCode})` : order.orderCode} · ${order.customerName}${order.customerPhone ? " · " + order.customerPhone : ""}`);
     out.push(`Recogida: ${pickupLabel(order.pickupAt)}`);
     if (isSentOrder(order)) out.push(`Se entrega en: ${destNameOf(order)} (creado en ${originNameOf(order)})`);
@@ -1020,7 +1038,7 @@
     const single = wiz.mode === "edit" || wiz.mode === "data";
     $("encWizTitle").textContent =
       wiz.mode === "advance"
-        ? "Cobrar otro anticipo"
+        ? "Cobrar lo que falta (el encargo sigue sin recoger)"
         : wiz.mode === "edit"
           ? "Editar encargo · Datos"
           : wiz.mode === "data"
@@ -1029,7 +1047,7 @@
               ? "Nuevo encargo · Datos"
               : "Nuevo encargo · Anticipo";
     $("encWizStep").textContent = wiz.mode === "advance" || single ? "" : `Paso ${wiz.page} de 2`;
-    // Editar: una sola página, sin anticipo (los anticipos no se tocan aquí; «Cobrar otro anticipo» está en el detalle).
+    // Editar: una sola página, sin anticipo (los anticipos no se tocan aquí; «Cobrar lo que falta» está en el detalle).
     $("encNextBtn").classList.toggle("hidden", single);
     $("encargoWizardOverlay").classList.toggle("enc-data-mode", wiz.mode === "data");
     $("encSaveNoAdvBtn").textContent = single ? "Guardar cambios" : "Guardar sin anticipo";
@@ -1143,6 +1161,9 @@
     const field = wiz.activeField === "cash" ? "cashText" : "amountText";
     let t = String(wiz[field] || "");
     const decimals = Number(CURRENCY?.decimals ?? 2);
+    // Importe puesto de antemano (lo que falta): la primera cifra o coma lo sustituye, como si estuviera seleccionado.
+    if (field === "amountText" && wiz.amountFresh && (key === "," || /^\d$/.test(key))) t = "";
+    wiz.amountFresh = false;
     if (key === "back") {
       t = t.slice(0, -1);
     } else if (key === ",") {
@@ -1355,7 +1376,7 @@
       `<div><small>Anticipo</small><strong>${escapeHtml(fmtMoney(order.collected))}</strong></div>` +
       `<div class="${order.pending > 0 ? "is-due" : "is-ok"}"><small>Falta</small><strong>${escapeHtml(fmtMoney(order.pending))}</strong></div>` +
       `</div>` +
-      `<div class="enc-res-code">${order.orderLabel ? "Nº de encargo" : "Código"} ${escapeHtml(orderNo(order))}${order.fsCodigo ? " · Pedido " + escapeHtml(order.fsCodigo) : ""}</div>`;
+      `<div class="enc-res-code">${hasOrderNumber(order) ? "Nº de encargo" : "Código"} ${escapeHtml(orderNo(order))}${order.fsCodigo ? " · Pedido " + escapeHtml(order.fsCodigo) : ""}</div>`;
     $("encResVoucherBtn").classList.toggle("hidden", !(order.collected > 0));
     // Tras editar un encargo y subir el total: ofrece cobrar ya la diferencia (con la forma de pago a elegir) en vez de dejarla para la recogida.
     const diffCents = Math.round(Number(ctx?.diffCents) || 0);
@@ -1489,7 +1510,7 @@
       companyHeaderHtml() +
         `<div class="sep"></div><div class="c b" style="font-size:14px">RESGUARDO DE ENCARGO</div>` +
         modified +
-        `<div class="s">${order.orderLabel ? "Nº de encargo" : "Código"}: ${esc(orderNo(order))}</div>` +
+        `<div class="s">${hasOrderNumber(order) ? "Nº de encargo" : "Código"}: ${esc(orderNo(order))}</div>` +
         `<div class="s">Fecha: ${esc(formatDateTimeEs(order.createdAtMs))}</div>` +
         `<div class="pick"><div class="l">RECOGE</div><div class="v">${esc(pickupLabel(order.pickupAt).toUpperCase())}</div></div>` +
         (isSentOrder(order) ? `<div class="note"><div class="l">SE RECOGE EN</div><div class="v">${esc(destNameOf(order))}</div></div>` : "") +
@@ -1602,7 +1623,7 @@
       `.tot td{font-weight:700;border-bottom:none}.pend td{font-size:16px;font-weight:800}.foot{margin-top:18px;color:#6b7280;font-size:12px}` +
       `</style></head><body>` +
       `<div class="top"><div>${logo}<h1>${esc(emp.nombrecorto || emp.nombre || "")}</h1><div style="color:#6b7280;font-size:12px">${addr}</div></div>` +
-      `<div style="text-align:right"><strong>${order.orderLabel ? "Nº de encargo" : "Código"}</strong><br>${esc(orderNo(order))}<br><span style="color:#6b7280;font-size:12px">${esc(formatDateTimeEs(order.createdAtMs))}</span></div></div>` +
+      `<div style="text-align:right"><strong>${hasOrderNumber(order) ? "Nº de encargo" : "Código"}</strong><br>${esc(orderNo(order))}<br><span style="color:#6b7280;font-size:12px">${esc(formatDateTimeEs(order.createdAtMs))}</span></div></div>` +
       `<div class="bar"><span>RESGUARDO DE ENCARGO</span><span>${esc(fmtMoney(order.total))}</span></div>` +
       `<div class="box"><div style="font-size:12px;letter-spacing:1px">RECOGE</div><div class="big">${esc(pickupLabel(order.pickupAt).toUpperCase())}</div></div>` +
       (isSentOrder(order) ? `<div style="margin-bottom:4px"><strong>Se recoge en:</strong> ${esc(destNameOf(order))}</div>` : "") +
@@ -1865,6 +1886,7 @@
     wiz.orderCode = "";
     wiz.page = 2;
     wiz.amountText = "";
+    wiz.amountFresh = false;
     wiz.cashText = "";
     wiz.cashTouched = false;
     wiz.activeField = "amount";
@@ -1876,6 +1898,8 @@
     renderWizard();
     if (fullOnly) setAmountFromCents(toCents(wizRemaining()));
     else if (opts.amountCents > 0) setAmountFromCents(Math.min(opts.amountCents, toCents(wizRemaining())));
+    else setAmountFromCents(toCents(wizRemaining())); // por defecto lo que falta (se puede cambiar a una parte)
+    wiz.amountFresh = !fullOnly;
   }
 
   async function saveAdvance() {
@@ -1951,7 +1975,15 @@
 
   // ------------------------------------------------------------------ lista de encargos
 
-  const list = { open: false, tab: "pendiente", q: "", rows: [], loading: false, counts: {}, seq: 0, error: "" };
+  // group: «creacion» (por dia en que se creo el encargo, con su numero del dia: lo normal) o «recogida» (por dia de recogida, como antes).
+  const list = { open: false, tab: "pendiente", q: "", rows: [], loading: false, counts: {}, seq: 0, error: "", group: loadListGroup() };
+  function loadListGroup() {
+    try {
+      return localStorage.getItem("tpv_enc_list_group") === "recogida" ? "recogida" : "creacion";
+    } catch {
+      return "creacion";
+    }
+  }
   const detail = { open: false, order: null };
 
   function openList() {
@@ -2039,7 +2071,14 @@
     return { text: dayLabelLong(key).toUpperCase(), cls: "" };
   }
 
+  function createdGroupTitle(key, today) {
+    if (!key) return { text: "SIN FECHA", cls: "" };
+    if (key === today) return { text: `CREADOS HOY · ${dayLabelLong(key)}`, cls: "is-today" };
+    return { text: `CREADOS EL ${dayLabelLong(key).toUpperCase()}`, cls: "" };
+  }
+
   function renderList() {
+    document.querySelectorAll("#encListGroups button[data-group]").forEach((b) => b.classList.toggle("is-on", b.dataset.group === list.group));
     document.querySelectorAll("#encListTabs button[data-tab]").forEach((b) => {
       b.classList.toggle("is-on", b.dataset.tab === list.tab);
       if (b.dataset.tab === "pendiente") b.textContent = `Falta recoger${list.counts.pendiente != null ? ` (${list.counts.pendiente})` : ""}`;
@@ -2054,14 +2093,27 @@
     } else {
       const today = dateKey(new Date());
       const tomorrow = dateKey(addDays(new Date(), 1));
+      const byCreation = list.group === "creacion";
+      const dayOf = (o) => String(o.dayKey || "");
+      // Por creacion: primero los de hoy (y luego los dias anteriores), dentro de cada dia 1, 2, 3...; los antiguos sin numero al final de su dia.
       const rows = [...list.rows].sort((a, b) =>
-        list.tab === "pendiente" ? String(a.pickupAt).localeCompare(String(b.pickupAt)) : String(b.pickupAt).localeCompare(String(a.pickupAt)),
+        byCreation
+          ? dayOf(b).localeCompare(dayOf(a)) || (Number(a.dayNo) || 1e9) - (Number(b.dayNo) || 1e9) || Number(a.id) - Number(b.id)
+          : list.tab === "pendiente"
+            ? String(a.pickupAt).localeCompare(String(b.pickupAt))
+            : String(b.pickupAt).localeCompare(String(a.pickupAt)),
       );
       let html = "";
       let lastKey = "";
       rows.forEach((o) => {
         const key = String(o.pickupAt).slice(0, 10);
-        if (list.tab === "pendiente") {
+        if (byCreation) {
+          if (dayOf(o) !== lastKey) {
+            lastKey = dayOf(o);
+            const g = createdGroupTitle(lastKey, today);
+            html += `<div class="enc-group ${g.cls}">${escapeHtml(g.text)}</div>`;
+          }
+        } else if (list.tab === "pendiente") {
           const gkey = key < today ? `late-${key}` : key;
           if (gkey !== lastKey) {
             lastKey = gkey;
@@ -2077,8 +2129,8 @@
         const isToday = o.status === "pendiente" && key === today;
         html +=
           `<div role="button" tabindex="0" class="enc-item${late ? " is-late" : ""}${isToday ? " is-today" : ""}" data-id="${o.id}">` +
-          `<div class="enc-item-time"><strong>${escapeHtml(String(o.pickupAt).slice(11, 16))}</strong><small>${late ? "vencido" : "recogida"}</small></div>` +
-          `<div class="enc-item-main"><strong>${escapeHtml(o.customerName)}</strong>${o.customerPhone ? `<small>📞 ${escapeHtml(o.customerPhone)}</small>` : ""}${orderRouteHtml(o)}${orderLinesHtml(o)}</div>` +
+          `<div class="enc-item-time"><strong>${escapeHtml(String(o.pickupAt).slice(11, 16))}</strong><small>${byCreation ? escapeHtml(key === today ? "hoy" : dayLabelLong(key)) : late ? "vencido" : "recogida"}</small></div>` +
+          `<div class="enc-item-main"><strong${orderNoShort(o) ? ` class="enc-item-has-no" data-no="${escapeHtml(orderNoShort(o))}"` : ""}>${escapeHtml(o.customerName)}</strong>${o.customerPhone ? `<small>📞 ${escapeHtml(o.customerPhone)}</small>` : ""}${orderRouteHtml(o)}${orderLinesHtml(o)}</div>` +
           `<div class="enc-item-money"><span>Total ${escapeHtml(fmtMoney(o.total))}</span><small>Anticipo ${escapeHtml(fmtMoney(o.collected))}</small></div>` +
           `<div class="enc-item-pend ${o.pending > 0 ? "is-due" : "is-ok"}">${o.status === "pendiente" ? `Falta ${escapeHtml(fmtMoney(o.pending))}` : ""}</div>` +
           `<div class="enc-item-chip ${chip.cls}">${chip.text}</div>` +
@@ -2155,7 +2207,7 @@
       (invName && String(o.codcliente) !== String(currentTerminal?.codcliente || "1")
         ? `<span class="enc-det-tag is-invoice">Factura a nombre de: ${escapeHtml(invName)}</span>`
         : "") +
-      `<span class="enc-det-tag">${o.orderLabel ? "Nº de encargo" : "Código"} ${escapeHtml(orderNo(o))}</span>` +
+      `<span class="enc-det-tag">${hasOrderNumber(o) ? "Nº de encargo" : "Código"} ${escapeHtml(orderNo(o))}</span>` +
       (o.fsCodigo ? `<span class="enc-det-tag">Pedido ${escapeHtml(o.fsCodigo)}</span>` : "") +
       (o.fsFacturaCodigo ? `<span class="enc-det-tag">Factura ${escapeHtml(o.fsFacturaCodigo)}</span>` : "") +
       `<span class="enc-det-tag">Creado por ${escapeHtml(o.createdBy || "—")} · ${escapeHtml(formatDateTimeEs(o.createdAtMs))}</span>` +
@@ -2186,7 +2238,8 @@
       (o.status === "pendiente" ? `<div class="enc-stat is-due"><small>Falta por cobrar</small><strong>${escapeHtml(fmtMoney(o.pending))}</strong></div>` : "");
     // Lo entrega otro terminal: aquí no se recoge ni se cierra, y solo se cobra entero si aún no hay nada cobrado.
     $("encDetAdvanceBtn").classList.toggle("hidden", !(pend && o.pending > 0 && (here || !(o.collected > 0))));
-    $("encDetAdvanceBtn").textContent = here ? "Cobrar otro anticipo" : "Cobrar entero " + fmtMoney(o.pending);
+    $("encDetAdvanceBtn").textContent = here ? "Cobrar lo que falta · " + fmtMoney(o.pending) : "Cobrar entero " + fmtMoney(o.pending);
+    $("encDetAdvanceBtn").title = "Cobra ahora (todo o una parte) sin entregar el pedido: el encargo sigue pendiente de recoger. Para entregarlo, usa «Recoger y cobrar».";
     $("encDetPickupBtn").classList.toggle("hidden", !(pend && here));
     $("encDetEditBtn").classList.toggle("hidden", !(pend && !(sent && o.collected > 0)));
     $("encDetEditDataBtn").classList.toggle("hidden", !pend);
@@ -2321,7 +2374,7 @@
     if (o0.collected > 0 && o0.pending > 0) {
       return showMessageModal(
         "Antes hay que cobrarlo entero",
-        `Este encargo tiene un anticipo a medias (${fmtMoney(o0.collected)} de ${fmtMoney(o0.total)}). Para que lo entregue otro terminal, cobra primero lo que falta con «Cobrar otro anticipo»: así el dinero no queda repartido entre dos cajas.`,
+        `Este encargo tiene un anticipo a medias (${fmtMoney(o0.collected)} de ${fmtMoney(o0.total)}). Para que lo entregue otro terminal, cobra primero lo que falta con «Cobrar lo que falta»: así el dinero no queda repartido entre dos cajas.`,
       );
     }
     const cur = String(o0.destIdtpv || "");
@@ -2590,6 +2643,15 @@
     $("encListNewBtn")?.addEventListener("click", () => {
       closeList();
       openWizard();
+    });
+    $("encListGroups")?.addEventListener("click", (e) => {
+      const b = e.target.closest?.("button[data-group]");
+      if (!b || b.dataset.group === list.group) return;
+      list.group = b.dataset.group === "recogida" ? "recogida" : "creacion";
+      try {
+        localStorage.setItem("tpv_enc_list_group", list.group);
+      } catch {}
+      renderList();
     });
     $("encListPrintBtn")?.addEventListener("click", () => printBusy("encListPrintBtn", () => printTodayList()));
 
@@ -3478,7 +3540,7 @@
       EDIT_CFG_KEY,
       edit.active
         ? {
-            orderId: edit.orderId, orderCode: edit.orderCode, orderLabel: edit.orderLabel, version: edit.version, codcliente: edit.codcliente,
+            orderId: edit.orderId, orderCode: edit.orderCode, orderLabel: edit.orderLabel, dayNo: edit.dayNo, dayKey: edit.dayKey, version: edit.version, codcliente: edit.codcliente,
             customerName: edit.customerName, customerPhone: edit.customerPhone, notes: edit.notes, pickupAt: edit.pickupAt,
             fsIdpedido: edit.fsIdpedido, collected: edit.collected, total: edit.total, label: edit.label,
           }
@@ -3493,7 +3555,7 @@
     if (banner) banner.classList.toggle("hidden", !on);
     if (on) {
       $("encEditBannerTitle").textContent = `Editando el encargo de ${edit.customerName}`;
-      $("encEditBannerSub").textContent = `${edit.orderLabel || edit.orderCode} · antes ${fmtMoney(edit.total)} · ya cobrado ${fmtMoney(edit.collected)}`;
+      $("encEditBannerSub").textContent = `${orderNo(edit)} · antes ${fmtMoney(edit.total)} · ya cobrado ${fmtMoney(edit.collected)}`;
     }
     refreshPassButton();
   }
@@ -3549,6 +3611,8 @@
       orderId: fresh.id,
       orderCode: fresh.orderCode,
       orderLabel: fresh.orderLabel || "",
+      dayNo: Number(fresh.dayNo) || 0,
+      dayKey: String(fresh.dayKey || ""),
       version: fresh.version,
       codcliente: fresh.codcliente,
       customerName: fresh.customerName,

@@ -3662,6 +3662,19 @@ body.encargo-editing #payCashBtn {
   padding: 3px 0;
   border-bottom: 1px dashed #e5e7eb;
 }
+.enc-item-has-no::before {
+  content: "Nº " attr(data-no);
+  display: inline-block;
+  margin-right: 6px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #1d4ed8;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 800;
+  vertical-align: 1px;
+}
+
 .enc-res-diff {
   margin: 10px 0 4px;
   padding: 10px 12px;

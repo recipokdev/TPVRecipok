@@ -43,7 +43,7 @@ Al tocar un encargo se abre su **detalle**: datos, productos, anticipos y devolu
 | **Recoger y cobrar** | Entrega el pedido: cobra lo que falta y emite la factura (apartado 5). |
 | **Editar encargo** | Cambia productos, día/hora, nombre, teléfono o nota (apartado 6). |
 | **Editar datos** | Cambia solo el **nombre, teléfono, nota, día u hora**, sin tocar el carrito ni el dinero (apartado 6). |
-| **Cobrar otro anticipo** | Añade otro pago a cuenta. |
+| **Cobrar lo que falta** | Cobra ahora lo que falta (o una parte) sin entregar el pedido: el encargo sigue pendiente de recoger. Para entregarlo, **Recoger y cobrar**. |
 | **Imprimir resguardo / justificante** | Reimprime los papeles del cliente. |
 | **Imprimir justificante de devolución** | Solo aparece si ya se devolvió dinero: reimprime el papel de la devolución. |
 | **Enviar resguardo por email** | Manda el resguardo en PDF al correo del cliente (apartado 7). |

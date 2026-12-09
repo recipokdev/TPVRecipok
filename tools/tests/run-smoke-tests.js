@@ -13437,6 +13437,10 @@ mustContain(renderer, "await getApiResourcesSet({ force: true }).catch(() => {})
   mustContain(encBusy, "async function printBusy(btnId, job) {", "Los botones de imprimir de Encargos se quedan apagados mientras imprimen");
   mustContain(encBusy, 'printBusy("encDetReceiptBtn"', "El boton Resguardo del detalle usa el estado ocupado");
   mustContain(encBusy, 'printBusy("encResVoucherBtn"', "El boton Justificante del resultado usa el estado ocupado");
+  mustContain(encBusy, "function orderNo(o) {", "Encargos: el numero de encargo sale del numero propio, del numero del dia o del codigo");
+  mustContain(encBusy, "createdGroupTitle(", "El listado de Encargos se agrupa por dia de creacion");
+  mustContain(encBusy, '$("encListGroups")?.addEventListener("click"', "Hay selector Por creacion / Por recogida en la lista de Encargos");
+  mustContain(encBusy, '"Cobrar lo que falta · "', "El boton de cobrar a cuenta se llama «Cobrar lo que falta» y lleva el importe");
 }
 // Encargos: nombre + descripcion, numero de encargo propio y forma de pago (9-dic-2026).
 {
