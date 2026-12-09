@@ -5,6 +5,12 @@
       "version": "actual",
       "date": "",
       "title": "",
+      "changes": []
+    },
+    {
+      "version": "0.2.84",
+      "date": "2026-12-09",
+      "title": "Release 0.2.84",
       "changes": [
         "NUEVO: Encargos con numero por dia. Cada encargo lleva el numero del dia en que se crea (el primero de hoy es el 1, luego 2, 3...; al dia siguiente se vuelve a empezar) y se ve en la lista, el detalle, el resguardo, los justificantes y el email como «Nº 3 (9 dic)». El listado se agrupa por dia de creacion con los de hoy arriba (o, con el selector «Por recogida», por dia de recogida como antes). Si se escribe un numero propio, ese manda. Los encargos que ya existian se numeran una vez por su dia de creacion. Dos terminales creando a la vez nunca se llevan el mismo numero.",
         "MEJORA: Encargos: el boton «Cobrar otro anticipo» pasa a llamarse «Cobrar lo que falta» (con el importe), se abre ya con lo que falta puesto (se puede cambiar a una parte) y avisa de que el encargo sigue sin recoger; para entregarlo se usa «Recoger y cobrar».",
