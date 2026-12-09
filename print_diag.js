@@ -79,4 +79,39 @@ function evaluateQueue(parsed) {
   };
 }
 
-module.exports = { classifyPrintKind, buildQueueScript, evaluateQueue, STUCK_AGE_SEC };
+// Reparar el servicio «Cola de impresion» de Windows (9-dic-2026): si esta parado (o muerto: error 1722 al abrir la impresora o el cajon) se
+// intenta arrancarlo sin permisos de administrador; si no basta, se pide permiso a Windows (la ventana de «Control de cuentas de usuario»)
+// y se reinicia el servicio vaciando los trabajos atascados de la cola (a menudo son ellos los que lo tumban). Devuelve JSON {step,status}.
+function buildRepairScript() {
+  const inner =
+    "Stop-Service Spooler -Force; Start-Sleep -Seconds 1; " +
+    "Remove-Item (Join-Path $env:SystemRoot ''System32\\spool\\PRINTERS\\*'') -Force -Recurse; " +
+    "Start-Service Spooler";
+  return (
+    "$ErrorActionPreference='SilentlyContinue';" +
+    "$res=@{step='';status=''};" +
+    "$s=[string](Get-Service Spooler).Status;" +
+    "if($s -eq 'Stopped'){Start-Service Spooler;$s=[string](Get-Service Spooler).Status;if($s -eq 'Running'){$res.step='started'}}" +
+    "if($res.step -eq ''){" +
+    `$inner='${inner}';` +
+    "$enc=[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($inner));" +
+    "try{Start-Process powershell.exe -Verb RunAs -Wait -WindowStyle Hidden -ErrorAction Stop -ArgumentList '-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-EncodedCommand',$enc;$res.step='restarted'}catch{$res.step='denied'}" +
+    "}" +
+    "$res.status=[string](Get-Service Spooler).Status;" +
+    "ConvertTo-Json -Compress -InputObject $res"
+  );
+}
+
+// stdout = JSON de buildRepairScript. ok = el servicio queda en marcha; denied = la persona (o Windows) no dio el permiso.
+function parseRepairResult(stdout) {
+  let r = null;
+  try {
+    r = JSON.parse(String(stdout || "").trim() || "null");
+  } catch (_) {}
+  if (!r || typeof r !== "object") return { ok: false, step: "unknown", status: "", denied: false };
+  const step = String(r.step || "");
+  const status = String(r.status || "");
+  return { ok: status === "Running" && (step === "started" || step === "restarted"), step, status, denied: step === "denied" };
+}
+
+module.exports = { classifyPrintKind, buildQueueScript, evaluateQueue, STUCK_AGE_SEC, buildRepairScript, parseRepairResult };

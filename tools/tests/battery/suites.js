@@ -148,6 +148,11 @@ const SUITES = [
     args: ["tools/tests/run-print-diag.js"], timeoutMs: 120000,
   },
   {
+    id: "reparar-impresion", area: B, level: "standard", title: "Reparar la impresión de Windows desde el TPV",
+    what: "Abre el TPV y comprueba que, si el servicio «Cola de impresión» de Windows está parado, sale la pregunta «Reparar ahora» (una sola vez cada 10 minutos, sin pisar otros avisos), que al aceptar se repara y se avisa, y que Opciones tiene el botón «Reparar». La reparación está simulada: no toca el servicio de Windows ni pide permisos.",
+    args: ["tools/tests/run-print-repair-ui.js"], timeoutMs: 180000,
+  },
+  {
     id: "instalacion-nueva", area: B, level: "standard", title: "Instalación nueva: kiosco apagado y productos en automático",
     what: "Abre el TPV con un perfil nuevo y aislado (como una instalación recién hecha) y comprueba que el kiosco queda apagado (se ve la barra de tareas) y que los productos arrancan rellenando el ancho, y que esos valores no se pierden cuando las tareas de fondo escriben en la configuración. Caso real: una instalación nueva de Los_Remedios arrancó en kiosco. No toca la demo.",
     args: ["tools/tests/run-fresh-install.js"], timeoutMs: 120000,

@@ -72,5 +72,29 @@ check("raw-print: envia en trozos de 4 KB con pausa corta", rawSrc.includes("Mat
 check("el rastro de «enviado» lleva los puntos de ancho y el tamano del trabajo", main.includes("dots: Number(r.dots) || 0") && rend.includes("dots: Number(e.dots) || 0"));
 check("renderer: el aviso a la cajera de cola atascada esta limitado a uno cada 5 min", rend.includes("now - __printQueueToastAt > 5 * 60 * 1000"));
 
+// --- reparar el servicio de impresion de Windows
+const rs = diag.buildRepairScript();
+check("reparar: intenta primero arrancar sin permisos y luego pide permiso (RunAs) con el reinicio codificado", rs.includes("Start-Service Spooler") && rs.includes("-Verb RunAs") && rs.includes("-EncodedCommand"));
+check("reparar: el reinicio vacia la cola atascada y arranca el servicio", rs.includes("Stop-Service Spooler -Force") && rs.includes("PRINTERS") && rs.includes("Remove-Item"));
+check("reparar: resultado «arrancado sin permisos» = ok", diag.parseRepairResult('{"step":"started","status":"Running"}').ok === true);
+check("reparar: resultado «reiniciado con permiso» = ok", diag.parseRepairResult('{"step":"restarted","status":"Running"}').ok === true);
+check("reparar: sin permiso (UAC rechazado) = no ok y denied", (() => { const x = diag.parseRepairResult('{"step":"denied","status":"Stopped"}'); return !x.ok && x.denied; })());
+check("reparar: reiniciado pero sigue parado = no ok", diag.parseRepairResult('{"step":"restarted","status":"Stopped"}').ok === false);
+check("reparar: salida vacia o rota no revienta", diag.parseRepairResult("").ok === false && diag.parseRepairResult("{no json").step === "unknown");
+if (process.platform === "win32") {
+  let parseErrors = -1;
+  try {
+    const out = execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", "$e=$null;[void][System.Management.Automation.Language.Parser]::ParseInput($env:TPV_REPAIR_SCRIPT,[ref]$null,[ref]$e);$e.Count"], { encoding: "utf8", timeout: 20000, env: { ...process.env, TPV_REPAIR_SCRIPT: rs } });
+    parseErrors = Number(String(out).trim());
+  } catch (e) { parseErrors = -2; }
+  check("reparar: el script de PowerShell se interpreta sin errores (no se ejecuta)", parseErrors === 0, parseErrors);
+}
+check("main: el IPC printer:repairSpooler existe y usa el script de print_diag", main.includes('ipcMain.handle("printer:repairSpooler"') && main.includes("printDiag.buildRepairScript()"));
+const pre = fs.readFileSync(path.join(__dirname, "..", "..", "preload.js"), "utf8");
+check("preload: expone repairPrintService (con simulacion en E2E)", pre.includes("repairPrintService: async () =>") && pre.includes('ipcRenderer.invoke("printer:repairSpooler")'));
+check("renderer: servicio parado -> ofrece «Reparar ahora» (una vez cada 10 min) y hay boton Reparar en Opciones", rend.includes('okButtonText: "Reparar ahora"') && rend.includes("now - __printRepairAskAt > 10 * 60 * 1000") && rend.includes('getElementById("optionsRepairPrintBtn")'));
+const idx = fs.readFileSync(path.join(__dirname, "..", "..", "index.html"), "utf8");
+check("Opciones: fila «Reparar impresión de Windows»", idx.includes('id="optionsRepairPrintBtn"'));
+
 console.log(`\nRESULTADO: ${ok} OK, ${bad} FAIL`);
 process.exit(bad ? 1 : 0);

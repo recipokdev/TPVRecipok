@@ -13441,6 +13441,7 @@ mustContain(renderer, "await getApiResourcesSet({ force: true }).catch(() => {})
   mustContain(encBusy, "createdGroupTitle(", "El listado de Encargos se agrupa por dia de creacion");
   mustContain(encBusy, '$("encListGroups")?.addEventListener("click"', "Hay selector Por creacion / Por recogida en la lista de Encargos");
   mustContain(encBusy, '"Cobrar lo que falta · "', "El boton de cobrar a cuenta se llama «Cobrar lo que falta» y lleva el importe");
+  mustContain(fs.readFileSync(path.join(__dirname, "..", "..", "print_diag.js"), "utf8"), "function buildRepairScript() {", "Se puede reparar el servicio de impresion de Windows desde el TPV (boton Reparar en Opciones y aviso de cola parada)");
 }
 // Encargos: nombre + descripcion, numero de encargo propio y forma de pago (9-dic-2026).
 {

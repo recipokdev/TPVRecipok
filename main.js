@@ -3766,6 +3766,27 @@ async function printTicketLogged(html, deviceName) {
   return r;
 }
 
+// Reparar el servicio «Cola de impresion» de Windows desde el TPV (boton «Reparar impresion»). Puede salir la ventana de permiso de Windows.
+ipcMain.handle("printer:repairSpooler", async () => {
+  if (process.platform !== "win32") return { ok: false, step: "no-windows", status: "", denied: false };
+  return await new Promise((resolve) => {
+    try {
+      execFile(
+        "powershell.exe",
+        ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", printDiag.buildRepairScript()],
+        { timeout: 120000, windowsHide: true, maxBuffer: 1024 * 1024 },
+        (err, stdout) => {
+          const r = printDiag.parseRepairResult(stdout);
+          if (err && !r.ok && r.step === "unknown") r.error = String(err.message || err).slice(0, 160);
+          resolve(r);
+        },
+      );
+    } catch (e) {
+      resolve({ ok: false, step: "unknown", status: "", denied: false, error: String(e?.message || e).slice(0, 160) });
+    }
+  });
+});
+
 ipcMain.handle("ticket:print", async (_event, { html, deviceName }) => {
   if (isDevTicketPreviewActive()) {
     return openTicketPreview({ html, deviceName });

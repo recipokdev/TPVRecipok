@@ -5,7 +5,9 @@
       "version": "actual",
       "date": "",
       "title": "",
-      "changes": []
+      "changes": [
+        "NUEVO: Reparar la impresion de Windows desde el TPV. Si el servicio «Cola de impresion» de Windows esta parado (no sale el ticket ni abre el cajon), el TPV avisa y ofrece «Reparar ahora»: lo arranca y, si hace falta, lo reinicia vaciando los trabajos atascados (Windows puede pedir permiso: pulsar Si). Tambien hay un boton «Reparar» en Opciones > Impresora."
+      ]
     },
     {
       "version": "0.2.84",

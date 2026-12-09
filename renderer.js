@@ -1243,6 +1243,36 @@ function reportClientEvent(category, code, message, detail, severity, opts) {
 // tiene problemas (servicio parado, impresora sin conexion, trabajos atascados). Va al servidor como avisos «print». Sin datos de ventas: solo tipo de
 // documento, impresora y estado. «enviado» es un rastro (tope 30 cada 10 min); lo demas son avisos normales (se deduplican a 5 min).
 let __printQueueToastAt = 0;
+let __printRepairAskAt = 0;
+let __printRepairBusy = false;
+
+// Reparar el servicio «Cola de impresion» de Windows (boton de Opciones y aviso de cola parada). La reparacion la hace main.js; aqui solo se
+// avisa del resultado y se deja rastro en el servidor.
+async function repairPrintService(from) {
+  if (__printRepairBusy) return null;
+  if (!window.TPV_PRINT?.repairPrintService) {
+    toast("Esta versión no puede reparar la impresión desde el TPV.", "warn", "Impresora");
+    return null;
+  }
+  __printRepairBusy = true;
+  toast("Reparando la impresión de Windows… si sale una ventana pidiendo permiso, pulsa Sí.", "info", "Impresora");
+  let r = null;
+  try {
+    r = await window.TPV_PRINT.repairPrintService();
+  } catch (e) {
+    r = { ok: false, step: "error", status: "", denied: false, error: String(e?.message || e).slice(0, 120) };
+  }
+  __printRepairBusy = false;
+  try {
+    reportClientEvent("print", "spooler-repair", `Reparar el servicio de impresión (${String(from || "")}): ${r.ok ? "hecho" : r.denied ? "sin permiso" : "no se pudo"}`, { from: String(from || ""), step: String(r.step || ""), status: String(r.status || ""), error: String(r.error || "") }, r.ok ? "info" : "warn");
+  } catch (_) {}
+  if (r.ok) toast("Impresión reparada. Vuelve a imprimir el ticket.", "success", "Impresora");
+  else if (r.denied) toast("Windows no dio el permiso. Pulsa Reparar otra vez y di Sí, o avisa a soporte.", "warn", "Impresora");
+  else toast("No se pudo reparar. Reinicia el equipo; si sigue igual, avisa a soporte.", "warn", "Impresora");
+  return r;
+}
+window.repairPrintService = repairPrintService;
+document.getElementById("optionsRepairPrintBtn")?.addEventListener("click", () => repairPrintService("opciones"));
 window.__tpvPrintLog = function (evt) {
   try {
     const e = evt || {};
@@ -1266,6 +1296,21 @@ window.__tpvPrintLog = function (evt) {
         "error",
       );
       const now = Date.now();
+      // Servicio de Windows parado: en vez de un aviso que desaparece, se ofrece repararlo ahi mismo (una vez cada 10 min, sin pisar otro cuadro abierto).
+      if (/servicio-de-impresion-stopped/.test(reasons) && now - __printRepairAskAt > 10 * 60 * 1000 && typeof confirmModal === "function") {
+        const ov = document.getElementById("msgOverlay");
+        if (ov && ov.classList.contains("hidden")) {
+          __printRepairAskAt = now;
+          confirmModal(
+            "La impresión de Windows está parada",
+            "El servicio «Cola de impresión» de Windows no está funcionando, por eso no sale el ticket (ni abre el cajón).\n\n¿Lo reparo ahora? Windows puede pedirte permiso: pulsa Sí.",
+            { okButtonText: "Reparar ahora" },
+          ).then((yes) => {
+            if (yes) repairPrintService("aviso");
+          });
+          return;
+        }
+      }
       if (now - __printQueueToastAt > 5 * 60 * 1000 && typeof toast === "function") {
         __printQueueToastAt = now;
         toast(`La impresora «${printer}» no responde bien (${String(e.jobs || 0)} trabajo(s) parado(s) en la cola de Windows). Si no sale el ticket: reinicia el servicio «Cola de impresión» o avisa a soporte.`, "warn", "Impresora");

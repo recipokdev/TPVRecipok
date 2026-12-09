@@ -61,6 +61,10 @@ contextBridge.exposeInMainWorld("TPV_PRINT", {
     }
     return ipcRenderer.invoke("ticket:printRaw", { bytes, deviceName });
   },
+  repairPrintService: async () => {
+    if (TPV_E2E_MODE) return { ok: true, step: "started", status: "Running", denied: false, mocked: true, e2e: true };
+    return await ipcRenderer.invoke("printer:repairSpooler");
+  },
   openCashDrawer: async (deviceName) => {
     if (TPV_E2E_MODE) {
       return { ok: true, mocked: true, e2e: true, deviceName };
