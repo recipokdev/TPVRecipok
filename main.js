@@ -15,6 +15,7 @@ const installWatchdog = require("./install_watchdog");
 // Apertura del cajon en Windows: cadena de programas auxiliares (diminuto + el de siempre): ver drawer_helpers.js
 const drawerHelpers = require("./drawer_helpers");
 const ticketRaster = require("./ticket_raster");
+const printDiag = require("./print_diag");
 // Diagnostico remoto (foto del equipo, boton «Enviar diagnostico», errores del proceso principal): ver diagnostics.js
 const diagnostics = require("./diagnostics");
 const { openDrawerViaHelpers } = drawerHelpers;
@@ -3701,11 +3702,74 @@ async function openTicketPreview({ html, deviceName, rawText } = {}) {
   }
 }
 
+// ---------------------------------------------------------------------------------------------------------------------
+// Rastro de impresion (9-dic-2026): que se pidio imprimir, en que impresora y con que resultado, mas un chequeo de la cola de
+// Windows unos segundos despues (servicio parado, impresora sin conexion, trabajos atascados). Todo va al servidor como avisos
+// «print» via el renderer (window.__tpvPrintLog -> reportClientEvent). Sin datos de ventas: solo el tipo de documento.
+function tpvPrintLog(evt) {
+  try {
+    if (!mainWin || mainWin.isDestroyed()) return;
+    mainWin.webContents
+      .executeJavaScript(`window.__tpvPrintLog && window.__tpvPrintLog(${JSON.stringify(evt)})`)
+      .catch(() => {});
+  } catch (_) {}
+}
+
+const PRINT_QUEUE_CHECK_DELAY_MS = 6000;
+const PRINT_QUEUE_CHECK_MIN_GAP_MS = 45000;
+const printQueueCheckAt = new Map(); // deviceName -> ultima consulta
+
+function schedulePrintQueueCheck(deviceName, kind) {
+  if (process.platform !== "win32" || !deviceName) return;
+  const key = String(deviceName);
+  const last = printQueueCheckAt.get(key) || 0;
+  if (Date.now() - last < PRINT_QUEUE_CHECK_MIN_GAP_MS) return;
+  printQueueCheckAt.set(key, Date.now());
+  setTimeout(() => {
+    try {
+      execFile(
+        "powershell.exe",
+        ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", printDiag.buildQueueScript(key)],
+        { timeout: 9000, windowsHide: true, maxBuffer: 1024 * 1024 },
+        (err, stdout) => {
+          try {
+            let parsed = null;
+            if (!err) parsed = JSON.parse(String(stdout || "").trim() || "null");
+            const v = printDiag.evaluateQueue(parsed);
+            if (v.problem) tpvPrintLog({ code: "print-queue-stuck", kind, printer: key, reasons: v.reasons.join(","), ...v.summary });
+          } catch (_) {}
+        },
+      );
+    } catch (_) {}
+  }, PRINT_QUEUE_CHECK_DELAY_MS);
+}
+
+async function printTicketLogged(html, deviceName) {
+  const t0 = Date.now();
+  const kind = printDiag.classifyPrintKind(html);
+  const mode = process.platform === "win32" ? (isDirectRasterPrintEnabled() ? "directa" : "driver") : process.platform;
+  // Si el trabajo sigue sin terminar a los 12 s (cola de espera + impresion), se anota: es el «le doy a imprimir y no pasa nada».
+  const slowTimer = setTimeout(() => tpvPrintLog({ code: "print-slow", kind, printer: String(deviceName || ""), mode, waitedSec: 12 }), 12000);
+  let r;
+  try {
+    r = await printTicketHtml(html, deviceName);
+  } catch (e) {
+    r = { ok: false, error: e?.message || String(e) };
+  } finally {
+    clearTimeout(slowTimer);
+  }
+  const ms = Date.now() - t0;
+  if (r && r.ok) tpvPrintLog({ code: "print-sent", kind, printer: String(deviceName || ""), mode, ms });
+  else tpvPrintLog({ code: "print-failed", kind, printer: String(deviceName || ""), mode, ms, error: String(r?.error || "sin detalle").slice(0, 110), kb: Math.round(String(html || "").length / 1024) });
+  schedulePrintQueueCheck(deviceName, kind);
+  return r;
+}
+
 ipcMain.handle("ticket:print", async (_event, { html, deviceName }) => {
   if (isDevTicketPreviewActive()) {
     return openTicketPreview({ html, deviceName });
   }
-  return printTicketHtml(html, deviceName);
+  return printTicketLogged(html, deviceName);
 });
 
 // Genera un PDF de verdad a partir de HTML (reutiliza renderTicketPdf, la

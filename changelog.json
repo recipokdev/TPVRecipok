@@ -6,6 +6,7 @@
       "date": "",
       "title": "",
       "changes": [
+        "MEJORA: impresión: cada trabajo de impresión deja rastro en el servidor (tipo de documento, impresora, modo y si se envió, falló o sigue sin terminar tras 12 s), sin datos de ventas. Unos segundos después se comprueba la cola de Windows y, si el servicio de impresión está parado, la impresora sin conexión o hay trabajos atascados, se avisa a soporte y se muestra un aviso en pantalla con qué hacer. Así se detecta el «le doy a imprimir y no sale nada».",
         "MEJORA: Encargos: al guardar un encargo editado cuyo total ha subido, la pantalla de resultado ofrece «Cobrar la diferencia»: abre el cobro de otro anticipo con el importe ya puesto y la forma de pago a elegir. Antes la diferencia quedaba pendiente y había que acordarse de cobrarla desde el detalle o al recoger.",
         "NUEVO: crear un cliente es ahora rápido: el botón «+» del cliente pide solo el nombre y el teléfono (FacturaScripts lo guarda así, con el NIF vacío) y un botón «Más datos» despliega el resto de campos (NIF, dirección, email...). Al editar un cliente se ven todos como siempre.",
         "MEJORA: los botones de imprimir de Encargos (resguardo, justificante, justificante de devolución y hoja del día) se quedan apagados con el texto «Imprimiendo…» mientras el trabajo está en marcha, así ya no salen copias de más por volver a pulsar cuando la impresora tarda.",

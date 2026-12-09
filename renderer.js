@@ -1238,6 +1238,44 @@ function reportClientEvent(category, code, message, detail, severity, opts) {
   }
 }
 
+// ===== Rastro de impresion (2026-12-09) =====
+// main.js (ticket:print) avisa aqui de cada trabajo: enviado a la cola, fallido, lento (>12 s sin terminar) y, unos segundos despues, si la cola de Windows
+// tiene problemas (servicio parado, impresora sin conexion, trabajos atascados). Va al servidor como avisos «print». Sin datos de ventas: solo tipo de
+// documento, impresora y estado. «enviado» es un rastro (tope 30 cada 10 min); lo demas son avisos normales (se deduplican a 5 min).
+let __printQueueToastAt = 0;
+window.__tpvPrintLog = function (evt) {
+  try {
+    const e = evt || {};
+    const code = String(e.code || "");
+    const kind = String(e.kind || "ticket");
+    const printer = String(e.printer || "");
+    const mode = String(e.mode || "");
+    if (code === "print-sent") {
+      reportClientEvent("print", "print-sent", `Impreso ${kind} en «${printer}» (${Number(e.ms) || 0} ms)`, { kind, printer, mode, ms: Number(e.ms) || 0 }, "warn", { trail: true });
+    } else if (code === "print-failed") {
+      reportClientEvent("print", "print-failed", `No se pudo imprimir ${kind} en «${printer}»: ${String(e.error || "")}`, { kind, printer, mode, ms: Number(e.ms) || 0, error: String(e.error || ""), kb: Number(e.kb) || 0 }, "error");
+    } else if (code === "print-slow") {
+      reportClientEvent("print", "print-slow", `Imprimir ${kind} en «${printer}» sigue sin terminar tras ${Number(e.waitedSec) || 12} s`, { kind, printer, mode, waitedSec: Number(e.waitedSec) || 12 }, "error");
+    } else if (code === "print-queue-stuck") {
+      const reasons = String(e.reasons || "");
+      reportClientEvent(
+        "print",
+        "print-queue-stuck",
+        `Cola de impresión con problemas en «${printer}»: ${reasons}`,
+        { printer, reasons, spooler: String(e.spooler || ""), status: String(e.status || ""), offline: e.offline === true, jobs: Number(e.jobs) || 0, oldestSec: Number(e.oldestSec) || 0, jobStatus: String(e.jobStatus || ""), port: String(e.port || ""), kind },
+        "error",
+      );
+      const now = Date.now();
+      if (now - __printQueueToastAt > 5 * 60 * 1000 && typeof toast === "function") {
+        __printQueueToastAt = now;
+        toast(`La impresora «${printer}» no responde bien (${String(e.jobs || 0)} trabajo(s) parado(s) en la cola de Windows). Si no sale el ticket: reinicia el servicio «Cola de impresión» o avisa a soporte.`, "warn", "Impresora");
+      }
+    }
+  } catch {
+    /* solo diagnostico */
+  }
+};
+
 // ===== Rastro de acceso y de cambios en Opciones (2026-11-09) =====
 // Para poder responder despues a "no me sale tal opcion": queda en el servidor (audit "client-other", codigos
 // "access-state" y "options-changed") quien estaba como administrador, con que usuario/agente y si el modo de

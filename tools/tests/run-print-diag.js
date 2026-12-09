@@ -1,0 +1,72 @@
+// run-print-diag.js -- rastro de impresion y chequeo de la cola de Windows (print_diag.js + enganches en main.js / renderer.js).
+// Sin impresora real ni red: prueba la clasificacion de documentos, la decision «hay problema en la cola» con casos de Windows reales
+// (servicio parado, sin conexion, trabajos atascados, un solo trabajo sin array...) y, en Windows, que el script de PowerShell se ejecuta
+// y devuelve JSON valido tanto para una cola que no existe como para una real.
+const fs = require("fs");
+const path = require("path");
+const { execFileSync } = require("child_process");
+const diag = require("../../print_diag");
+
+let ok = 0, bad = 0;
+function check(name, cond, extra) {
+  if (cond) { ok++; console.log(`[OK]   ${name}`); }
+  else { bad++; console.log(`[FAIL] ${name}${extra !== undefined ? " -> " + JSON.stringify(extra) : ""}`); }
+}
+
+// --- clasificacion
+check("resguardo de encargo", diag.classifyPrintKind("<div>RESGUARDO DE ENCARGO</div>") === "resguardo-encargo");
+check("justificante de anticipo", diag.classifyPrintKind("<b>JUSTIFICANTE DE ANTICIPO</b>") === "justificante-anticipo");
+check("justificante de devolucion", diag.classifyPrintKind("JUSTIFICANTE DE DEVOLUCIÓN") === "justificante-devolucion");
+check("cierre de caja", diag.classifyPrintKind("<h1>Cierre de caja</h1>") === "cierre-caja");
+check("comanda", diag.classifyPrintKind("<div>COMANDA mesa 4</div>") === "comanda");
+check("ticket normal por defecto", diag.classifyPrintKind("<div>Pan 1,20</div>") === "ticket");
+check("html vacio no rompe", diag.classifyPrintKind(undefined) === "ticket");
+
+// --- decision sobre la cola
+const okQueue = { spooler: "Running", printer: { Status: "Normal", WorkOffline: false, PortName: "USB001", DriverName: "EPSON" }, jobs: [] };
+check("cola sana: sin problema", diag.evaluateQueue(okQueue).problem === false);
+check("cola con un trabajo reciente imprimiendo: sin problema", diag.evaluateQueue({ ...okQueue, jobs: { Id: 3, S: "Printing", Age: 4 } }).problem === false);
+let v = diag.evaluateQueue({ ...okQueue, spooler: "Stopped" });
+check("servicio de impresion parado", v.problem && v.reasons.includes("servicio-de-impresion-stopped"), v);
+v = diag.evaluateQueue({ spooler: "Running", printer: null, jobs: [] });
+check("cola que no existe", v.problem && v.reasons.includes("cola-no-encontrada"), v);
+v = diag.evaluateQueue({ ...okQueue, printer: { ...okQueue.printer, WorkOffline: true } });
+check("impresora sin conexion", v.problem && v.reasons.includes("impresora-sin-conexion"), v);
+v = diag.evaluateQueue({ ...okQueue, printer: { ...okQueue.printer, Status: "PaperOut" } });
+check("estado de impresora raro (sin papel)", v.problem && v.reasons.some((r) => r.startsWith("estado-")), v);
+v = diag.evaluateQueue({ ...okQueue, jobs: [{ Id: 1, S: "Error, Printing", Age: 5 }] });
+check("trabajo con error", v.problem && v.reasons.includes("trabajos-con-error-1"), v);
+v = diag.evaluateQueue({ ...okQueue, jobs: [{ Id: 1, S: "Normal", Age: 200 }, { Id: 2, S: "Normal", Age: 100 }] });
+check("trabajos atascados mas de 60 s", v.problem && v.reasons.includes("trabajos-parados-2") && v.summary.oldestSec === 200, v);
+check("sin respuesta de PowerShell no se inventa un problema", diag.evaluateQueue(null).problem === false);
+
+// --- el script se arma con el nombre bien escapado
+const script = diag.buildQueueScript("BARRA 'ABAJO'");
+check("el nombre de la impresora se escapa (comillas simples)", script.includes("$n='BARRA ''ABAJO''';"));
+
+// --- PowerShell real (solo Windows)
+if (process.platform === "win32") {
+  const run = (name) => JSON.parse(execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", diag.buildQueueScript(name)], { encoding: "utf8", timeout: 20000 }).trim());
+  let r = run("ESTA IMPRESORA NO EXISTE 12345");
+  check("PowerShell: cola inexistente -> JSON con el servicio y sin impresora", typeof r.spooler === "string" && (!r.printer || !Object.keys(r.printer).length), r);
+  const ev = diag.evaluateQueue(r);
+  check("PowerShell: la decision marca la cola inexistente", ev.problem && (ev.reasons.includes("cola-no-encontrada") || ev.reasons.some((x) => x.startsWith("servicio-de-impresion"))), ev);
+  let real = "";
+  try { real = String(execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", "(Get-Printer | Select-Object -First 1).Name"], { encoding: "utf8", timeout: 20000 })).trim(); } catch {}
+  if (real) {
+    r = run(real);
+    check(`PowerShell: impresora real «${real}» -> JSON valido`, typeof r.spooler === "string" && r.printer && typeof r.printer.PortName === "string", r);
+  } else console.log("[INFO] este PC no tiene impresoras: se omite la prueba con una real");
+}
+
+// --- enganches
+const main = fs.readFileSync(path.join(__dirname, "..", "..", "main.js"), "utf8");
+const rend = fs.readFileSync(path.join(__dirname, "..", "..", "renderer.js"), "utf8");
+check("main: ticket:print pasa por el rastro", main.includes("return printTicketLogged(html, deviceName);"));
+check("main: aviso de trabajo lento a los 12 s", main.includes('code: "print-slow"') && main.includes("waitedSec: 12 }), 12000);"));
+check("main: la cola se consulta con el script de print_diag, a los 6 s y como mucho cada 45 s", main.includes("printDiag.buildQueueScript(key)") && main.includes("PRINT_QUEUE_CHECK_DELAY_MS = 6000") && main.includes("PRINT_QUEUE_CHECK_MIN_GAP_MS = 45000"));
+check("renderer: recibe el rastro y lo manda como avisos «print»", rend.includes("window.__tpvPrintLog = function (evt)") && rend.includes('"print-queue-stuck"') && rend.includes('"print-failed"'));
+check("renderer: el aviso a la cajera de cola atascada esta limitado a uno cada 5 min", rend.includes("now - __printQueueToastAt > 5 * 60 * 1000"));
+
+console.log(`\nRESULTADO: ${ok} OK, ${bad} FAIL`);
+process.exit(bad ? 1 : 0);

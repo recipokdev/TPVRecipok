@@ -143,6 +143,11 @@ const SUITES = [
     args: ["tools/tests/run-raster-print.js"], timeoutMs: 150000,
   },
   {
+    id: "diagnostico-impresion", area: B, level: "standard", title: "Rastro de impresión y chequeo de la cola de Windows",
+    what: "Comprueba que cada trabajo de impresión deja rastro en el servidor (enviado, fallido, lento) con el tipo de documento y sin datos de ventas, y que se detecta una cola de Windows con problemas: servicio de impresión parado, impresora sin conexión, trabajos atascados. Ejecuta de verdad la consulta de PowerShell.",
+    args: ["tools/tests/run-print-diag.js"], timeoutMs: 120000,
+  },
+  {
     id: "instalacion-nueva", area: B, level: "standard", title: "Instalación nueva: kiosco apagado y productos en automático",
     what: "Abre el TPV con un perfil nuevo y aislado (como una instalación recién hecha) y comprueba que el kiosco queda apagado (se ve la barra de tareas) y que los productos arrancan rellenando el ancho, y que esos valores no se pierden cuando las tareas de fondo escriben en la configuración. Caso real: una instalación nueva de Los_Remedios arrancó en kiosco. No toca la demo.",
     args: ["tools/tests/run-fresh-install.js"], timeoutMs: 120000,

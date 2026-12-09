@@ -1,0 +1,82 @@
+// print_diag.js -- diagnostico de impresion (9-dic-2026, confiteriaochoa: «le doy a imprimir y no sale nada»).
+// El TPV da un trabajo por bueno en cuanto Windows lo acepta, y no sabe si la impresora lo saco. Este modulo, sin datos de ventas:
+//  - clasifica QUE se imprime (resguardo, justificante, cierre, comanda...) mirando el HTML, para el rastro de «se pulso imprimir»;
+//  - arma la consulta a la cola de Windows (servicio, estado de la impresora, trabajos parados) y decide si hay problema.
+
+// Tipo de documento por palabras clave del propio HTML. Solo devuelve una etiqueta fija; nunca texto del ticket.
+function classifyPrintKind(html) {
+  const t = String(html || "").toUpperCase();
+  if (t.includes("RESGUARDO DE ENCARGO")) return "resguardo-encargo";
+  if (t.includes("JUSTIFICANTE DE ANTICIPO")) return "justificante-anticipo";
+  if (t.includes("JUSTIFICANTE DE DEVOLUCI")) return "justificante-devolucion";
+  if (t.includes("ENCARGOS DE HOY") || t.includes("ENCARGOS PARA")) return "hoja-encargos";
+  if (t.includes("CIERRE DE CAJA") || t.includes("CIERRE Z")) return "cierre-caja";
+  if (t.includes("COMANDA")) return "comanda";
+  if (t.includes("FACTURA")) return "factura";
+  if (t.includes("PRUEBA DE IMPRESORA") || t.includes("PRUEBA DE IMPRESI")) return "prueba";
+  return "ticket";
+}
+
+// Script de PowerShell (una sola linea de comando) que devuelve JSON: { spooler, printer, jobs }.
+function buildQueueScript(printerName) {
+  const n = String(printerName || "").replace(/'/g, "''");
+  return (
+    "$ErrorActionPreference='SilentlyContinue';" +
+    `$n='${n}';` +
+    "$sp=[string](Get-Service Spooler).Status;" +
+    "$p=Get-Printer -Name $n | Select-Object DriverName,PortName,@{n='Status';e={[string]$_.PrinterStatus}},WorkOffline;" +
+    "$j=@(Get-PrintJob -PrinterName $n | Select-Object Id,@{n='S';e={[string]$_.JobStatus}},@{n='Age';e={[int]((Get-Date)-$_.SubmittedTime).TotalSeconds}});" +
+    "ConvertTo-Json -Compress -Depth 4 -InputObject @{spooler=$sp;printer=$p;jobs=$j}"
+  );
+}
+
+const STUCK_AGE_SEC = 60; // un trabajo normal sale de la cola en pocos segundos; un cierre de caja largo en una termica lenta puede tardar casi un minuto
+const BAD_JOB_STATUS = /error|paus|offline|intervention|paper|blocked|deleting|restart/i;
+const OK_PRINTER_STATUS = /^(normal|idle|printing|0)$/i;
+
+// parsed = JSON de buildQueueScript (o null si no se pudo consultar). Devuelve { problem, reasons[], summary }.
+function evaluateQueue(parsed) {
+  if (!parsed || typeof parsed !== "object") return { problem: false, reasons: [], summary: { checked: false } };
+  const reasons = [];
+  const spooler = String(parsed.spooler || "");
+  let printer = parsed.printer;
+  if (Array.isArray(printer)) printer = printer[0];
+  // Si la cola no existe, Select-Object de $null da «{}» (objeto vacio), no null: se trata como no encontrada.
+  if (printer && typeof printer === "object" && !Object.keys(printer).length) printer = null;
+  let jobs = parsed.jobs;
+  if (jobs && !Array.isArray(jobs)) jobs = [jobs];
+  jobs = (jobs || []).filter((j) => j && typeof j === "object");
+
+  if (spooler && !/^running$/i.test(spooler)) reasons.push(`servicio-de-impresion-${spooler.toLowerCase()}`);
+  else if (!spooler) reasons.push("servicio-de-impresion-no-consultable");
+  if (!printer) {
+    if (/^running$/i.test(spooler)) reasons.push("cola-no-encontrada");
+  } else {
+    if (printer.WorkOffline === true) reasons.push("impresora-sin-conexion");
+    const st = String(printer.Status || "");
+    if (st && !OK_PRINTER_STATUS.test(st)) reasons.push(`estado-${st.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`);
+  }
+  const badJobs = jobs.filter((j) => BAD_JOB_STATUS.test(String(j.S || "")));
+  if (badJobs.length) reasons.push(`trabajos-con-error-${badJobs.length}`);
+  const oldest = jobs.reduce((m, j) => Math.max(m, Number(j.Age) || 0), 0);
+  const stuck = jobs.filter((j) => (Number(j.Age) || 0) > STUCK_AGE_SEC);
+  if (stuck.length && !badJobs.length) reasons.push(`trabajos-parados-${stuck.length}`);
+
+  return {
+    problem: reasons.length > 0,
+    reasons,
+    summary: {
+      checked: true,
+      spooler,
+      status: String(printer?.Status || ""),
+      offline: printer?.WorkOffline === true,
+      port: String(printer?.PortName || ""),
+      driver: String(printer?.DriverName || ""),
+      jobs: jobs.length,
+      oldestSec: oldest,
+      jobStatus: String(jobs[0]?.S || ""),
+    },
+  };
+}
+
+module.exports = { classifyPrintKind, buildQueueScript, evaluateQueue, STUCK_AGE_SEC };
