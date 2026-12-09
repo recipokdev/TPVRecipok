@@ -601,12 +601,12 @@
                   <input data-csx-field="nombre" type="text" autocomplete="off" />
                 </div>
 
-                <div class="csx-field">
+                <div class="csx-field" data-csx-extra="1">
                   <label>Razón social</label>
                   <input data-csx-field="razonsocial" type="text" autocomplete="off" />
                 </div>
 
-                <div class="csx-field">
+                <div class="csx-field" data-csx-extra="1">
                   <label>Tipo</label>
                   <select data-csx-field="personafisica">
                     <option value="1">Persona física</option>
@@ -614,7 +614,7 @@
                   </select>
                 </div>
 
-                <div class="csx-field">
+                <div class="csx-field" data-csx-extra="1">
                   <label>Id. fiscal</label>
                   <select data-csx-field="tipoidfiscal">
                     <option value="NIF">NIF</option>
@@ -624,42 +624,42 @@
                   </select>
                 </div>
 
-                <div class="csx-field">
+                <div class="csx-field" data-csx-extra="1">
                   <label>Núm. fiscal</label>
                   <input data-csx-field="cifnif" type="text" autocomplete="off" />
                 </div>
 
-                <div class="csx-field">
+                <div class="csx-field" data-csx-extra="1">
                   <label>CIF</label>
                   <input data-csx-field="cif" type="text" autocomplete="off" />
                 </div>
 
-                <div class="csx-field csx-field-full">
+                <div class="csx-field csx-field-full" data-csx-extra="1">
                   <label>Dirección</label>
                   <input data-csx-field="direccion" type="text" autocomplete="off" />
                 </div>
 
-                <div class="csx-field">
+                <div class="csx-field" data-csx-extra="1">
                   <label>Apartado</label>
                   <input data-csx-field="apartado" type="text" autocomplete="off" />
                 </div>
 
-                <div class="csx-field">
+                <div class="csx-field" data-csx-extra="1">
                   <label>Código postal</label>
                   <input data-csx-field="codpostal" type="text" autocomplete="off" />
                 </div>
 
-                <div class="csx-field">
+                <div class="csx-field" data-csx-extra="1">
                   <label>Ciudad</label>
                   <input data-csx-field="ciudad" type="text" autocomplete="off" />
                 </div>
 
-                <div class="csx-field">
+                <div class="csx-field" data-csx-extra="1">
                   <label>Provincia</label>
                   <input data-csx-field="provincia" type="text" autocomplete="off" />
                 </div>
 
-                <div class="csx-field">
+                <div class="csx-field" data-csx-extra="1">
                   <label>País</label>
                   <input data-csx-field="pais" type="text" autocomplete="off" value="España" />
                 </div>
@@ -669,7 +669,7 @@
                   <input data-csx-field="telefono1" type="text" autocomplete="off" />
                 </div>
 
-                <div class="csx-field csx-field-full">
+                <div class="csx-field csx-field-full" data-csx-extra="1">
                   <label>Email</label>
                   <input data-csx-field="email" type="email" autocomplete="off" />
                 </div>
@@ -685,6 +685,7 @@
           </div>
 
           <div class="csx-create-actions">
+            <button class="csx-btn csx-btn-secondary csx-more-btn" type="button" data-csx-toggle-more="1">Más datos</button>
             <button class="csx-btn csx-btn-secondary" type="button" data-csx-close-create="1">Cancelar</button>
             <button class="csx-btn csx-btn-primary" type="button" data-csx-save-create="1">Guardar</button>
           </div>
@@ -736,6 +737,7 @@
         ".csx-create-head .csx-title",
       );
       this._els.saveNewBtn = overlay.querySelector("[data-csx-save-create]");
+      this._els.moreBtn = overlay.querySelector("[data-csx-toggle-more]");
       this._els.createError = overlay.querySelector("[data-csx-create-error]");
       this._els.keyboard = overlay.querySelector("[data-csx-keyboard]");
 
@@ -783,6 +785,13 @@
         } else {
           this._activeInput = this._els.search;
         }
+      });
+
+      // Alta rapida: al crear solo se piden Nombre y Telefono (FacturaScripts acepta el cliente con el NIF vacio, ver
+      // _buildCreatePayload); «Mas datos» despliega el resto de campos.
+      this._els.moreBtn?.addEventListener("click", () => {
+        const quick = !this._els.createForm.classList.contains("csx-quick");
+        this._setQuickCreate(quick);
       });
 
       this._els.saveNewBtn.addEventListener("click", () => {
@@ -846,6 +855,9 @@
           : "Guardar";
       }
 
+      this._setQuickCreate(!isEdit);
+      if (this._els.moreBtn) this._els.moreBtn.hidden = isEdit;
+
       const first = this._els.createForm.querySelector(
         '[data-csx-field="nombre"]',
       );
@@ -853,6 +865,11 @@
         first.focus();
         this._activeInput = first;
       }
+    },
+
+    _setQuickCreate(quick) {
+      this._els.createForm.classList.toggle("csx-quick", !!quick);
+      if (this._els.moreBtn) this._els.moreBtn.textContent = quick ? "Más datos" : "Menos datos";
     },
 
     _showTrashMode() {

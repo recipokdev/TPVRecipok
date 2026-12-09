@@ -1357,6 +1357,14 @@
       `</div>` +
       `<div class="enc-res-code">${order.orderLabel ? "Nº de encargo" : "Código"} ${escapeHtml(orderNo(order))}${order.fsCodigo ? " · Pedido " + escapeHtml(order.fsCodigo) : ""}</div>`;
     $("encResVoucherBtn").classList.toggle("hidden", !(order.collected > 0));
+    // Tras editar un encargo y subir el total: ofrece cobrar ya la diferencia (con la forma de pago a elegir) en vez de dejarla para la recogida.
+    const diffCents = Math.round(Number(ctx?.diffCents) || 0);
+    const showDiff = diffCents > 0 && order.status === "pendiente" && order.pending > 0;
+    $("encResDiffBox")?.classList.toggle("hidden", !showDiff);
+    if (showDiff) {
+      $("encResDiffText").textContent = `El encargo ha subido ${fmtMoney(diffCents / 100)}. Falta por cobrar ${fmtMoney(order.pending)}.`;
+      $("encResDiffBtn").dataset.cents = String(Math.min(diffCents, toCents(order.pending)));
+    }
     $("encargoResultOverlay").classList.remove("hidden");
     lockAppUI();
   }
@@ -1424,6 +1432,25 @@
       return false;
     }
     return true;
+  }
+
+  // Boton de imprimir: mientras el trabajo esta en marcha se queda inutilizable y pone «Imprimiendo…». La impresion es silenciosa y los
+  // trabajos se mandan de uno en uno con una pausa, asi que sin esto parece que no ha pasado nada, se vuelve a pulsar y salen copias de mas.
+  const PRINT_BUSY_MIN_MS = 1500;
+  async function printBusy(btnId, job) {
+    const btn = $(btnId);
+    if (!btn || btn.dataset.printBusy === "1") return;
+    const before = btn.innerHTML;
+    btn.dataset.printBusy = "1";
+    btn.disabled = true;
+    btn.textContent = "Imprimiendo…";
+    try {
+      await Promise.all([Promise.resolve().then(job).catch(() => {}), new Promise((r) => setTimeout(r, PRINT_BUSY_MIN_MS))]);
+    } finally {
+      btn.innerHTML = before;
+      btn.disabled = false;
+      delete btn.dataset.printBusy;
+    }
   }
 
   // Resguardo del encargo: lo que se entrega al cliente. Lleva bien visible el día y la hora de recogida.
@@ -1748,8 +1775,15 @@
     });
 
     $("encResCloseBtn")?.addEventListener("click", () => closeResult());
-    $("encResReceiptBtn")?.addEventListener("click", () => lastResult && printReceipt(lastResult.order, lastResult.ctx));
-    $("encResVoucherBtn")?.addEventListener("click", () => lastResult && printAdvanceVoucher(lastResult.order, lastResult.ctx));
+    $("encResDiffBtn")?.addEventListener("click", () => {
+      const order = lastResult?.order;
+      const cents = Number($("encResDiffBtn").dataset.cents) || 0;
+      if (!order) return;
+      closeResult();
+      openAdvanceDialog(order, { amountCents: cents }).catch(() => {});
+    });
+    $("encResReceiptBtn")?.addEventListener("click", () => lastResult && printBusy("encResReceiptBtn", () => printReceipt(lastResult.order, lastResult.ctx)));
+    $("encResVoucherBtn")?.addEventListener("click", () => lastResult && printBusy("encResVoucherBtn", () => printAdvanceVoucher(lastResult.order, lastResult.ctx)));
 
     window.addEventListener("keydown", (e) => {
       if (e.key === "Escape" && wiz.open && !wiz.saving && $("qwertyOverlay")?.classList.contains("hidden") !== false) closeWizard();
@@ -1758,7 +1792,7 @@
 
   // ------------------------------------------------------------------ otro anticipo
 
-  async function openAdvanceDialog(order) {
+  async function openAdvanceDialog(order, opts = {}) {
     if (!order || order.status !== "pendiente") return;
     if (typeof TPV_STATE !== "undefined" && TPV_STATE?.offline) {
       toast("Encargos necesita conexión con el servidor.", "warn", "Encargos");
@@ -1816,6 +1850,7 @@
     lockAppUI();
     renderWizard();
     if (fullOnly) setAmountFromCents(toCents(wizRemaining()));
+    else if (opts.amountCents > 0) setAmountFromCents(Math.min(opts.amountCents, toCents(wizRemaining())));
   }
 
   async function saveAdvance() {
@@ -2531,7 +2566,7 @@
       closeList();
       openWizard();
     });
-    $("encListPrintBtn")?.addEventListener("click", () => printTodayList());
+    $("encListPrintBtn")?.addEventListener("click", () => printBusy("encListPrintBtn", () => printTodayList()));
 
     $("encDetCloseBtn")?.addEventListener("click", () => closeDetail());
     $("encDetCloseBtn2")?.addEventListener("click", () => closeDetail());
@@ -2540,11 +2575,11 @@
     $("encDetCloseUnclaimedBtn")?.addEventListener("click", () => closeUnclaimedFlow());
     $("encDetCancelBtn")?.addEventListener("click", () => cancelOrderFlow());
     $("encDetDestBtn")?.addEventListener("click", () => changeDestinationFlow());
-    $("encDetReceiptBtn")?.addEventListener("click", () => detail.order && printReceipt(detail.order));
-    $("encDetRefundBtn")?.addEventListener("click", () => detail.order && printRefundVoucher(detail.order));
+    $("encDetReceiptBtn")?.addEventListener("click", () => detail.order && printBusy("encDetReceiptBtn", () => printReceipt(detail.order)));
+    $("encDetRefundBtn")?.addEventListener("click", () => detail.order && printBusy("encDetRefundBtn", () => printRefundVoucher(detail.order)));
     $("encDetEmailBtn")?.addEventListener("click", () => emailReceiptFlow(detail.order));
     $("encResEmailBtn")?.addEventListener("click", () => lastResult && emailReceiptFlow(lastResult.order));
-    $("encDetVoucherBtn")?.addEventListener("click", () => detail.order && printAdvanceVoucher(detail.order, {}));
+    $("encDetVoucherBtn")?.addEventListener("click", () => detail.order && printBusy("encDetVoucherBtn", () => printAdvanceVoucher(detail.order, {})));
   }
 
   // ------------------------------------------------------------------ recoger y cobrar el resto
@@ -3806,6 +3841,7 @@
   // Después de guardar: el pedido anterior se cancela (libera su reserva), el nuevo recibe el texto con el dinero, se
   // reimprime el resguardo marcado «MODIFICADO» y se vacía el carrito.
   async function onEdited(order, oldIdpedido) {
+    const prevTotal = Number(edit.total) || 0;
     closeWizard({ keepOrphanCheck: true });
     edit.active = false;
     await persistEdit();
@@ -3830,7 +3866,7 @@
     }
     syncFsObservaciones(order).catch(() => {});
 
-    const ctx = { cents: 0, modified: true };
+    const ctx = { cents: 0, modified: true, diffCents: Math.round((Number(order.total) - prevTotal) * 100) };
     showResult(order, ctx, "Encargo modificado ✓");
     if (isAutoPrintEnabled()) await printReceipt(order, ctx).catch(() => {});
   }

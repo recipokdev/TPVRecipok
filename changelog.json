@@ -6,6 +6,9 @@
       "date": "",
       "title": "",
       "changes": [
+        "MEJORA: Encargos: al guardar un encargo editado cuyo total ha subido, la pantalla de resultado ofrece «Cobrar la diferencia»: abre el cobro de otro anticipo con el importe ya puesto y la forma de pago a elegir. Antes la diferencia quedaba pendiente y había que acordarse de cobrarla desde el detalle o al recoger.",
+        "NUEVO: crear un cliente es ahora rápido: el botón «+» del cliente pide solo el nombre y el teléfono (FacturaScripts lo guarda así, con el NIF vacío) y un botón «Más datos» despliega el resto de campos (NIF, dirección, email...). Al editar un cliente se ven todos como siempre.",
+        "MEJORA: los botones de imprimir de Encargos (resguardo, justificante, justificante de devolución y hoja del día) se quedan apagados con el texto «Imprimiendo…» mientras el trabajo está en marcha, así ya no salen copias de más por volver a pulsar cuando la impresora tarda.",
         "MEJORA: Encargos: en el resguardo, la lista y el correo de cada encargo salen ahora el nombre y la descripción del producto (como en el ticket), no solo el nombre, que en muchas tiendas es un número de referencia. Vale también para los encargos ya hechos.",
         "NUEVO: Encargos: se puede poner (y cambiar mientras no se recoja) el número de encargo que usa cada tienda, en «Nº de encargo» al crearlo o en «Editar datos». Sale en el resguardo, los justificantes y el correo, y se puede buscar por él. No puede repetirse entre encargos pendientes. El código automático sigue por debajo, sin cambios.",
         "NUEVO: Encargos: se puede cambiar la forma de pago de un anticipo ya cobrado (mientras el encargo no se recoja y su caja siga abierta; el importe no cambia, solo cómo cuenta en el cierre) y dejar elegida la forma de pago del resto, que sale marcada al recogerlo. Necesita la actualización del servidor de Encargos.",

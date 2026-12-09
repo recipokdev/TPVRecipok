@@ -3662,6 +3662,19 @@ body.encargo-editing #payCashBtn {
   padding: 3px 0;
   border-bottom: 1px dashed #e5e7eb;
 }
+.enc-res-diff {
+  margin: 10px 0 4px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #fff7e0;
+  border: 1px solid #f0c24b;
+  text-align: center;
+  font-weight: 600;
+}
+.enc-res-diff #encResDiffBtn {
+  margin: 8px auto 0;
+}
+
 .enc-mini-btn {
   margin-left: 6px;
   padding: 3px 9px;

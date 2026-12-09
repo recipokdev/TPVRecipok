@@ -105,7 +105,22 @@ async function findMainWindow(electronApp) {
     await win.waitForTimeout(300);
     const uiTestName = `ZZZ-PAPELERA-UI-${Date.now()}`;
     await win.fill('[data-csx-field="nombre"]', uiTestName);
-    await win.fill('[data-csx-field="razonsocial"]', uiTestName);
+    // Alta rapida (9-dic-2026): al crear solo se ven Nombre y Telefono; el resto sale con «Mas datos».
+    const quickVisible = await win.evaluate(() =>
+      Array.from(document.querySelectorAll(".csx-create-form [data-csx-field]"))
+        .filter((el) => el.offsetParent !== null)
+        .map((el) => el.getAttribute("data-csx-field")),
+    );
+    if (quickVisible.join(",") === "nombre,telefono1") ok("Crear cliente: solo se piden Nombre y Telefono");
+    else fail(`Crear cliente: campos visibles inesperados: ${quickVisible.join(",")}`);
+    await win.fill('[data-csx-field="telefono1"]', "600123456");
+    await win.click("[data-csx-toggle-more]");
+    const moreVisible = await win.evaluate(
+      () => document.querySelectorAll(".csx-create-form [data-csx-field]:not([hidden])").length && Array.from(document.querySelectorAll(".csx-create-form [data-csx-field]")).filter((el) => el.offsetParent !== null).length,
+    );
+    if (moreVisible > 5) ok(`«Mas datos» despliega el resto de campos (${moreVisible})`);
+    else fail(`«Mas datos» no despliega los campos (${moreVisible})`);
+    await win.click("[data-csx-toggle-more]");
     await win.click("[data-csx-save-create]");
     await win.waitForTimeout(2500);
 

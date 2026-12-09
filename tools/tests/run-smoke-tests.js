@@ -13235,7 +13235,7 @@ const encargosRefundJs = fs.readFileSync(path.join(__dirname, "..", "..", "js", 
 mustContain(encargosRefundJs, "async function printRefundVoucher(order, refunds) {", "Encargos tiene justificante de devolucion");
 mustContain(encargosRefundJs, "JUSTIFICANTE DE DEVOLUCIÓN", "El justificante de devolucion se titula como tal");
 mustContain(encargosRefundJs, "if (refunds.length && isAutoPrintEnabled()) printRefundVoucher(order, refunds).catch(() => {});", "Cancelar un encargo con devolucion imprime el justificante (con impresion automatica)");
-mustContain(encargosRefundJs, '$("encDetRefundBtn")?.addEventListener("click", () => detail.order && printRefundVoucher(detail.order));', "El detalle permite reimprimir el justificante de devolucion");
+mustContain(encargosRefundJs, '$("encDetRefundBtn")?.addEventListener("click", () => detail.order && printBusy("encDetRefundBtn", () => printRefundVoucher(detail.order)));', "El detalle permite reimprimir el justificante de devolucion");
 mustContain(index, 'id="encDetRefundBtn"', "El detalle del encargo tiene el boton de justificante de devolucion");
 
 // Encargos: cambiar el cliente de la factura al editar, y packs que reservan stock
@@ -13421,6 +13421,21 @@ mustContain(renderer, "ensureCajaRegisteredInFS(\"vigilante\").catch(() => {});"
 mustContain(renderer, "existing = await apiReadLastOpenCajaForTpv(idtpv);", "Antes de abrir una caja nueva se mira si este terminal ya tiene una abierta en FacturaScripts (no se duplica)");
 mustContain(renderer, "await getApiResourcesSet({ force: true }).catch(() => {});", "Antes de reintentar se refresca la lista de recursos de la API (tpvcajas pudo quedar apuntada como no disponible mientras fallaba)");
 
+// Alta rapida de cliente (nombre + telefono) y botones de imprimir de Encargos ocupados (9-dic-2026).
+{
+  const csJs = fs.readFileSync(path.join(__dirname, "..", "..", "js", "tpv", "ui", "customer_selector", "customer_selector.js"), "utf8");
+  const csCss = fs.readFileSync(path.join(__dirname, "..", "..", "js", "tpv", "ui", "customer_selector", "customer_selector.css"), "utf8");
+  const encBusy = fs.readFileSync(path.join(__dirname, "..", "..", "js", "tpv", "encargos.js"), "utf8");
+  mustContain(csJs, "this._setQuickCreate(!isEdit);", "Crear cliente es rapido (solo nombre y telefono); editar ensena todos los campos");
+  mustContain(csJs, 'data-csx-toggle-more="1"', "Hay boton «Mas datos» para desplegar el resto de campos al crear un cliente");
+  mustContain(csJs, 'const nif = cif || fiscalNumber || " ";', "FacturaScripts no guarda un cliente sin cifnif: se manda un espacio si va vacio (comprobado)");
+  mustContain(csCss, ".csx-create-form.csx-quick [data-csx-extra]", "El modo rapido oculta los campos extra");
+  mustContain(encBusy, "const prevTotal = Number(edit.total) || 0;", "Al editar un encargo se recuerda el total anterior para ofrecer cobrar la diferencia");
+  mustContain(encBusy, '$("encResDiffBtn")?.addEventListener("click"', "La pantalla de resultado tiene el boton «Cobrar la diferencia»");
+  mustContain(encBusy, "async function printBusy(btnId, job) {", "Los botones de imprimir de Encargos se quedan apagados mientras imprimen");
+  mustContain(encBusy, 'printBusy("encDetReceiptBtn"', "El boton Resguardo del detalle usa el estado ocupado");
+  mustContain(encBusy, 'printBusy("encResVoucherBtn"', "El boton Justificante del resultado usa el estado ocupado");
+}
 // Encargos: nombre + descripcion, numero de encargo propio y forma de pago (9-dic-2026).
 {
   const encNew = fs.readFileSync(path.join(__dirname, "..", "..", "js", "tpv", "encargos.js"), "utf8");

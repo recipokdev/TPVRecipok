@@ -157,7 +157,14 @@ async function launch(dirName, label) {
     await startEdit(a, N1); await addOne(a);
     const r2 = await saveEdit(a);
     check("E2 A guarda la edicion", r2.ok && /modificado/i.test(r2.title), r2.title + " " + r2.err);
-    await a.evaluate(() => document.getElementById("encResCloseBtn").click());
+    // Al subir el total, la pantalla de resultado ofrece cobrar la diferencia; el boton abre «Cobrar otro anticipo» con el importe puesto.
+    const diff2 = await a.evaluate(() => ({ visible: !document.getElementById("encResDiffBox").classList.contains("hidden"), text: document.getElementById("encResDiffText").textContent, cents: Number(document.getElementById("encResDiffBtn").dataset.cents || 0) }));
+    check("E2 al subir el total se ofrece cobrar la diferencia", diff2.visible && diff2.cents > 0 && /ha subido/i.test(diff2.text), JSON.stringify(diff2));
+    await a.evaluate(() => document.getElementById("encResDiffBtn").click()); await sleep(1500);
+    const adv2 = await a.evaluate(() => ({ wiz: !document.getElementById("encargoWizardOverlay").classList.contains("hidden"), title: document.getElementById("encWizTitle").textContent, amount: document.getElementById("encAmountDisplay").textContent }));
+    check("E2 el boton abre «Cobrar otro anticipo» con el importe de la diferencia", adv2.wiz && /otro anticipo/i.test(adv2.title) && String(adv2.amount).includes(String(diff2.cents / 100).replace(".", ",")), JSON.stringify(adv2).slice(0, 200));
+    await closeAll(a);
+    await a.evaluate(() => { const b = document.getElementById("encResCloseBtn"); if (b && b.offsetParent) b.click(); });
     await sleep(6000);
     const sE2 = await state(a, N1);
     check("E2 el servidor tiene el total nuevo, la version +1 y un pedido nuevo", sE2.total > sAdv.total && sE2.version === sAdv.version + 1 && sE2.fsIdpedido !== sAdv.fsIdpedido, JSON.stringify({ total: sE2.total, v: sE2.version, ped: sE2.fsIdpedido }));
