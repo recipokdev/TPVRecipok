@@ -13445,17 +13445,23 @@ mustContain(renderer, "await getApiResourcesSet({ force: true }).catch(() => {})
 // Encargos: nombre + descripcion, numero de encargo propio y forma de pago (9-dic-2026).
 {
   const encNew = fs.readFileSync(path.join(__dirname, "..", "..", "js", "tpv", "encargos.js"), "utf8");
-  const srvEnc = fs.readFileSync(path.join(__dirname, "..", "..", "paraPlesk", "tpv", "api", "lib", "customer_orders_db.php"), "utf8");
-  const srvDisp = fs.readFileSync(path.join(__dirname, "..", "..", "paraPlesk", "tpv", "api", "lib", "customer_orders.php"), "utf8");
+  // El espejo del servidor (paraPlesk) esta excluido de git: en la integracion continua no esta y solo se validan los textos del cliente.
+  const srvDir = path.join(__dirname, "..", "..", "paraPlesk", "tpv", "api", "lib");
+  const srvEnc = fs.existsSync(path.join(srvDir, "customer_orders_db.php")) ? fs.readFileSync(path.join(srvDir, "customer_orders_db.php"), "utf8") : null;
+  const srvDisp = fs.existsSync(path.join(srvDir, "customer_orders.php")) ? fs.readFileSync(path.join(srvDir, "customer_orders.php"), "utf8") : null;
   mustContain(encNew, "function encLineName(it) {", "Las lineas del encargo se guardan con nombre y descripcion (el nombre solo suele ser un numero de referencia)");
   mustContain(encNew, "const name = encLineName(it);", "wizLinesForSave usa el nombre con descripcion");
   mustContain(encNew, "function lineLabel(l) {", "Los encargos ya hechos tambien ensenan nombre y descripcion (se recompone desde la copia de la linea)");
   mustContain(encNew, 'orderLabel: $("encLabel").value.trim(),', "El numero de encargo propio se manda al servidor al crear y al editar");
   mustContain(encNew, "async function changePaymentFlow(opCode) {", "Se puede cambiar la forma de pago de un anticipo y la prevista para el resto");
-  mustContain(srvEnc, "function setCustomerOrderPaymentDb(array $config, array $in): array", "El servidor tiene la accion de cambiar la forma de pago");
-  mustContain(srvEnc, "'moveCajaClosed'", "Un anticipo de una caja ya cerrada no cambia de forma de pago (descuadraria el cierre)");
-  mustContain(srvEnc, "customerOrdersLabelTaken(", "El numero de encargo no se repite entre pendientes");
-  mustContain(srvDisp, "'set-customer-order-payment',", "La accion de forma de pago esta registrada en el despachador");
+  if (srvEnc) {
+    mustContain(srvEnc, "function setCustomerOrderPaymentDb(array $config, array $in): array", "El servidor tiene la accion de cambiar la forma de pago");
+    mustContain(srvEnc, "'moveCajaClosed'", "Un anticipo de una caja ya cerrada no cambia de forma de pago (descuadraria el cierre)");
+    mustContain(srvEnc, "customerOrdersLabelTaken(", "El numero de encargo no se repite entre pendientes");
+    mustContain(srvEnc, "'tpv_enc_day_'", "El numero por dia se asigna con un cerrojo por empresa (dos terminales no se llevan el mismo)");
+    mustContain(srvEnc, "'dayNo' => (int)($r['day_no'] ?? 0),", "El servidor devuelve el numero del dia de cada encargo");
+  }
+  if (srvDisp) mustContain(srvDisp, "'set-customer-order-payment',", "La accion de forma de pago esta registrada en el despachador");
   mustContain(fs.readFileSync(path.join(__dirname, "..", "..", "renderer.js"), "utf8"), "if (opts?.preselectCodpago && !isFreeTicket) {", "El modal de cobro admite una forma de pago preseleccionada");
 }
 
