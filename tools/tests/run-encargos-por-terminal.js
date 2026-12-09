@@ -434,6 +434,54 @@ const server = https.createServer({ key: fs.readFileSync(path.join(FIX, "mock-ap
     check("Al cambiar el día y la hora de recogida, el pedido de FacturaScripts se pone al día", oJ2 && oJ2.pickupAt !== oJ.pickupAt && pJ2.rkfechaentrega === rk(oJ2).f && pJ2.rkhoraentrega === rk(oJ2).h, { antes: oJ?.pickupAt, ahora: oJ2?.pickupAt, f: pJ2.rkfechaentrega, h: pJ2.rkhoraentrega, error: await win.evaluate(() => document.getElementById("encWizError").textContent) });
     await win.evaluate(() => { document.getElementById("encDetCloseBtn")?.click(); });
 
+    // ---- K) número de encargo propio y forma de pago (9-dic-2026)
+    await as(1);
+    await win.evaluate((id) => window.TPV_ENCARGOS.openDetail(id), idLocal);
+    await waitVis("encargoDetailOverlay");
+    await click("#encDetEditDataBtn");
+    await waitVis("encargoWizardOverlay");
+    await sleep(400);
+    const labelField = await win.evaluate(() => { const i = document.getElementById("encLabel"); return !!i && i.offsetParent !== null; });
+    check("El asistente de editar datos enseña el campo «Nº de encargo»", labelField);
+    await win.evaluate(() => { document.getElementById("encLabel").value = "1523"; });
+    await click("#encSaveNoAdvBtn");
+    for (let i = 0; i < 40 && (await vis("encargoWizardOverlay")); i++) await sleep(250);
+    const oK = await getOrder(idLocal);
+    check("El número de encargo puesto a mano se guarda y el código automático no cambia", oK.orderLabel === "1523" && /^ENC-/.test(String(oK.orderCode)), { label: oK.orderLabel, code: oK.orderCode });
+    await win.evaluate((id) => window.TPV_ENCARGOS.openDetail(id), idLocal);
+    await waitVis("encargoDetailOverlay");
+    const tagTxt = await win.evaluate(() => document.getElementById("encDetInfo").textContent);
+    check("El detalle enseña el número propio", /Nº de encargo 1523/.test(tagTxt), tagTxt.slice(0, 200));
+    // forma de pago prevista para el resto
+    const restBtn = await win.evaluate(() => !!document.querySelector("#encDetMoves [data-fix-rest]"));
+    check("Un encargo con algo por cobrar ofrece elegir la forma de pago del resto", restBtn);
+    await win.evaluate(() => document.querySelector("#encDetMoves [data-fix-rest]").click());
+    await waitVis("encargoDestOverlay");
+    const optsTxt = await win.evaluate(() => Array.from(document.querySelectorAll("#encDestList [data-cod]")).map((b) => b.dataset.cod));
+    check("La ventana ofrece las formas de pago y «Sin elegir»", optsTxt.length >= 2 && optsTxt.includes(""), optsTxt);
+    const pickCod = optsTxt.find((c) => c !== "");
+    await win.evaluate((c) => document.querySelector(`#encDestList [data-cod="${c}"]`).click(), pickCod);
+    let oK2 = null;
+    for (let i = 0; i < 20; i++) { oK2 = await getOrder(idLocal); if (oK2.restCodpago === pickCod) break; await sleep(250); }
+    check("La forma de pago del resto queda guardada en el servidor", oK2.restCodpago === pickCod, { want: pickCod, got: oK2.restCodpago });
+    await win.evaluate(() => { document.getElementById("encDetCloseBtn")?.click(); });
+    // corregir la forma de pago de un anticipo (caja abierta de este terminal)
+    await win.evaluate((id) => window.TPV_ENCARGOS.openDetail(id), idB);
+    await waitVis("encargoDetailOverlay");
+    const fixBtn = await win.evaluate(() => !!document.querySelector("#encDetMoves [data-fix-op]"));
+    check("Un anticipo cobrado en la caja abierta ofrece «Cambiar forma de pago»", fixBtn);
+    if (fixBtn) {
+      const before = (await getOrder(idB)).moves.find((m) => m.kind === "anticipo");
+      await win.evaluate(() => document.querySelector("#encDetMoves [data-fix-op]").click());
+      await waitVis("encargoDestOverlay");
+      const other = await win.evaluate((cur) => Array.from(document.querySelectorAll("#encDestList [data-cod]")).map((b) => b.dataset.cod).find((c) => c && c.toUpperCase() !== String(cur).toUpperCase()), before.codpago);
+      await win.evaluate((c) => document.querySelector(`#encDestList [data-cod="${c}"]`).click(), other);
+      let after = null;
+      for (let i = 0; i < 20; i++) { after = (await getOrder(idB)).moves.find((m) => m.kind === "anticipo"); if (after.codpago === other) break; await sleep(250); }
+      check("La forma de pago del anticipo cambia y el importe no", after.codpago === other && after.amount === before.amount, { before, after });
+    }
+    await win.evaluate(() => { document.getElementById("encDetCloseBtn")?.click(); });
+
     // ---- I) el servidor recibió quién es cada terminal
     check("Las llamadas de Encargos fueron al servidor local de la prueba", encCalls.length > 20 && encCalls.includes("POST set-customer-order-destination") && encCalls.includes("POST create-customer-order"), encCalls.length);
     check("El pedido de FacturaScripts del reenviado dice dónde se entrega", pedidos.some((p) => /Se entrega en: Sierpes 2 \(creado en Sierpes 1\)/.test(String(p.observaciones))), pedidos.map((p) => p.observaciones));

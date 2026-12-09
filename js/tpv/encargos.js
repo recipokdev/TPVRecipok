@@ -30,6 +30,7 @@
     restoreAt: 0,
     orderId: 0,
     orderCode: "",
+    orderLabel: "",
     version: 0,
     codcliente: "",
     customerName: "",
@@ -49,6 +50,37 @@
     } catch {
       return null;
     }
+  }
+
+  // Texto de una línea del encargo para sus documentos (resguardo, lista, email...): el nombre y, si lo hay y es distinto, la
+  // descripción, igual que en los tickets. Sin esto salía solo el nombre, que en muchas tiendas es un número de referencia
+  // y el cliente no sabía qué se le vendía (9-dic-2026).
+  function encLineName(it) {
+    const clean = (v) => {
+      const t = String(v ?? "").trim();
+      return !t || /^[-—\s]+$/.test(t) ? "" : t;
+    };
+    const primary = clean(it?.name) || clean(it?.descripcion) || clean(it?.referencia);
+    const second = clean(it?.secondaryName) || clean(it?.descripcion2);
+    if (primary && second && primary.localeCompare(second, "es", { sensitivity: "base" }) !== 0) return `${primary} - ${second}`;
+    return primary || second || "Producto";
+  }
+
+  // Nombre a enseñar de una línea YA guardada: si conserva la copia de la línea del carrito se recompone con nombre y
+  // descripción (así los encargos hechos antes también salen bien); si no, el nombre que se guardó.
+  function lineLabel(l) {
+    const cl = l?.cartLine;
+    if (cl && typeof cl === "object") {
+      const addons = Array.isArray(cl.addons) ? cl.addons.map((a) => String(a?.nombre || "").trim()).filter(Boolean) : [];
+      const n = encLineName(cl);
+      return addons.length ? `${n} (+${addons.join(", +")})` : n;
+    }
+    return String(l?.name || "").trim();
+  }
+
+  // Número de encargo que ve el cliente: el que se ha puesto a mano o, si no, el código que genera el TPV.
+  function orderNo(o) {
+    return String(o?.orderLabel || "").trim() || String(o?.orderCode || "").trim();
   }
 
   const $ = (id) => document.getElementById(id);
@@ -720,7 +752,8 @@
     const money = (n) => fmtMoney(n, { symbol: true });
     const pay = (c) => labels[String(c || "").trim()] || String(c || "").trim();
     const out = [];
-    out.push(`ENCARGO ${order.orderCode} · ${order.customerName}${order.customerPhone ? " · " + order.customerPhone : ""}`);
+    const lbl = String(order.orderLabel || "").trim();
+    out.push(`ENCARGO ${lbl ? `${lbl} (${order.orderCode})` : order.orderCode} · ${order.customerName}${order.customerPhone ? " · " + order.customerPhone : ""}`);
     out.push(`Recogida: ${pickupLabel(order.pickupAt)}`);
     if (isSentOrder(order)) out.push(`Se entrega en: ${destNameOf(order)} (creado en ${originNameOf(order)})`);
     if (order.notes) out.push(`Nota: ${order.notes}`);
@@ -810,7 +843,7 @@
     const out = visibleSnapshotLines().map((it) => {
       const pricing = getCartLinePricing(it);
       const addons = Array.isArray(it.addons) ? it.addons.map((a) => String(a?.nombre || "").trim()).filter(Boolean) : [];
-      const name = String(it.name || it.descripcion || it.referencia || "Producto").trim();
+      const name = encLineName(it);
       return {
         name: addons.length ? `${name} (+${addons.join(", +")})` : name,
         idproducto: Number(it.baseProductId || it.idproducto || it.id || 0) || 0,
@@ -897,6 +930,7 @@
       $("encName").value = ct.name;
       $("encPhone").value = ct.phone;
     }
+    $("encLabel").value = "";
     $("encNotes").value = "";
     $("encDayInput").value = "";
     $("encSumDetail").classList.add("hidden");
@@ -1013,7 +1047,7 @@
     $("encSumDetail").innerHTML = lines
       .map((it) => {
         const pr = getCartLinePricing(it);
-        return `<div class="enc-detail-row"><span>${escapeHtml(fmtQty(it.qty))} × ${escapeHtml(String(it.name || it.descripcion || ""))}</span><span>${escapeHtml(fmtMoney(pr.lineTotal))}</span></div>`;
+        return `<div class="enc-detail-row"><span>${escapeHtml(fmtQty(it.qty))} × ${escapeHtml(encLineName(it))}</span><span>${escapeHtml(fmtMoney(pr.lineTotal))}</span></div>`;
       })
       .join("");
     $("encCustomer").textContent = wiz.customerName;
@@ -1202,6 +1236,7 @@
       // 2) servidor: encargo + anticipo en una sola operación
       const body = {
         orderCode: wiz.orderCode,
+        orderLabel: $("encLabel").value.trim(),
         customerName: name,
         customerPhone: $("encPhone").value.trim(),
         notes: $("encNotes").value.trim(),
@@ -1320,7 +1355,7 @@
       `<div><small>Anticipo</small><strong>${escapeHtml(fmtMoney(order.collected))}</strong></div>` +
       `<div class="${order.pending > 0 ? "is-due" : "is-ok"}"><small>Falta</small><strong>${escapeHtml(fmtMoney(order.pending))}</strong></div>` +
       `</div>` +
-      `<div class="enc-res-code">Código ${escapeHtml(order.orderCode)}${order.fsCodigo ? " · Pedido " + escapeHtml(order.fsCodigo) : ""}</div>`;
+      `<div class="enc-res-code">${order.orderLabel ? "Nº de encargo" : "Código"} ${escapeHtml(orderNo(order))}${order.fsCodigo ? " · Pedido " + escapeHtml(order.fsCodigo) : ""}</div>`;
     $("encResVoucherBtn").classList.toggle("hidden", !(order.collected > 0));
     $("encargoResultOverlay").classList.remove("hidden");
     lockAppUI();
@@ -1395,14 +1430,14 @@
   async function printReceipt(order, ctx = {}) {
     const esc = escapeHtml;
     const lines = (Array.isArray(order.lines) ? order.lines : [])
-      .map((l) => `<div class="r"><span>${esc(fmtQty(l.qty))} x ${esc(l.name)}</span><span>${esc(fmtMoney(l.total))}</span></div>`)
+      .map((l) => `<div class="r"><span>${esc(fmtQty(l.qty))} x ${esc(lineLabel(l))}</span><span>${esc(fmtMoney(l.total))}</span></div>`)
       .join("");
     const modified = ctx.modified ? `<div class="box b">MODIFICADO (anula el resguardo anterior)</div>` : "";
     const html = ticketShell(
       companyHeaderHtml() +
         `<div class="sep"></div><div class="c b" style="font-size:14px">RESGUARDO DE ENCARGO</div>` +
         modified +
-        `<div class="s">Código: ${esc(order.orderCode)}</div>` +
+        `<div class="s">${order.orderLabel ? "Nº de encargo" : "Código"}: ${esc(orderNo(order))}</div>` +
         `<div class="s">Fecha: ${esc(formatDateTimeEs(order.createdAtMs))}</div>` +
         `<div class="pick"><div class="l">RECOGE</div><div class="v">${esc(pickupLabel(order.pickupAt).toUpperCase())}</div></div>` +
         (isSentOrder(order) ? `<div class="note"><div class="l">SE RECOGE EN</div><div class="v">${esc(destNameOf(order))}</div></div>` : "") +
@@ -1432,7 +1467,7 @@
       companyHeaderHtml() +
         `<div class="sep"></div><div class="c b" style="font-size:14px">JUSTIFICANTE DE ANTICIPO</div>` +
         `<div class="c s">No es una factura</div>` +
-        `<div class="s">Encargo: ${esc(order.orderCode)}</div>` +
+        `<div class="s">Encargo: ${esc(orderNo(order))}</div>` +
         `<div class="s">Fecha: ${esc(formatDateTimeEs(Date.now()))}</div>` +
         `<div>Cliente: <strong>${esc(order.customerName)}</strong></div>` +
         `<div class="sep"></div>` +
@@ -1472,7 +1507,7 @@
       companyHeaderHtml() +
         `<div class="sep"></div><div class="c b" style="font-size:14px">JUSTIFICANTE DE DEVOLUCIÓN</div>` +
         `<div class="c s">No es una factura</div>` +
-        `<div class="s">Encargo: ${esc(order.orderCode)} (cancelado)</div>` +
+        `<div class="s">Encargo: ${esc(orderNo(order))} (cancelado)</div>` +
         `<div class="s">Fecha: ${esc(formatDateTimeEs(Date.now()))}</div>` +
         `<div>Cliente: <strong>${esc(order.customerName)}</strong></div>` +
         `<div class="sep"></div>` +
@@ -1498,7 +1533,7 @@
     const rows = (Array.isArray(order.lines) ? order.lines : [])
       .map(
         (l) =>
-          `<tr><td>${esc(fmtQty(l.qty))}</td><td>${esc(l.name)}</td><td class="n">${esc(fmtMoney(l.unit))}</td><td class="n">${esc(fmtMoney(l.total))}</td></tr>`,
+          `<tr><td>${esc(fmtQty(l.qty))}</td><td>${esc(lineLabel(l))}</td><td class="n">${esc(fmtMoney(l.unit))}</td><td class="n">${esc(fmtMoney(l.total))}</td></tr>`,
       )
       .join("");
     const addr = [emp.direccion, `${emp.codpostal ? emp.codpostal + ", " : ""}${emp.ciudad || ""}`.trim(), emp.cifnif ? "CIF: " + emp.cifnif : ""]
@@ -1515,7 +1550,7 @@
       `.tot td{font-weight:700;border-bottom:none}.pend td{font-size:16px;font-weight:800}.foot{margin-top:18px;color:#6b7280;font-size:12px}` +
       `</style></head><body>` +
       `<div class="top"><div>${logo}<h1>${esc(emp.nombrecorto || emp.nombre || "")}</h1><div style="color:#6b7280;font-size:12px">${addr}</div></div>` +
-      `<div style="text-align:right"><strong>Código</strong><br>${esc(order.orderCode)}<br><span style="color:#6b7280;font-size:12px">${esc(formatDateTimeEs(order.createdAtMs))}</span></div></div>` +
+      `<div style="text-align:right"><strong>${order.orderLabel ? "Nº de encargo" : "Código"}</strong><br>${esc(orderNo(order))}<br><span style="color:#6b7280;font-size:12px">${esc(formatDateTimeEs(order.createdAtMs))}</span></div></div>` +
       `<div class="bar"><span>RESGUARDO DE ENCARGO</span><span>${esc(fmtMoney(order.total))}</span></div>` +
       `<div class="box"><div style="font-size:12px;letter-spacing:1px">RECOGE</div><div class="big">${esc(pickupLabel(order.pickupAt).toUpperCase())}</div></div>` +
       (isSentOrder(order) ? `<div style="margin-bottom:4px"><strong>Se recoge en:</strong> ${esc(destNameOf(order))}</div>` : "") +
@@ -1618,7 +1653,7 @@
         syncClearButtons();
       });
     });
-    ["encName", "encPhone"].forEach((id) => $(id)?.addEventListener("input", syncClearButtons));
+    ["encName", "encPhone", "encLabel"].forEach((id) => $(id)?.addEventListener("input", syncClearButtons));
     $("encUseNameBtn")?.addEventListener("click", () => {
       $("encName").value = (wiz.contact && wiz.contact.name) || "";
       syncClearButtons();
@@ -1633,7 +1668,7 @@
     }, 400);
 
     // Teclado en pantalla al tocar los campos de texto (si está activado en Opciones)
-    ["encName", "encPhone", "encNotes"].forEach((id) => {
+    ["encName", "encPhone", "encLabel", "encNotes"].forEach((id) => {
       $(id)?.addEventListener("click", () => openQwertyForInput($(id), "text"));
     });
 
@@ -1916,13 +1951,13 @@
   // Productos del encargo completos (sin recortar) y la nota aparte: en la lista cada fila crece lo que haga falta.
   function orderLinesHtml(o) {
     const lines = (Array.isArray(o.lines) ? o.lines : []).filter((l) => l && String(l.name || "").trim());
-    const chips = lines.map((l) => `<span class="enc-item-line">${escapeHtml(fmtQty(l.qty))} × ${escapeHtml(String(l.name).trim())}</span>`).join("");
+    const chips = lines.map((l) => `<span class="enc-item-line">${escapeHtml(fmtQty(l.qty))} × ${escapeHtml(lineLabel(l))}</span>`).join("");
     const note = o.notes ? `<div class="enc-item-note"><b>Nota</b> ${escapeHtml(String(o.notes).replace(/\s+/g, " "))}</div>` : "";
     return (chips ? `<div class="enc-item-lines">${chips}</div>` : "") + note;
   }
 
   function orderSummaryText(o) {
-    const names = (Array.isArray(o.lines) ? o.lines : []).map((l) => String(l.name || "").trim()).filter(Boolean);
+    const names = (Array.isArray(o.lines) ? o.lines : []).map((l) => lineLabel(l)).filter(Boolean);
     let txt = names.slice(0, 3).join(", ") + (names.length > 3 ? "…" : "");
     if (o.notes) txt += (txt ? " · " : "") + `«${o.notes.replace(/\s+/g, " ").slice(0, 40)}»`;
     return txt || "—";
@@ -2060,7 +2095,7 @@
       (invName && String(o.codcliente) !== String(currentTerminal?.codcliente || "1")
         ? `<span class="enc-det-tag is-invoice">Factura a nombre de: ${escapeHtml(invName)}</span>`
         : "") +
-      `<span class="enc-det-tag">Código ${escapeHtml(o.orderCode)}</span>` +
+      `<span class="enc-det-tag">${o.orderLabel ? "Nº de encargo" : "Código"} ${escapeHtml(orderNo(o))}</span>` +
       (o.fsCodigo ? `<span class="enc-det-tag">Pedido ${escapeHtml(o.fsCodigo)}</span>` : "") +
       (o.fsFacturaCodigo ? `<span class="enc-det-tag">Factura ${escapeHtml(o.fsFacturaCodigo)}</span>` : "") +
       `<span class="enc-det-tag">Creado por ${escapeHtml(o.createdBy || "—")} · ${escapeHtml(formatDateTimeEs(o.createdAtMs))}</span>` +
@@ -2068,16 +2103,23 @@
       notices.map((n) => `<div class="enc-det-notice">${n}</div>`).join("") +
       (o.notes ? `<div class="enc-det-notecard"><b>Nota</b><span>${escapeHtml(o.notes)}</span></div>` : "");
     $("encDetLines").innerHTML = (Array.isArray(o.lines) ? o.lines : [])
-      .map((l) => `<div class="enc-detail-row"><span>${escapeHtml(fmtQty(l.qty))} × ${escapeHtml(l.name)}</span><span>${escapeHtml(fmtMoney(l.total))}</span></div>`)
+      .map((l) => `<div class="enc-detail-row"><span>${escapeHtml(fmtQty(l.qty))} × ${escapeHtml(lineLabel(l))}</span><span>${escapeHtml(fmtMoney(l.total))}</span></div>`)
       .join("");
     const moves = (o.moves || [])
       .map((m) => {
         const label = m.kind === "anticipo" ? "Anticipo" : m.kind === "devolucion" ? "Devuelto" : "Cobrado al recoger";
         const sign = m.kind === "devolucion" ? "−" : "";
-        return `<div class="enc-detail-row"><span>${label} · ${escapeHtml(pay(m.codpago))} · ${escapeHtml(formatDateTimeEs(m.createdAtMs))}</span><span>${sign}${escapeHtml(fmtMoney(m.amount))}</span></div>`;
+        // La forma de pago de un anticipo solo se corrige mientras su caja sigue abierta (si no, descuadraría un cierre hecho).
+        const canFix = pend && m.kind === "anticipo" && cashSession?.open && String(m.cajaId || "") === String(getCajaIdSafe() || "");
+        const fix = canFix ? ` <button type="button" class="enc-mini-btn" data-fix-op="${escapeHtml(m.opCode)}">Cambiar forma de pago</button>` : "";
+        return `<div class="enc-detail-row"><span>${label} · ${escapeHtml(pay(m.codpago))} · ${escapeHtml(formatDateTimeEs(m.createdAtMs))}${fix}</span><span>${sign}${escapeHtml(fmtMoney(m.amount))}</span></div>`;
       })
       .join("");
-    $("encDetMoves").innerHTML = moves || `<div class="enc-detail-row"><span>Sin anticipo cobrado</span><span></span></div>`;
+    const restRow =
+      pend && o.pending > 0
+        ? `<div class="enc-detail-row"><span>Forma de pago prevista para el resto: <b>${escapeHtml(o.restCodpago ? pay(o.restCodpago) : "sin elegir")}</b> <button type="button" class="enc-mini-btn" data-fix-rest="1">${o.restCodpago ? "Cambiar" : "Elegir"}</button></span><span></span></div>`
+        : "";
+    $("encDetMoves").innerHTML = (moves || `<div class="enc-detail-row"><span>Sin anticipo cobrado</span><span></span></div>`) + restRow;
     $("encDetTotals").innerHTML =
       `<div class="enc-stat"><small>Total</small><strong>${escapeHtml(fmtMoney(o.total))}</strong></div>` +
       `<div class="enc-stat"><small>Cobrado a cuenta</small><strong>${escapeHtml(fmtMoney(o.collected))}</strong></div>` +
@@ -2095,6 +2137,119 @@
     $("encDetCancelBtn").classList.toggle("hidden", !(pend && cancelHere));
     $("encDetVoucherBtn").classList.toggle("hidden", !(o.collected > 0));
     $("encDetRefundBtn").classList.toggle("hidden", !(o.moves || []).some((m) => m.kind === "devolucion"));
+  }
+
+  // ------------------------------------------------------------------ forma de pago de un encargo
+
+  // Formas de pago activas, en orden (con la copia local mientras llegan las de verdad).
+  async function activeFormas() {
+    let list = [];
+    try {
+      const cached = loadPayMethodsCache();
+      list = Array.isArray(cached) && cached.length ? cached : await fetchFormasPagoActivas();
+    } catch {}
+    const out = (list || [])
+      .map((f) => ({ codpago: String(f.codpago || "").trim(), descripcion: String(f.descripcion || f.codpago || "").trim() }))
+      .filter((x) => x.codpago);
+    return out.length ? out : [{ codpago: "CONT", descripcion: "Efectivo" }];
+  }
+
+  // Ventana para elegir una forma de pago (reutiliza la de elegir terminal). Devuelve { codpago } o null si se cancela;
+  // con allowNone, «Sin elegir» devuelve { codpago: "" }.
+  async function pickPayment({ title = "", sub = "", currentCod = "", allowNone = false } = {}) {
+    const overlay = $("encargoDestOverlay");
+    if (!overlay) return null;
+    const formas = await activeFormas();
+    return new Promise((resolve) => {
+      $("encDestTitle").textContent = title || "Forma de pago";
+      $("encDestSub").textContent = sub || "";
+      $("encDestSub").classList.toggle("hidden", !sub);
+      const cur = String(currentCod || "").trim().toUpperCase();
+      $("encDestList").innerHTML =
+        formas
+          .map((f) => {
+            const on = cur && f.codpago.toUpperCase() === cur;
+            return `<button type="button" class="enc-dest-opt${on ? " is-on" : ""}" data-cod="${escapeHtml(f.codpago)}"><strong>${escapeHtml(f.descripcion)}</strong>${on ? "<small>elegida ahora</small>" : ""}</button>`;
+          })
+          .join("") +
+        (allowNone ? `<button type="button" class="enc-dest-opt${cur ? "" : " is-on"}" data-cod=""><strong>Sin elegir</strong><small>se escoge al recogerlo</small></button>` : "");
+      const wasLocked = document.body.classList.contains("modal-locked");
+      const done = (val) => {
+        overlay.classList.add("hidden");
+        $("encDestList").onclick = null;
+        $("encDestCancelBtn").onclick = null;
+        if (!wasLocked) unlockAppUI();
+        resolve(val);
+      };
+      $("encDestList").onclick = (e) => {
+        const b = e.target.closest("button[data-cod]");
+        if (b) done({ codpago: String(b.dataset.cod || "") });
+      };
+      $("encDestCancelBtn").onclick = () => done(null);
+      overlay.classList.remove("hidden");
+      if (!wasLocked) lockAppUI();
+    });
+  }
+
+  // Cambia la forma de pago de un anticipo ya cobrado (opCode) o la prevista para el resto (sin opCode).
+  async function changePaymentFlow(opCode) {
+    const o0 = detail.order;
+    if (!o0 || o0.status !== "pendiente") return;
+    if (typeof TPV_STATE !== "undefined" && TPV_STATE?.offline) return toast("Encargos necesita conexión con el servidor.", "warn", "Encargos");
+    let fresh;
+    try {
+      const r = await call("get-customer-order", { query: { orderId: String(o0.id) } });
+      if (!r.ok) throw new Error();
+      fresh = r.json.data;
+    } catch {
+      return toast("No se pudo abrir el encargo. Inténtalo de nuevo.", "warn", "Encargos");
+    }
+    detail.order = fresh;
+    if (fresh.status !== "pendiente") {
+      await renderDetail();
+      return toast("Este encargo ya no está pendiente.", "info", "Encargos");
+    }
+    if (fresh.lockSession && fresh.lockSession !== sessionId()) {
+      return showMessageModal("Se está atendiendo en otro dispositivo", "Este encargo se está recogiendo en otro terminal. Espera unos segundos y vuelve a intentarlo.");
+    }
+    const move = opCode ? (fresh.moves || []).find((m) => m.opCode === opCode && m.kind === "anticipo") : null;
+    if (opCode && !move) {
+      await renderDetail();
+      return toast("No se encuentra ese anticipo.", "warn", "Encargos");
+    }
+    const picked = await pickPayment(
+      move
+        ? { title: "Forma de pago del anticipo", sub: `Anticipo de ${fmtMoney(move.amount)}: ¿con qué se cobró en realidad? El importe no cambia, solo cómo cuenta en la caja.`, currentCod: move.codpago }
+        : { title: "Forma de pago del resto", sub: "Saldrá ya marcada al recoger el encargo (se podrá cambiar en ese momento).", currentCod: fresh.restCodpago, allowNone: true },
+    );
+    if (!picked) return;
+    if (move && picked.codpago.toUpperCase() === String(move.codpago || "").toUpperCase()) return;
+    let r;
+    try {
+      r = await postWithRetry("set-customer-order-payment", {
+        orderId: fresh.id,
+        expectedVersion: fresh.version,
+        opCode: move ? move.opCode : "",
+        codpago: picked.codpago,
+        cajaId: cashSession?.open ? String(getCajaIdSafe() || "") : "",
+        userName: wizAgentName(),
+        terminalId: String(currentTerminal?.id || ""),
+        sessionId: sessionId(),
+      });
+    } catch {
+      return toast("Sin conexión con el servidor. No se ha cambiado nada.", "warn", "Encargos");
+    }
+    if (r.status === 412) {
+      if (r.json?.data) detail.order = r.json.data;
+      await renderDetail();
+      return toast("Mientras tanto otro terminal modificó este encargo. Revísalo y vuelve a intentarlo.", "warn", "Encargos");
+    }
+    if (r.status === 423) return toast("Este encargo se está atendiendo en otro dispositivo. Espera unos segundos.", "warn", "Encargos");
+    if (!r.ok) return showMessageModal("No se pudo cambiar la forma de pago", r.json?.error || `El servidor no aceptó el cambio (HTTP ${r.status}).`);
+    detail.order = r.json.data;
+    await renderDetail();
+    if (move) syncFsObservaciones(r.json.data).catch(() => {});
+    if (list.open) loadList().catch(() => {});
   }
 
   // ------------------------------------------------------------------ cambiar el terminal que entrega
@@ -2306,7 +2461,7 @@
         const late = String(o.pickupAt).slice(0, 10) < today;
         const items = (Array.isArray(o.lines) ? o.lines : [])
           .filter((l) => l && String(l.name || "").trim())
-          .map((l) => `<div class="w-line">${esc(fmtQty(l.qty))} x ${esc(String(l.name).trim())}</div>`)
+          .map((l) => `<div class="w-line">${esc(fmtQty(l.qty))} x ${esc(lineLabel(l))}</div>`)
           .join("");
         return (
           `<div class="sep"></div>` +
@@ -2487,13 +2642,13 @@
     window.__POSTPAY_PENDING__ = null;
   }
 
-  async function payRestWithModal(amount) {
+  async function payRestWithModal(amount, codpago = "") {
     const overlay = $("payOverlay");
     const title = overlay?.querySelector(".pay-header h2");
     document.body.classList.add("pay-encargo-mode");
     if (title) title.textContent = "Cobrar el resto del encargo";
     try {
-      return await openPayModal(amount);
+      return await openPayModal(amount, codpago ? { preselectCodpago: codpago } : {});
     } finally {
       document.body.classList.remove("pay-encargo-mode");
       if (title) title.textContent = "Cobrar";
@@ -2580,7 +2735,7 @@
       if (resumed) {
         toast("Se continúa una recogida anterior que se quedó a medias.", "info", "Encargos");
       } else if (pending > 0) {
-        payResult = await payRestWithModal(pending);
+        payResult = await payRestWithModal(pending, String(order.restCodpago || "").trim());
         payModalShown = true;
         if (!payResult) {
           await unlock();
@@ -3260,7 +3415,7 @@
       EDIT_CFG_KEY,
       edit.active
         ? {
-            orderId: edit.orderId, orderCode: edit.orderCode, version: edit.version, codcliente: edit.codcliente,
+            orderId: edit.orderId, orderCode: edit.orderCode, orderLabel: edit.orderLabel, version: edit.version, codcliente: edit.codcliente,
             customerName: edit.customerName, customerPhone: edit.customerPhone, notes: edit.notes, pickupAt: edit.pickupAt,
             fsIdpedido: edit.fsIdpedido, collected: edit.collected, total: edit.total, label: edit.label,
           }
@@ -3275,7 +3430,7 @@
     if (banner) banner.classList.toggle("hidden", !on);
     if (on) {
       $("encEditBannerTitle").textContent = `Editando el encargo de ${edit.customerName}`;
-      $("encEditBannerSub").textContent = `${edit.orderCode} · antes ${fmtMoney(edit.total)} · ya cobrado ${fmtMoney(edit.collected)}`;
+      $("encEditBannerSub").textContent = `${edit.orderLabel || edit.orderCode} · antes ${fmtMoney(edit.total)} · ya cobrado ${fmtMoney(edit.collected)}`;
     }
     refreshPassButton();
   }
@@ -3330,6 +3485,7 @@
       pendingRestore: null,
       orderId: fresh.id,
       orderCode: fresh.orderCode,
+      orderLabel: fresh.orderLabel || "",
       version: fresh.version,
       codcliente: fresh.codcliente,
       customerName: fresh.customerName,
@@ -3394,6 +3550,7 @@
     wiz.time = t || "12:00";
     $("encName").value = fresh.customerName || "";
     $("encPhone").value = fresh.customerPhone || "";
+    $("encLabel").value = fresh.orderLabel || "";
     $("encNotes").value = fresh.notes || "";
     $("encDayInput").value = wiz.day === "custom" ? d : "";
     $("encDayInput").classList.toggle("hidden", wiz.day !== "custom");
@@ -3424,6 +3581,7 @@
         r = await postWithRetry("update-customer-order", {
           orderId: wiz.order.id,
           expectedVersion: wiz.order.version,
+          orderLabel: $("encLabel").value.trim(),
           customerName: name,
           customerPhone: phone,
           notes,
@@ -3543,6 +3701,7 @@
     wiz.time = t || "12:00";
     $("encName").value = edit.customerName;
     $("encPhone").value = edit.customerPhone;
+    $("encLabel").value = edit.orderLabel || "";
     wiz.contact = customerContact(wiz.codcliente);
     if (wiz.codcliente !== String(edit.codcliente)) {
       // se cambio de cliente: su nombre y telefono pasan al encargo
@@ -3603,6 +3762,7 @@
         r = await postWithRetry("update-customer-order", {
           orderId: edit.orderId,
           expectedVersion: edit.version,
+          orderLabel: $("encLabel").value.trim(),
           customerName: name,
           customerPhone: phone,
           notes,
@@ -3681,6 +3841,11 @@
     editBound = true;
     $("encDetEditBtn")?.addEventListener("click", () => startEdit());
     $("encDetEditDataBtn")?.addEventListener("click", () => openDataEditor());
+    $("encDetMoves")?.addEventListener("click", (e) => {
+      const fix = e.target.closest?.("[data-fix-op]");
+      if (fix) return changePaymentFlow(String(fix.dataset.fixOp || ""));
+      if (e.target.closest?.("[data-fix-rest]")) return changePaymentFlow("");
+    });
     $("encEditSaveBtn")?.addEventListener("click", () => openEditWizard());
     $("encEditDiscardBtn")?.addEventListener("click", () => discardEdit());
   }

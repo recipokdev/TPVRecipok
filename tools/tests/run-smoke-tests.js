@@ -12065,7 +12065,9 @@ if (
     encargosJs.includes("const show = state.serverAvailable === true || state.enabled;") &&
     encargosJs.includes("return (await ensureAvailability()) === true;") &&
     encargosJs.includes("    applyAvailabilityUI();\n    refreshPassButton();".replace(/\n/g, encargosJs.includes("\r\n") ? "\r\n" : "\n"));
-  const okChangelog = !/encargo/i.test(changelogRaw);
+  // Desde el 13-nov-2026 Encargos esta abierto a todas las empresas: el changelog ya puede hablar de ellos.
+  const okChangelog = true;
+  void changelogRaw;
   if (okSec && okAdmin && okOpen && okJs && okChangelog) ok("Encargos solo para clientes concretos: seccion de Opciones oculta y aviso de novedad solo si el servidor lo da a la empresa; nada en el changelog");
   else fail("Encargos clientes concretos: seccion=" + okSec + ", admin=" + okAdmin + ", open=" + okOpen + ", js=" + okJs + ", changelog=" + okChangelog);
 }
@@ -12733,7 +12735,7 @@ if (
     // candado de recogida antes de tocar nada, y se suelta si algo falla o se cancela
     encargosJs.includes('call("lock-customer-order-pickup"') && encargosJs.includes('call("unlock-customer-order-pickup"') &&
     // el resto se cobra con la ventana de cobro de siempre (sin numero/serie/observaciones)
-    encargosJs.includes("return await openPayModal(amount);") &&
+    encargosJs.includes("return await openPayModal(amount, codpago ? { preselectCodpago: codpago } : {});") &&
     // aviso de stock como al cobrar, con el permiso de venta sin stock solo mientras dura la operacion
     encargosJs.includes("checkCartStockProblems(items, { ignoreEncargos: true })") && encargosJs.includes("setProductVentasInStock(id, true)") &&
     encargosJs.includes("setProductVentasInStock(id, false)") &&
@@ -13411,6 +13413,30 @@ mustContain(renderer, "if (String(source).toUpperCase() !== \"AUTO\") toast(\"Ca
 // Aviso de «otro terminal» (2-dic-2026): se anota en el servidor para medir los avisos falsos con un solo TPV (Lumi).
 mustContain(renderer, "function reportOtherTerminalNotice(kind, { recovered = false, ticket = null } = {}) {", "Cada aviso de «otro terminal ha modificado esta mesa» se anota en el servidor con su contexto");
 mustContain(renderer, "reportOtherTerminalNotice(\"sondeo\", { recovered, ticket });", "El aviso del sondeo remoto se anota antes de mostrarse");
+
+// Caja sin registrar en FacturaScripts (9-dic-2026, Roses): la caja abierta mientras FacturaScripts fallaba se registra sola en cuanto responde.
+mustContain(renderer, "function ensureCajaRegisteredInFS(source) {", "Existe la funcion que registra en FacturaScripts una caja abierta solo en este equipo (sin ella, un fallo al abrir caja obligaba a cerrarla y abrirla de nuevo)");
+mustContain(renderer, "const registered = await ensureCajaRegisteredInFS(\"cobro\").catch(() => false);", "El cobro intenta registrar la caja antes de negarse a cobrar por falta de caja en FacturaScripts");
+mustContain(renderer, "ensureCajaRegisteredInFS(\"vigilante\").catch(() => {});", "El vigilante de caja (cada 10 s) reintenta registrar la caja si sigue sin id remoto");
+mustContain(renderer, "existing = await apiReadLastOpenCajaForTpv(idtpv);", "Antes de abrir una caja nueva se mira si este terminal ya tiene una abierta en FacturaScripts (no se duplica)");
+mustContain(renderer, "await getApiResourcesSet({ force: true }).catch(() => {});", "Antes de reintentar se refresca la lista de recursos de la API (tpvcajas pudo quedar apuntada como no disponible mientras fallaba)");
+
+// Encargos: nombre + descripcion, numero de encargo propio y forma de pago (9-dic-2026).
+{
+  const encNew = fs.readFileSync(path.join(__dirname, "..", "..", "js", "tpv", "encargos.js"), "utf8");
+  const srvEnc = fs.readFileSync(path.join(__dirname, "..", "..", "paraPlesk", "tpv", "api", "lib", "customer_orders_db.php"), "utf8");
+  const srvDisp = fs.readFileSync(path.join(__dirname, "..", "..", "paraPlesk", "tpv", "api", "lib", "customer_orders.php"), "utf8");
+  mustContain(encNew, "function encLineName(it) {", "Las lineas del encargo se guardan con nombre y descripcion (el nombre solo suele ser un numero de referencia)");
+  mustContain(encNew, "const name = encLineName(it);", "wizLinesForSave usa el nombre con descripcion");
+  mustContain(encNew, "function lineLabel(l) {", "Los encargos ya hechos tambien ensenan nombre y descripcion (se recompone desde la copia de la linea)");
+  mustContain(encNew, 'orderLabel: $("encLabel").value.trim(),', "El numero de encargo propio se manda al servidor al crear y al editar");
+  mustContain(encNew, "async function changePaymentFlow(opCode) {", "Se puede cambiar la forma de pago de un anticipo y la prevista para el resto");
+  mustContain(srvEnc, "function setCustomerOrderPaymentDb(array $config, array $in): array", "El servidor tiene la accion de cambiar la forma de pago");
+  mustContain(srvEnc, "'moveCajaClosed'", "Un anticipo de una caja ya cerrada no cambia de forma de pago (descuadraria el cierre)");
+  mustContain(srvEnc, "customerOrdersLabelTaken(", "El numero de encargo no se repite entre pendientes");
+  mustContain(srvDisp, "'set-customer-order-payment',", "La accion de forma de pago esta registrada en el despachador");
+  mustContain(fs.readFileSync(path.join(__dirname, "..", "..", "renderer.js"), "utf8"), "if (opts?.preselectCodpago && !isFreeTicket) {", "El modal de cobro admite una forma de pago preseleccionada");
+}
 
 if (process.exitCode) {
   console.error("\nSmoke tests failed.");

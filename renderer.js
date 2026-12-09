@@ -1723,6 +1723,10 @@ const PARKED_CLOSING_LOCK_MAX_MS = 3 * 60 * 1000;
 let __sharedCajaHealthTimer = null;
 let __sharedCajaHealthStartTimeout = null;
 let __sharedCajaHealthInFlight = false;
+// Caja abierta en este equipo pero sin registrar en FacturaScripts (ver ensureCajaRegisteredInFS).
+let __cajaRegisterInFlight = null;
+let __cajaRegisterFailLogged = false;
+let __cajaRegisterLastResourcesRefreshAt = 0;
 let __sharedCajaStateTimer = null;
 let __sharedCajaStateStartTimeout = null;
 let __sharedCajaStateInFlight = false;
@@ -29324,12 +29328,105 @@ async function apiReadLastOpenCajaGlobal() {
 // apiReadLastOpenCajaForTpv, que ya funciona sin necesidad de modo
 // compartido) y closing en una debe reflejarse en la otra. Por eso esta
 // funcion NO se apaga con isSharedCashModeEnabled.
+// Cliente real (Roses, 9-dic-2026): la caja del dia se abrio con FacturaScripts a medio funcionar (el plugin TPVneo estaba apagado), asi que
+// «tpvcajas» respondio error y el TPV dejo la caja abierta SOLO en este equipo (aviso en el registro y toast, nada mas). Con FacturaScripts ya
+// arreglado, el primer cobro fallaba con «No hay caja abierta en FacturaScripts» hasta que alguien cerrara y volviera a abrir la caja.
+// Esta funcion registra esa caja en cuanto FacturaScripts responde: la usan el cobro (justo antes de rendirse) y el vigilante de caja (cada 10 s).
+// Antes de crear nada mira si este terminal ya tiene una caja abierta en FacturaScripts y, si la hay, usa esa (no abre una segunda).
+// Una sola peticion a la vez. Devuelve true si la caja queda registrada.
+function ensureCajaRegisteredInFS(source) {
+  if (!cashSession?.open) return Promise.resolve(false);
+  if (Number(cashSession?.remoteCajaId || 0) > 0) return Promise.resolve(true);
+  if (TPV_STATE?.offline || TPV_STATE?.locked) return Promise.resolve(false);
+  const idtpv = Number(currentTerminal?.id || 0) || 0;
+  if (!idtpv) return Promise.resolve(false);
+  if (__cajaRegisterInFlight) return __cajaRegisterInFlight;
+
+  __cajaRegisterInFlight = (async () => {
+    try {
+      // Mientras tpvcajas no existia en FacturaScripts, el TPV la apunto como «recurso no disponible» (y lo guarda entre reinicios): sin esto
+      // seguiria negandose a consultarla aunque el servidor ya este arreglado. Se vuelve a pedir la lista de recursos (como mucho 1 vez por minuto,
+      // salvo en el cobro); si tpvcajas ya esta, se quita del apunte.
+      const nowMs = Date.now();
+      if (source === "cobro" || nowMs - __cajaRegisterLastResourcesRefreshAt > 60000) {
+        __cajaRegisterLastResourcesRefreshAt = nowMs;
+        await getApiResourcesSet({ force: true }).catch(() => {});
+      }
+
+      let existing = null;
+      try {
+        existing = await apiReadLastOpenCajaForTpv(idtpv);
+      } catch (e) {
+        // No se puede ni leer las cajas: FacturaScripts sigue mal. No se crea nada a ciegas (podria duplicar la caja).
+        if (!__cajaRegisterFailLogged) {
+          __cajaRegisterFailLogged = true;
+          logFeatureWarn("CAJA", "caja-sin-registrar-reintento-falla", {
+            source,
+            error: e?.message || String(e),
+          });
+        }
+        return false;
+      }
+
+      let adopted = false;
+      if (existing && isCajaOpen(existing) && Number(existing.idcaja || 0) > 0) {
+        adopted = true;
+        const adoptedId = Number(existing.idcaja);
+        cashSession.remoteCajaId = adoptedId;
+        try {
+          localStorage.setItem("tpv_remoteCajaId", String(adoptedId));
+        } catch {}
+      } else {
+        try {
+          await apiOpenCashInFS();
+        } catch (e) {
+          if (!__cajaRegisterFailLogged) {
+            __cajaRegisterFailLogged = true;
+            logFeatureWarn("CAJA", "caja-sin-registrar-reintento-falla", {
+              source,
+              error: e?.message || String(e),
+            });
+          }
+          return false;
+        }
+      }
+
+      const cajaId = Number(cashSession?.remoteCajaId || 0) || 0;
+      if (!cajaId) return false;
+
+      __cajaRegisterFailLogged = false;
+      logFeatureInfo("CAJA", "caja-registrada-tras-fallo", { source, cajaId });
+      try {
+        if (adopted) {
+          // Caja que ya existia en FacturaScripts: se recupera como en maybeOpenCashOrRecover.
+          loadCashLedgerIntoSession(cajaId);
+          hydrateCashRunningTotalsIntoSession(cajaId);
+        } else {
+          // Caja nueva: empieza limpia, como al abrirla a mano (confirmCashOpening).
+          clearCashLedger(cajaId);
+          clearCashRunningTotals(cajaId);
+          loadCashLedgerIntoSession(cajaId);
+        }
+      } catch {}
+      renderCashIdChip?.();
+      toast("Caja registrada en FacturaScripts.", "info", "Caja");
+      return true;
+    } finally {
+      __cajaRegisterInFlight = null;
+    }
+  })();
+  return __cajaRegisterInFlight;
+}
+
 async function checkSharedCajaHealthOnce() {
   if (TPV_STATE?.offline || TPV_STATE?.locked) return true;
   if (!cashSession?.open) return true;
 
   const idcaja = getCajaIdSafe();
-  if (!idcaja) return true;
+  if (!idcaja) {
+    ensureCajaRegisteredInFS("vigilante").catch(() => {});
+    return true;
+  }
 
   try {
     const remoteCaja = await apiReadCajaById(idcaja);
@@ -31592,8 +31689,9 @@ async function confirmCashOpening() {
         error: e?.message || e,
       });
       console.warn("No se pudo abrir caja en FacturaScripts:", e?.message || e);
+      __cajaRegisterFailLogged = true; // el aviso ya esta dado; el vigilante lo seguira reintentando sin repetirlo
       toast(
-        "Caja abierta, pero no se pudo registrar en FacturaScripts.",
+        "Caja abierta, pero no se pudo registrar en FacturaScripts. Se reintentará sola; si no, avisa a soporte.",
         "warn",
         "Caja",
       );
@@ -50890,9 +50988,18 @@ async function onPayButtonClick(payOpts = {}) {
     ticketPayload.idtpv = Number(currentTerminal?.id || 0) || null;
     ticketPayload.idcaja = Number(cashSession?.remoteCajaId || 0) || null;
 
+    // Caja abierta en este equipo pero sin registrar en FacturaScripts (ver ensureCajaRegisteredInFS): se intenta registrar ahora, antes de rendirse.
+    if (ticketPayload.idtpv && !ticketPayload.idcaja && cashSession?.open) {
+      setStatusText("Registrando la caja en FacturaScripts...");
+      const registered = await ensureCajaRegisteredInFS("cobro").catch(() => false);
+      if (registered) {
+        ticketPayload.idcaja = Number(cashSession?.remoteCajaId || 0) || null;
+      }
+    }
+
     if (!ticketPayload.idtpv || !ticketPayload.idcaja) {
       throw new Error(
-        "No hay caja abierta en FacturaScripts (idtpv/idcaja vacíos). Abre caja antes de cobrar.",
+        "La caja no está registrada en FacturaScripts y no se ha podido registrar ahora. No se ha cobrado nada: vuelve a intentarlo en unos segundos o avisa a soporte.",
       );
     }
 
@@ -57783,6 +57890,17 @@ async function openPayModal(total, opts = {}) {
   }
 
   renderPayMethods();
+
+  // Forma de pago ya prevista (p. ej. el resto de un encargo): sale marcada con el total puesto; el cajero la puede cambiar.
+  if (opts?.preselectCodpago && !isFreeTicket) {
+    const want = String(opts.preselectCodpago).trim().toUpperCase();
+    const pre = payModalState.formas.find((f) => f.codpago.toUpperCase() === want);
+    if (pre) {
+      payModalState.values[pre.codpago] = centsToEuro2(payModalState.totalCents);
+      payModalState.selectedCodpago = pre.codpago;
+      renderPayMethods();
+    }
+  }
 
   // limpiar extras
   if (payObs) payObs.value = "";
