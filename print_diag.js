@@ -114,4 +114,39 @@ function parseRepairResult(stdout) {
   return { ok: status === "Running" && (step === "started" || step === "restarted"), step, status, denied: step === "denied" };
 }
 
-module.exports = { classifyPrintKind, buildQueueScript, evaluateQueue, STUCK_AGE_SEC, buildRepairScript, parseRepairResult };
+// Estado del servicio «Cola de impresion» con sc.exe (rapido, sin PowerShell): se mira cada minuto para dejar rastro de CUANDO se para.
+// La palabra del estado no se traduce en Windows en espanol (solo la etiqueta «ESTADO»), asi que se busca por la palabra.
+const SC_STATES = ["RUNNING", "STOPPED", "START_PENDING", "STOP_PENDING", "PAUSED", "PAUSE_PENDING", "CONTINUE_PENDING"];
+function parseScState(text) {
+  const m = new RegExp("^\\s*[^:\\r\\n]+:\\s*\\d+\\s+(" + SC_STATES.join("|") + ")\\b", "mi").exec(String(text || ""));
+  return m ? m[1].toUpperCase() : "";
+}
+
+// Datos de la impresora y de Windows para saber con que se trabaja sin pedir capturas: sistema, controlador (y version), puerto, tipo de datos.
+function buildEnvScript(printerName) {
+  const n = String(printerName || "").replace(/'/g, "''");
+  return (
+    "$ErrorActionPreference='SilentlyContinue';" +
+    `$n='${n}';` +
+    "$p=Get-Printer -Name $n;" +
+    "$d=Get-PrinterDriver -Name $p.DriverName;" +
+    "$o=Get-CimInstance Win32_OperatingSystem;" +
+    "$v='';if($d.DriverVersion){$u=[uint64]$d.DriverVersion;$v='{0}.{1}.{2}.{3}' -f (($u -shr 48) -band 65535),(($u -shr 32) -band 65535),(($u -shr 16) -band 65535),($u -band 65535)}" +
+    "$pt=Get-PrinterPort -Name $p.PortName;" +
+    "ConvertTo-Json -Compress -InputObject @{os=[string]($o.Caption+' '+$o.BuildNumber);driver=[string]$p.DriverName;dver=$v;mfr=[string]$d.Manufacturer;port=[string]$p.PortName;portdesc=[string]$pt.Description;datatype=[string]$p.Datatype;status=[string]$p.PrinterStatus;shared=[bool]$p.Shared}"
+  );
+}
+
+// Pistas de por que se cayo el servicio de impresion: avisos del Administrador de servicios y el modulo que fallo en spoolsv.exe (normalmente un
+// controlador o un monitor de puerto). Se consulta solo cuando el servicio pasa a no estar en marcha. Devuelve JSON {scm:[«id:hora»...],crash:«modulo codigo»}.
+function buildCrashScript() {
+  return (
+    "$ErrorActionPreference='SilentlyContinue';" +
+    "$s=(Get-Date).AddMinutes(-20);" +
+    "$a=@(Get-WinEvent -FilterHashtable @{LogName='System';ProviderName='Service Control Manager';StartTime=$s} -MaxEvents 40 | Where-Object {$_.Message -match 'Spooler|Cola de impresi'} | Select-Object -First 4 | ForEach-Object {'{0}:{1}' -f $_.Id,$_.TimeCreated.ToString('HH:mm:ss')});" +
+    "$b=@(Get-WinEvent -FilterHashtable @{LogName='Application';ProviderName='Application Error';StartTime=$s} -MaxEvents 30 | Where-Object {$_.Message -match 'spoolsv'} | Select-Object -First 1 | ForEach-Object {[string]$_.Properties[3].Value+' '+[string]$_.Properties[6].Value});" +
+    "ConvertTo-Json -Compress -InputObject @{scm=$a;crash=[string]($b -join '')}"
+  );
+}
+
+module.exports = { classifyPrintKind, buildQueueScript, evaluateQueue, STUCK_AGE_SEC, buildRepairScript, parseRepairResult, parseScState, buildEnvScript, buildCrashScript };

@@ -3745,12 +3745,107 @@ function schedulePrintQueueCheck(deviceName, kind) {
   }, PRINT_QUEUE_CHECK_DELAY_MS);
 }
 
+// ---- Rastro de impresion, parte 2 (9-dic-2026): entorno de la impresora, vigilante del servicio de Windows y resumen periodico ----
+const printStats = { ok: 0, failed: 0, slow: 0, ms: 0, maxMs: 0, kb: 0 };
+const printDevicesSeen = new Set();
+let spoolerWatchTimer = null;
+let spoolerLastState = null;
+let printSummaryTimer = null;
+const PRINT_SUMMARY_EVERY_MS = 4 * 60 * 60 * 1000;
+
+function psJson(script, timeoutMs, cb) {
+  try {
+    execFile(
+      "powershell.exe",
+      ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script],
+      { timeout: timeoutMs, windowsHide: true, maxBuffer: 1024 * 1024 },
+      (err, stdout) => {
+        let parsed = null;
+        try {
+          if (!err) parsed = JSON.parse(String(stdout || "").trim() || "null");
+        } catch (_) {}
+        cb(parsed);
+      },
+    );
+  } catch (_) {
+    cb(null);
+  }
+}
+
+function reportPrintEnv(deviceName) {
+  psJson(printDiag.buildEnvScript(deviceName), 12000, (e) => {
+    if (!e || typeof e !== "object") return;
+    tpvPrintLog({ code: "print-env", printer: deviceName, direct: isDirectRasterPrintEnabled() ? "si" : "no", ...e });
+  });
+}
+
+function checkSpoolerState() {
+  execFile("sc.exe", ["query", "spooler"], { timeout: 5000, windowsHide: true }, (err, stdout) => {
+    const state = printDiag.parseScState(stdout);
+    if (!state) return;
+    const prev = spoolerLastState;
+    spoolerLastState = state;
+    if (state === prev) return;
+    if (prev === null && state === "RUNNING") return; // primera lectura y todo bien: nada que contar
+    if (state === "RUNNING") {
+      tpvPrintLog({ code: "spooler-state", state, prev: prev || "" });
+      return;
+    }
+    // se ha parado (o arrancaba/paraba): se buscan pistas del motivo en el registro de Windows y se manda todo junto
+    psJson(printDiag.buildCrashScript(), 15000, (c) => {
+      tpvPrintLog({ code: "spooler-state", state, prev: prev || "", scm: c && Array.isArray(c.scm) ? c.scm.join(",") : "", crash: c && c.crash ? String(c.crash) : "" });
+    });
+  });
+}
+
+function startSpoolerWatch() {
+  if (spoolerWatchTimer || process.platform !== "win32") return;
+  checkSpoolerState();
+  spoolerWatchTimer = setInterval(checkSpoolerState, 60 * 1000);
+  if (spoolerWatchTimer.unref) spoolerWatchTimer.unref();
+}
+
+function flushPrintSummary() {
+  const n = printStats.ok + printStats.failed;
+  if (n > 0) {
+    tpvPrintLog({
+      code: "print-summary",
+      ok: printStats.ok,
+      failed: printStats.failed,
+      slow: printStats.slow,
+      avgMs: printStats.ok ? Math.round(printStats.ms / printStats.ok) : 0,
+      maxMs: printStats.maxMs,
+      kb: printStats.kb,
+      hours: PRINT_SUMMARY_EVERY_MS / 3600000,
+    });
+  }
+  Object.assign(printStats, { ok: 0, failed: 0, slow: 0, ms: 0, maxMs: 0, kb: 0 });
+}
+
+function notePrintDevice(deviceName) {
+  if (process.platform !== "win32" || !deviceName) return;
+  const key = String(deviceName);
+  if (!printDevicesSeen.has(key)) {
+    printDevicesSeen.add(key);
+    reportPrintEnv(key);
+  }
+  startSpoolerWatch();
+  if (!printSummaryTimer) {
+    printSummaryTimer = setInterval(flushPrintSummary, PRINT_SUMMARY_EVERY_MS);
+    if (printSummaryTimer.unref) printSummaryTimer.unref();
+  }
+}
+
 async function printTicketLogged(html, deviceName) {
+  notePrintDevice(deviceName);
   const t0 = Date.now();
   const kind = printDiag.classifyPrintKind(html);
   const mode = process.platform === "win32" ? (isDirectRasterPrintEnabled() ? "directa" : "driver") : process.platform;
   // Si el trabajo sigue sin terminar a los 12 s (cola de espera + impresion), se anota: es el «le doy a imprimir y no pasa nada».
-  const slowTimer = setTimeout(() => tpvPrintLog({ code: "print-slow", kind, printer: String(deviceName || ""), mode, waitedSec: 12 }), 12000);
+  const slowTimer = setTimeout(() => {
+    printStats.slow++;
+    tpvPrintLog({ code: "print-slow", kind, printer: String(deviceName || ""), mode, waitedSec: 12 });
+  }, 12000);
   let r;
   try {
     r = await printTicketHtml(html, deviceName);
@@ -3760,6 +3855,12 @@ async function printTicketLogged(html, deviceName) {
     clearTimeout(slowTimer);
   }
   const ms = Date.now() - t0;
+  if (r && r.ok) {
+    printStats.ok++;
+    printStats.ms += ms;
+    printStats.maxMs = Math.max(printStats.maxMs, ms);
+    printStats.kb += Math.round((Number(r.bytes) || 0) / 1024);
+  } else printStats.failed++;
   if (r && r.ok) tpvPrintLog({ code: "print-sent", kind, printer: String(deviceName || ""), mode, ms, dots: Number(r.dots) || 0, kb: Math.round((Number(r.bytes) || 0) / 1024) });
   else tpvPrintLog({ code: "print-failed", kind, printer: String(deviceName || ""), mode, ms, error: String(r?.error || "sin detalle").slice(0, 110), kb: Math.round(String(html || "").length / 1024) });
   schedulePrintQueueCheck(deviceName, kind);

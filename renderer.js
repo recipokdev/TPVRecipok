@@ -1284,6 +1284,13 @@ window.__tpvPrintLog = function (evt) {
       reportClientEvent("print", "print-sent", `Impreso ${kind} en «${printer}» (${Number(e.ms) || 0} ms)`, { kind, printer, mode, ms: Number(e.ms) || 0, dots: Number(e.dots) || 0, kb: Number(e.kb) || 0 }, "warn", { trail: true });
     } else if (code === "print-failed") {
       reportClientEvent("print", "print-failed", `No se pudo imprimir ${kind} en «${printer}»: ${String(e.error || "")}`, { kind, printer, mode, ms: Number(e.ms) || 0, error: String(e.error || ""), kb: Number(e.kb) || 0 }, "error");
+    } else if (code === "print-env") {
+      reportClientEvent("print", "print-env", `Entorno de impresión de «${printer}»`, { printer, direct: String(e.direct || ""), os: String(e.os || ""), driver: String(e.driver || ""), dver: String(e.dver || ""), mfr: String(e.mfr || ""), port: String(e.port || "").slice(0, 40), portdesc: String(e.portdesc || "").slice(0, 40), datatype: String(e.datatype || ""), status: String(e.status || "") }, "warn", { trail: true });
+    } else if (code === "spooler-state") {
+      const st = String(e.state || "");
+      reportClientEvent("print", "spooler-state", `Servicio de impresión de Windows: ${String(e.prev || "?")} → ${st}`, { state: st, prev: String(e.prev || ""), scm: String(e.scm || ""), crash: String(e.crash || "") }, st === "RUNNING" ? "warn" : "error", { trail: st === "RUNNING" });
+    } else if (code === "print-summary") {
+      reportClientEvent("print", "print-summary", `Impresión en las últimas ${Number(e.hours) || 4} h: ${Number(e.ok) || 0} bien, ${Number(e.failed) || 0} fallidos`, { ok: Number(e.ok) || 0, failed: Number(e.failed) || 0, slow: Number(e.slow) || 0, avgMs: Number(e.avgMs) || 0, maxMs: Number(e.maxMs) || 0, kb: Number(e.kb) || 0 }, "warn", { trail: true });
     } else if (code === "print-slow") {
       reportClientEvent("print", "print-slow", `Imprimir ${kind} en «${printer}» sigue sin terminar tras ${Number(e.waitedSec) || 12} s`, { kind, printer, mode, waitedSec: Number(e.waitedSec) || 12 }, "error");
     } else if (code === "print-queue-stuck") {
