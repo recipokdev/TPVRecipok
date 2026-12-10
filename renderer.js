@@ -12633,8 +12633,12 @@ function isDraftStaleSubsetOfTicket(draftItems, ticketItems) {
 function normalizeTicketLinesForCompare(lines) {
   const src = Array.isArray(lines) ? lines : [];
 
+  // El «id» de una linea no es estable: el producto del catalogo puede tener id 543 y producto base 591 (demo: «226»); la linea recien añadida lleva 543,
+  // pero al reabrir una mesa el carrito se reconstruye con el producto base (591) y el servidor conserva el 543 de lo ya guardado. Comparar por «id»
+  // hacia que cart y servidor «difirieran» y salia el aviso falso «Esta mesa se actualizó desde otro terminal» con UN solo TPV (10-dic-2026, Sergi y
+  // Lumi). Se identifica por producto base (como el resto de comparaciones, p. ej. mergeMissingRemoteLinesIntoCart) y, si la hay, la variante.
   return src.map((it) => ({
-    id: String(it?.id ?? it?.idproducto ?? it?.baseProductId ?? "").trim(),
+    id: (String(getProductBaseId(it) || it?.id || "").trim()) + (Number(it?.idvariante || 0) ? `#${Number(it.idvariante)}` : ""),
     name: String(it?.name || it?.nombre || it?.descripcion || "").trim(),
     qty: Number(it?.qty ?? it?.cantidad ?? 1) || 1,
     price: Number(it?.price ?? it?.grossPrice ?? 0) || 0,

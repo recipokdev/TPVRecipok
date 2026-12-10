@@ -13445,6 +13445,7 @@ mustContain(renderer, "await getApiResourcesSet({ force: true }).catch(() => {})
   mustContain(fs.readFileSync(path.join(__dirname, "..", "..", "renderer.js"), "utf8"), "reportCobroChecks({ totalCart, facturaResp, facturaTotalFS, pagos: pagosFinal, cambio: tpv_cambio, lines: cartSnapshot });", "Cada cobro comprueba que el total de la factura y el cambio cuadran con el TPV (avisos total-fs-distinto / cambio-incoherente)");
   mustContain(fs.readFileSync(path.join(__dirname, "..", "..", "renderer.js"), "utf8"), "autoFilled: new Set(),", "El cobro mixto no recorta tarjeta/transferencia/Bizum tecleadas por el cajero (solo lo que puso Máx)");
   mustContain(fs.readFileSync(path.join(__dirname, "..", "..", "renderer.js"), "utf8"), "return computeDocTotalsFS(entries).total;", "El total del carrito se calcula como FacturaScripts (por tipo de IVA, sin redondear por linea)");
+  mustContain(fs.readFileSync(path.join(__dirname, "..", "..", "renderer.js"), "utf8"), "id: (String(getProductBaseId(it) || it?.id || \"\").trim())", "Las lineas se comparan por producto base, no por el id de linea: sin esto sale el aviso falso \"Esta mesa se actualizo desde otro terminal\" con un solo TPV");
 }
 // Encargos: nombre + descripcion, numero de encargo propio y forma de pago (9-dic-2026).
 {

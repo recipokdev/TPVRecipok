@@ -16,6 +16,17 @@ async function pace(ms = PHASE_PACE_MS) {
   await new Promise((r) => setTimeout(r, ms));
 }
 
+  // La demo tiene stocks muy negativos: al abrir el cobro la app puede preguntar «Sin stock suficiente ... Cobrar sin stock». Se acepta, como haria
+  // un cajero (el permiso se revierte solo tras la venta). Sin esto la prueba fallaba cuando el stock de algun producto bajaba de cero.
+async function acceptNoStockAsk(w) {
+    await w.waitForTimeout(900);
+    const ask = await w.evaluate(() => {
+      const o = document.querySelector("#msgOverlay:not(.hidden)");
+      return !!o && /stock/i.test(document.getElementById("msgText")?.innerText || "");
+    }).catch(() => false);
+    if (ask) { await w.click("#msgOkBtn"); await w.waitForTimeout(300); ok("Aviso de stock al cobrar aceptado (Cobrar sin stock)"); }
+}
+
 function fail(msg) {
   console.error(`[E2E][FAIL] ${msg}`);
   process.exit(1);
@@ -1469,6 +1480,7 @@ async function runSaleAndPrintAssertions(win) {
   }
 
   await win.click("#payBtn");
+  await acceptNoStockAsk(win);
   await win.waitForSelector("#payOverlay:not(.hidden)", { timeout: 15000 }).catch(async (e) => {
     // diagnostico: que habia en pantalla en vez de la ventana de cobro (aviso, carrito vacio...)
     const info = await win.evaluate(() => ({
@@ -1630,6 +1642,7 @@ async function runOfflineQueueRecoveryFlow(win, diagnostics) {
   ok(`Offline flow product added '${product.name}' x1`);
 
   await win.click("#payBtn");
+  await acceptNoStockAsk(win);
   await win.waitForSelector("#payOverlay:not(.hidden)", { timeout: 15000 });
 
   const chosenPayCode = await win.evaluate(() => {
