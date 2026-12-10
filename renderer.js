@@ -44971,6 +44971,73 @@ let isParkingNowSilent = false;
 // vacio" en fase 1).
 let isClearingCartNow = false;
 
+// ===== Comprobaciones del cobro (10-dic-2026) =====
+// El total del TPV (suma de lineas «neto primero») y el que calcula FacturaScripts pueden diferir en 1 centimo (en facturas reales de una tienda,
+// ~1 % y siempre con productos al peso). Cuando pasa, el ticket sale con el total de la factura y el cambio calculado con el del TPV: no cuadra por
+// un centimo. Esta comprobacion (pura, sin tocar nada) detecta ese y otros desajustes para dejar rastro en el servidor. pagos = como se mandan a la
+// factura (importe = parte aplicada, entregado = lo que dio el cliente), antes del «ajuste de centimos».
+// EVALUAR_COBRO_INICIO
+function evaluateCobroTotals({ totalCart, facturaTotalFS, pagos, cambio }) {
+  const c = (n) => Math.round((Number(n) || 0) * 100);
+  const out = [];
+  const diffC = c(facturaTotalFS) - c(totalCart);
+  if (diffC !== 0) out.push({ code: "total-fs-distinto", diffC });
+  let cashPaidC = 0;
+  let cashTenderedC = 0;
+  let sumC = 0;
+  for (const p of Array.isArray(pagos) ? pagos : []) {
+    sumC += c(p?.importe);
+    if (isCashPago({ codpago: p?.codpago, descripcion: p?.descripcion })) {
+      cashPaidC += c(p?.importe);
+      cashTenderedC += c(p?.entregado ?? p?.importe);
+    }
+  }
+  const expectedChangeC = Math.max(0, cashTenderedC - cashPaidC);
+  if (cashTenderedC > 0 && Math.abs(expectedChangeC - c(cambio)) >= 1) {
+    out.push({ code: "cambio-incoherente", expectedChangeC, changeC: c(cambio) });
+  }
+  const unpaidC = c(facturaTotalFS) - sumC;
+  if (Math.abs(unpaidC) >= 1 && Math.abs(unpaidC) !== Math.abs(diffC)) out.push({ code: "pagos-no-suman-total", unpaidC });
+  return out;
+}
+// EVALUAR_COBRO_FIN
+
+function reportCobroChecks({ totalCart, facturaResp, facturaTotalFS, pagos, cambio, lines }) {
+  try {
+    const issues = evaluateCobroTotals({ totalCart, facturaTotalFS, pagos, cambio });
+    if (!issues.length) return;
+    const codigo = String(facturaResp?.codigo || "").slice(0, 30);
+    let lineText = "";
+    try {
+      lineText = (Array.isArray(lines) ? lines : [])
+        .slice(0, 6)
+        .map((it) => {
+          const pr = getCartLinePricing(it);
+          return `${Number(it?.qty || 0)}x${Number(pr?.unitGross || 0).toFixed(2)}@${Number(getTaxRateForLine(it) || 0)}=${Number(pr?.lineTotal || 0).toFixed(2)}`;
+        })
+        .join(" ")
+        .slice(0, 118);
+    } catch (_) {}
+    for (const it of issues) {
+      const msg =
+        it.code === "total-fs-distinto"
+          ? `El total de la factura ${codigo} (${Number(facturaTotalFS).toFixed(2)}) no coincide con el del TPV (${Number(totalCart).toFixed(2)}): ${it.diffC > 0 ? "+" : ""}${it.diffC} cent`
+          : it.code === "cambio-incoherente"
+            ? `Cambio de ${codigo} no cuadra: entregado − cobrado = ${(it.expectedChangeC / 100).toFixed(2)} y el TPV dio ${(it.changeC / 100).toFixed(2)}`
+            : `Los pagos de ${codigo} no suman el total de la factura (${it.unpaidC} cent)`;
+      reportClientEvent(
+        "cobro",
+        it.code,
+        msg,
+        { codigo, tpv: Number(totalCart) || 0, fs: Number(facturaTotalFS) || 0, neto: Number(facturaResp?.neto ?? 0) || 0, iva: Number(facturaResp?.totaliva ?? 0) || 0, cambio: Number(cambio) || 0, pagos: (Array.isArray(pagos) ? pagos : []).map((p) => `${String(p?.codpago || "")}:${Number(p?.importe || 0).toFixed(2)}/${Number(p?.entregado ?? p?.importe ?? 0).toFixed(2)}`).join(" ").slice(0, 118), lineas: lineText },
+        "warn",
+      );
+    }
+  } catch (_) {
+    /* solo diagnostico */
+  }
+}
+
 function buildCashTicketMeta({ pagos, total, cambio }) {
   const pagosArr = Array.isArray(pagos) ? pagos : [];
 
@@ -51707,6 +51774,9 @@ async function processConfirmedSale(ctx) {
       Math.round(
         (Number(facturaResp?.total ?? totalCart ?? 0) + Number.EPSILON) * 100,
       ) / 100;
+
+    // Rastro de desajustes de total / cambio (antes del ajuste de abajo, que cambia el importe de la ultima forma de pago).
+    reportCobroChecks({ totalCart, facturaResp, facturaTotalFS, pagos: pagosFinal, cambio: tpv_cambio, lines: cartSnapshot });
 
     // Ajuste céntimos: recibos deben sumar totalFS
     const sumPagosFinal = pagosFinal.reduce(

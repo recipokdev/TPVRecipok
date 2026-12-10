@@ -153,6 +153,11 @@ const SUITES = [
     args: ["tools/tests/run-print-repair-ui.js"], timeoutMs: 180000,
   },
   {
+    id: "comprobaciones-cobro", area: B, level: "standard", title: "Cobro: avisos si el total o el cambio no cuadran por un céntimo",
+    what: "Prueba las comprobaciones que se hacen al terminar cada cobro: que el total de la factura de FacturaScripts coincida con el del TPV (puede diferir en 1 céntimo con productos al peso), que el cambio sea entregado menos cobrado y que los pagos sumen el total. Con casos como un billete de 30 a una compra de 28,55.",
+    args: ["tools/tests/run-cobro-checks.js"], timeoutMs: 60000,
+  },
+  {
     id: "instalacion-nueva", area: B, level: "standard", title: "Instalación nueva: kiosco apagado y productos en automático",
     what: "Abre el TPV con un perfil nuevo y aislado (como una instalación recién hecha) y comprueba que el kiosco queda apagado (se ve la barra de tareas) y que los productos arrancan rellenando el ancho, y que esos valores no se pierden cuando las tareas de fondo escriben en la configuración. Caso real: una instalación nueva de Los_Remedios arrancó en kiosco. No toca la demo.",
     args: ["tools/tests/run-fresh-install.js"], timeoutMs: 120000,

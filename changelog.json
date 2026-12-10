@@ -7,7 +7,8 @@
       "title": "",
       "changes": [
         "NUEVO: Reparar la impresion de Windows desde el TPV. Si el servicio «Cola de impresion» de Windows esta parado (no sale el ticket ni abre el cajon), el TPV avisa y ofrece «Reparar ahora»: lo arranca y, si hace falta, lo reinicia vaciando los trabajos atascados (Windows puede pedir permiso: pulsar Si). Tambien hay un boton «Reparar» en Opciones > Impresora.",
-        "MEJORA: Mas rastro de la impresion para soporte: datos de la impresora y de Windows (controlador, puerto, version) una vez por sesion, vigilancia del servicio «Cola de impresion» (queda anotado cuando se para y por que: avisos de Windows y modulo que fallo) y un resumen cada 4 horas de tickets bien, fallidos y lentos. Sin datos de ventas."
+        "MEJORA: Mas rastro de la impresion para soporte: datos de la impresora y de Windows (controlador, puerto, version) una vez por sesion, vigilancia del servicio «Cola de impresion» (queda anotado cuando se para y por que: avisos de Windows y modulo que fallo) y un resumen cada 4 horas de tickets bien, fallidos y lentos. Sin datos de ventas.",
+        "MEJORA: Cada cobro comprueba que el total de la factura de FacturaScripts coincide con el del TPV, que el cambio es lo entregado menos lo cobrado y que los pagos suman el total; si algo no cuadra (por ejemplo 1 centimo con productos al peso), queda anotado en el servidor con las lineas para poder corregirlo. No cambia lo que se cobra ni lo que ve el cajero."
       ]
     },
     {
