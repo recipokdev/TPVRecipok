@@ -13007,9 +13007,9 @@ mustContain(renderer, "    // Pedido YA cargado en este TPV: el carrito es la co
     fail("No se pudieron extraer isDraftStaleSubsetOfTicket / normalizeTicketLinesForCompare de renderer.js para probarlas");
   } else {
     const stale = new Function(
-      "clampDiscountPercent", "parseNumericLike",
+      "clampDiscountPercent", "parseNumericLike", "getProductBaseId",
       `${fnNorm}\n${fnStale}\nreturn isDraftStaleSubsetOfTicket;`,
-    )((v) => Number(v) || 0, (v, d) => (v === undefined || v === null || v === "" ? d : Number(v)));
+    )((v) => Number(v) || 0, (v, d) => (v === undefined || v === null || v === "" ? d : Number(v)), (p) => Number(p?.baseProductId || p?.idproducto || p?.id || 0) || 0);
     const L = (id, qty, price = 1) => ({ id, name: "P" + id, qty, price });
     const ticket = [L(1, 1), L(2, 1), L(3, 2)];
     const cases = [
