@@ -945,8 +945,10 @@
     {
       const ct = customerContact(wiz.codcliente);
       wiz.contact = ct;
-      $("encName").value = ct.name;
-      $("encPhone").value = ct.phone;
+      $("encName").value = "";
+      $("encPhone").value = "";
+      $("encName").placeholder = ct.name || "";
+      $("encPhone").placeholder = ct.phone || "";
     }
     $("encLabel").value = "";
     $("encNotes").value = "";
@@ -1089,7 +1091,7 @@
       $("encP2When").textContent = `Recoge ${pickupLabel(wiz.order.pickupAt)} · Total ${fmtMoney(wiz.total)} · Cobrado ${fmtMoney(wiz.collected)}`;
       $("encP2Total").textContent = fmtMoney(wizRemaining());
     } else {
-      $("encP2Name").textContent = $("encName").value.trim() || "—";
+      $("encP2Name").textContent = wizName() || "—";
       const dayKey = wizDayKey();
       $("encP2When").textContent = `Recoge ${pickupLabel(`${dayKey} ${wiz.time}`)} · ${visibleSnapshotLines().length} productos`;
       $("encP2Total").textContent = fmtMoney(wiz.total);
@@ -1188,8 +1190,19 @@
     renderPage2();
   }
 
+  // Nombre y telefono de quien encarga. En un encargo NUEVO el cliente del carrito no se escribe en la casilla: sale de fondo (placeholder)
+  // y, si la casilla se deja vacia, se usa ese. Si se escribe algo, manda lo escrito. (Al editar manda siempre lo que hay en la casilla.)
+  function wizName() {
+    const v = $("encName").value.trim();
+    return v || (wiz.mode === "new" ? String(wiz.contact?.name || "") : "");
+  }
+  function wizPhone() {
+    const v = $("encPhone").value.trim();
+    return v || (wiz.mode === "new" ? String(wiz.contact?.phone || "") : "");
+  }
+
   function validatePage1() {
-    const name = $("encName").value.trim();
+    const name = wizName();
     if (!name) return "Escribe el nombre de quien encarga.";
     const day = wizDayKey();
     if (wiz.day === "custom" && !wiz.customDay) return "Elige el día de recogida.";
@@ -1232,13 +1245,13 @@
     setWizBusy(true);
     showWizError("");
     try {
-      const name = $("encName").value.trim();
+      const name = wizName();
       const pickupAt = `${wizDayKey()} ${wiz.time}`;
       if (!wiz.orderCode) wiz.orderCode = makeOrderCode();
 
       // 1) pedido en FacturaScripts (una sola vez aunque se reintente)
       if (!wiz.fsDoc) {
-        const baseObs = `ENCARGO ${wiz.orderCode} · ${name}${$("encPhone").value.trim() ? " · " + $("encPhone").value.trim() : ""}\nRecogida: ${pickupLabel(pickupAt)}${$("encNotes").value.trim() ? "\nNota: " + $("encNotes").value.trim() : ""}`;
+        const baseObs = `ENCARGO ${wiz.orderCode} · ${name}${wizPhone() ? " · " + wizPhone() : ""}\nRecogida: ${pickupLabel(pickupAt)}${$("encNotes").value.trim() ? "\nNota: " + $("encNotes").value.trim() : ""}`;
         wiz.fsDoc = await createFsPedido({
           numero2: wiz.orderCode,
           codcliente: wiz.codcliente,
@@ -1259,7 +1272,7 @@
         orderCode: wiz.orderCode,
         orderLabel: $("encLabel").value.trim(),
         customerName: name,
-        customerPhone: $("encPhone").value.trim(),
+        customerPhone: wizPhone(),
         notes: $("encNotes").value.trim(),
         pickupAt,
         codcliente: wiz.codcliente,
@@ -1694,11 +1707,11 @@
     const usePhone = $("encUsePhoneBtn");
     const ct = wiz.contact || { name: "", phone: "" };
     if (useName) {
-      useName.classList.toggle("hidden", !(ct.name && !$("encName").value.trim()));
+      useName.classList.toggle("hidden", !(wiz.mode !== "new" && ct.name && !$("encName").value.trim()));
       useName.textContent = "Usar «" + ct.name + "» como nombre";
     }
     if (usePhone) {
-      usePhone.classList.toggle("hidden", !(ct.phone && !$("encPhone").value.trim()));
+      usePhone.classList.toggle("hidden", !(wiz.mode !== "new" && ct.phone && !$("encPhone").value.trim()));
       usePhone.textContent = "Usar el teléfono " + ct.phone;
     }
   }
@@ -3810,6 +3823,8 @@
       wiz.customDay = d;
     }
     wiz.time = t || "12:00";
+    $("encName").placeholder = "";
+    $("encPhone").placeholder = "";
     $("encName").value = fresh.customerName || "";
     $("encPhone").value = fresh.customerPhone || "";
     $("encLabel").value = fresh.orderLabel || "";
@@ -3961,6 +3976,8 @@
       wiz.customDay = d;
     }
     wiz.time = t || "12:00";
+    $("encName").placeholder = "";
+    $("encPhone").placeholder = "";
     $("encName").value = edit.customerName;
     $("encPhone").value = edit.customerPhone;
     $("encLabel").value = edit.orderLabel || "";

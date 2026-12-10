@@ -6,6 +6,7 @@
       "date": "",
       "title": "",
       "changes": [
+        "MEJORA: En Nuevo encargo, el nombre y el telefono del cliente seleccionado en el carrito salen de fondo (en gris) en vez de escritos en la casilla: si lo dejas vacio se usa ese, y si escribes otro nombre no tienes que borrar nada. Con el cliente generico sigue siendo obligatorio escribir el nombre.",
         "NUEVO: Encargos se pueden ordenar a mano dentro de cada dia (en «Por creacion»): se arrastra con el dedo desde la tira de la izquierda de cada encargo (el resto de la fila sigue sirviendo para desplazar la lista) y hay botones para subir arriba del todo, subir y bajar un puesto. El numero del encargo no cambia al moverlo (el 3 puesto el primero sigue siendo el 3) y un encargo nuevo entra siempre al final del dia. Todos los terminales ven el mismo orden.",
         "ARREGLO: En Modo Mesas seguia saliendo el aviso «Esta mesa se actualizo desde otro terminal» aunque solo hubiera un TPV abierto (al reabrir una mesa y seguir añadiendo productos rapido). El TPV comparaba el pedido guardado con el de pantalla por un identificador de linea que no es estable; ahora compara por producto.",
         "MEJORA: Si la prueba de impresora falla en Windows (por ejemplo «No se pudo abrir la impresora» porque el servicio de impresion se ha parado), el TPV ofrece repararlo en el momento y repite la prueba, en vez de dejar solo un aviso rojo.",
