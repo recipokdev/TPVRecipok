@@ -72,7 +72,7 @@ async function launch(dirName, label) {
       await w.waitForFunction(() => !document.getElementById("encargoResultOverlay").classList.contains("hidden"), null, { timeout: 60000 });
       await w.evaluate(() => document.getElementById("encResCloseBtn").click());
     };
-    const openList = async (w) => { await w.evaluate(() => document.getElementById("encargosListBtn").click()); await sleep(1500); };
+    const openList = async (w) => { await w.evaluate(() => document.getElementById("encargosListBtn").click()); await sleep(1500); await w.evaluate(() => document.querySelectorAll('#encListBody .enc-group.is-toggle[data-open="0"]').forEach((g) => g.click())); await sleep(400); }; // los dias salen plegados salvo hoy: se despliegan todos
     const openDetail = async (w, name) => { await w.evaluate((n) => [...document.querySelectorAll("#encListBody .enc-item")].find((r) => r.textContent.includes(n)).click(), name); await sleep(1200); };
     const closeAll = async (w) => w.evaluate(() => { document.getElementById("encDetCloseBtn2")?.click(); document.getElementById("encListCloseBtn")?.click(); });
     // estado real: servidor + pedidos de FS que cuelgan de ese encargo
@@ -116,7 +116,8 @@ async function launch(dirName, label) {
 
     // ======================= E1: otro terminal cambia el encargo mientras editas (412) =======================
     log("== E1 otro terminal cambia el encargo mientras editas");
-    const N1 = "TEST2TPV editar conflicto";
+    const RUN = new Date().toISOString().slice(11, 16).replace(":", ""); // nombre unico por ejecucion: los restos de pruebas anteriores no se confunden con los de esta
+    const N1 = "TEST2TPV editar conflicto " + RUN;
     await create(a, N1);
     await sleep(2500);
     const s0 = await state(a, N1);

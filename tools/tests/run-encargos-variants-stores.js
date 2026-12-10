@@ -170,7 +170,7 @@ async function launch(dirName, label) {
     check("S1 de vuelta en su tienda vuelve a verse y a reservar", scope.enOrigenDespues === 1 && scope.reservaOrigen >= 1, `ve ${scope.enOrigenDespues}, reserva ${scope.reservaOrigen}`);
 
     // ---------- V3: recoger y cobrar ----------
-    await a.evaluate(() => document.getElementById("encargosListBtn").click()); await sleep(1500);
+    await a.evaluate(() => document.getElementById("encargosListBtn").click()); await sleep(1500); await a.evaluate(() => document.querySelectorAll('#encListBody .enc-group.is-toggle[data-open="0"]').forEach((g) => g.click())); await sleep(400);
     await a.evaluate((n) => [...document.querySelectorAll("#encListBody .enc-item")].find((r) => r.textContent.includes(n)).click(), NAME); await sleep(1200);
     await a.evaluate(() => document.getElementById("encDetPickupBtn").click());
     await a.waitForFunction(() => !document.getElementById("payOverlay").classList.contains("hidden"), null, { timeout: 45000 });

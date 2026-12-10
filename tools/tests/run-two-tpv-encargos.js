@@ -91,7 +91,7 @@ async function launch(dirName, label) {
       await w.waitForFunction(() => !document.getElementById("encargoResultOverlay").classList.contains("hidden"), null, { timeout: 60000 });
       await w.evaluate(() => document.getElementById("encResCloseBtn").click());
     };
-    const openList = async (w) => { await w.evaluate(() => document.getElementById("encargosListBtn").click()); await sleep(1500); };
+    const openList = async (w) => { await w.evaluate(() => document.getElementById("encargosListBtn").click()); await sleep(1500); await w.evaluate(() => document.querySelectorAll('#encListBody .enc-group.is-toggle[data-open="0"]').forEach((g) => g.click())); await sleep(400); }; // los dias salen plegados salvo hoy: se despliegan todos
     const openDetail = async (w, name) => { await w.evaluate((n) => [...document.querySelectorAll("#encListBody .enc-item")].find((r) => r.textContent.includes(n)).click(), name); await sleep(1200); };
     const detailChip = (w) => w.evaluate(() => document.getElementById("encDetChip").textContent);
     const rowsOf = (w) => w.evaluate(() => [...document.querySelectorAll("#encListBody .enc-item")].map((r) => r.querySelector(".enc-item-main strong").textContent + "|" + r.querySelector(".enc-item-chip").textContent));
