@@ -153,6 +153,11 @@ const SUITES = [
     args: ["tools/tests/run-print-repair-ui.js"], timeoutMs: 180000,
   },
   {
+    id: "total-como-facturascripts", area: B, level: "quick", title: "Total del ticket calculado como FacturaScripts (sin 1 céntimo de diferencia)",
+    what: "Comprueba con 200 facturas reales (solo cantidades, precios y tipos de IVA) que el total que calcula el TPV coincide con el de FacturaScripts, que suma por tipo de IVA sin redondear por línea. Antes fallaba en 2 de las 200 (productos al peso con varias líneas del mismo IVA), y el cambio salía 1 céntimo mal.",
+    args: ["tools/tests/run-fs-totals.js"], timeoutMs: 60000,
+  },
+  {
     id: "comprobaciones-cobro", area: B, level: "standard", title: "Cobro: avisos si el total o el cambio no cuadran por un céntimo",
     what: "Prueba las comprobaciones que se hacen al terminar cada cobro: que el total de la factura de FacturaScripts coincida con el del TPV (puede diferir en 1 céntimo con productos al peso), que el cambio sea entregado menos cobrado y que los pagos sumen el total. Con casos como un billete de 30 a una compra de 28,55.",
     args: ["tools/tests/run-cobro-checks.js"], timeoutMs: 60000,
@@ -181,7 +186,7 @@ const SUITES = [
   // ---------------------------------------------------------------- nivel full: TPV reales contra la demo
   {
     id: "cobro-mixto-demo", area: B, level: "full", demo: true, title: "Cobro mixto real: transferencia/tarjeta + efectivo con cambio (caso de Los Argentinos)",
-    what: "Cobra de verdad en la demo 5 tickets de 20,85 € tecleando como un cajero: transferencia 10 + efectivo 11 (en los dos órdenes), Máx en tarjeta + 5 de efectivo, tarjeta 10,85 + billete de 10 y solo efectivo 50. Comprueba que lo tecleado no se recorta, que los recibos y el cambio guardados en FacturaScripts son los correctos y que los contadores por forma de pago cuadran.",
+    what: "Cobra de verdad en la demo 6 tickets (5 de 20,85 € y uno de 5,70 € con producto al peso) tecleando como un cajero: transferencia 10 + efectivo 11 (en los dos órdenes), Máx en tarjeta + 5 de efectivo, tarjeta 10,85 + billete de 10 y solo efectivo 50. Comprueba que lo tecleado no se recorta, que los recibos y el cambio guardados en FacturaScripts son los correctos y que los contadores por forma de pago cuadran.",
     args: ["tools/tests/run-cobro-mixto-demo.js"], timeoutMs: 560000,
   },
   {

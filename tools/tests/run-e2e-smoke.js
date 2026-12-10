@@ -1469,7 +1469,16 @@ async function runSaleAndPrintAssertions(win) {
   }
 
   await win.click("#payBtn");
-  await win.waitForSelector("#payOverlay:not(.hidden)", { timeout: 15000 });
+  await win.waitForSelector("#payOverlay:not(.hidden)", { timeout: 15000 }).catch(async (e) => {
+    // diagnostico: que habia en pantalla en vez de la ventana de cobro (aviso, carrito vacio...)
+    const info = await win.evaluate(() => ({
+      aviso: (() => { const ov = document.getElementById("msgOverlay"); return ov && !ov.classList.contains("hidden") ? (document.getElementById("msgText")?.textContent || "").slice(0, 200) : ""; })(),
+      carrito: Array.isArray(cart) ? cart.length : null,
+      toasts: Array.from(document.querySelectorAll(".toast")).map((t) => t.textContent.slice(0, 120)),
+    })).catch(() => ({}));
+    console.log("[E2E][DIAG] la ventana de cobro no se abrio:", JSON.stringify(info));
+    throw e;
+  });
   ok("Pay overlay opens");
 
   await win.click("#payCancelBtn");

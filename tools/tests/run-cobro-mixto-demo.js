@@ -125,12 +125,15 @@ async function launch(dirName, label) {
     const bill = async (n) => { await A.win.click(`#payBills [data-k="bill:${n}"]`); await sleep(160); };
 
     // Venta de 20,85 € y modal de cobro abierto
-    const abrirCobro = async () => {
-      await A.win.evaluate((pid) => {
-        const line = buildCartLine(findProductByBaseId(pid), 1);
-        setUnitGrossOverrideSmart(line, 20.85);
-        cart = [line]; renderCart();
-      }, pid);
+    const abrirCobro = async (lineas = [{ unitGross: 20.85, qty: 1 }]) => {
+      await A.win.evaluate(([pid, lineas]) => {
+        cart = lineas.map((l) => {
+          const line = buildCartLine(findProductByBaseId(pid), l.qty);
+          setUnitGrossOverrideSmart(line, l.unitGross);
+          return line;
+        });
+        renderCart();
+      }, [pid, lineas]);
       await sleep(400);
       const total = await A.win.evaluate(() => getCartTotal(cart));
       await A.win.evaluate(() => document.querySelector("#payBtn")?.click());
@@ -168,13 +171,19 @@ async function launch(dirName, label) {
         modal: { [cardFp.cod]: "10.85" }, cambio: /0,00/, esp: { card: 10.85, cash: 10, entregado: 10, cambio: 0 } },
       { n: "E", titulo: "solo efectivo 50", pasos: async () => { await typeInto(cashCod, "50"); },
         cambio: /29,15/, esp: { cash: 20.85, entregado: 50, cambio: 29.15 } },
+      // Total «como FacturaScripts»: 3 lineas al 10 % (2,50 + 1,85 + 0,112 kg a 12 €/kg). Sumando totales de linea redondeados daba 5,69; FS factura 5,70.
+      { n: "F", titulo: "3 lineas al 10 % con producto al peso (el TPV antes daba 5,69 y FacturaScripts 5,70)", totalEsp: 5.7,
+        lineas: [{ unitGross: 2.5, qty: 1 }, { unitGross: 1.85, qty: 1 }, { unitGross: 12, qty: 0.112 }],
+        pasos: async () => { await typeInto(cashCod, "10"); },
+        cambio: /4,30/, esp: { cash: 5.7, entregado: 10, cambio: 4.3 } },
     ];
 
     for (const c of casos) {
-      console.log(`\n--- Caso ${c.n}: ${c.titulo} (ticket de 20,85 €)`);
+      console.log(`\n--- Caso ${c.n}: ${c.titulo} (ticket de ${c.totalEsp || 20.85} €)`);
       const before = await idsCaja();
-      const total = await abrirCobro();
-      check(`[${c.n}] El ticket vale 20,85 €`, near(total, 20.85), total);
+      const totalEsp = c.totalEsp || 20.85;
+      const total = await abrirCobro(c.lineas);
+      check(`[${c.n}] El ticket vale ${totalEsp} €`, near(total, totalEsp), total);
       await c.pasos();
       await sleep(300);
       for (const [cod, v] of Object.entries(c.modal || {})) check(`[${c.n}] En el modal, ${cod} se queda en ${v} (no se recorta)`, (await val(cod)) === v, await val(cod));
@@ -189,7 +198,7 @@ async function launch(dirName, label) {
       const v = await leerVenta(idf);
       ventas.push({ c, idf, v });
       console.log(`    ${v.codigo}: total ${v.total}, tpv_efectivo ${v.efectivo}, tpv_cambio ${v.cambio}, recibos ${JSON.stringify(v.recibos)}`);
-      check(`[${c.n}] La factura es de 20,85 €`, near(v.total, 20.85), v.total);
+      check(`[${c.n}] La factura es de ${totalEsp} € (el total del TPV coincide con el de FacturaScripts)`, near(v.total, totalEsp), v.total);
       check(`[${c.n}] Los recibos suman el total de la factura`, near(v.recibos.reduce((s, x) => s + x.imp, 0), v.total), JSON.stringify(v.recibos));
       if (c.esp.trans != null) check(`[${c.n}] Recibo de ${transFp.cod} = ${c.esp.trans}`, near(imp(v, transFp.cod), c.esp.trans), imp(v, transFp.cod));
       if (c.esp.card != null) check(`[${c.n}] Recibo de ${cardFp.cod} = ${c.esp.card}`, near(imp(v, cardFp.cod), c.esp.card), imp(v, cardFp.cod));

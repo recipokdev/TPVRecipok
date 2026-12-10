@@ -22366,17 +22366,15 @@ function isParkedTicketLockedByAnotherTerminal(ticket) {
 }
 
 function getCartTotal(items) {
-  return round2(
-    (items || []).reduce((sum, item) => {
-      if (!item || typeof item !== "object") return sum;
-
-      const pricing = getCartLinePricing(item);
-      const lineTotal = Number(pricing?.lineTotal || 0);
-
-      if (!Number.isFinite(lineTotal)) return sum;
-      return sum + lineTotal;
-    }, 0),
-  );
+  // Total del ticket calculado como FacturaScripts (por tipo de IVA, sin redondear por linea): ver computeDocTotalsFS.
+  const entries = [];
+  for (const item of items || []) {
+    if (!item || typeof item !== "object") continue;
+    const pricing = getCartLinePricing(item);
+    if (!Number.isFinite(Number(pricing?.lineTotal || 0))) continue;
+    entries.push({ unitGross: pricing.unitGross, qty: Number(item?.qty || 0) || 0, rate: pricing.taxRate });
+  }
+  return computeDocTotalsFS(entries).total;
 }
 
 function buildLineIdSetFromSnapshot(items) {
@@ -42049,8 +42047,7 @@ function attachPrintableAddonsHintsFromSnapshot(fsMappedLines, snapshotLines) {
 }
 
 function calcTotalsAndTaxMap(lineas, totalsOnlyPositive) {
-  let totalToShow = 0;
-  const taxMap = {}; // { rate: { base, iva } }
+  const entries = [];
 
   for (const l of lineas || []) {
     const qty = parseQtyValue(l.qty ?? l.cantidad, 1);
@@ -42058,23 +42055,16 @@ function calcTotalsAndTaxMap(lineas, totalsOnlyPositive) {
     const includeInTotals = totalsOnlyPositive ? qty > 0 : true;
     if (!includeInTotals) continue;
 
-    const unitGross = getUnitGrossForPrint(l);
-    const rate = getTaxRateForLine(l);
-
-    // Igual que FacturaScripts (ver computeLineNetFirst): base = round2(neto*qty),
-    // total = round2(neto*qty*factor), iva = total-base. Coincide con carrito,
-    // cobro y con lo que FS factura.
-    const { base: lineBase, iva: lineIva, total: lineGross } =
-      computeLineNetFirst(unitGross, qty, rate);
-
-    totalToShow = round2(totalToShow + lineGross);
-
-    if (!taxMap[rate]) taxMap[rate] = { base: 0, iva: 0 };
-    taxMap[rate].base = round2(taxMap[rate].base + lineBase);
-    taxMap[rate].iva = round2(taxMap[rate].iva + lineIva);
+    entries.push({ unitGross: getUnitGrossForPrint(l), qty, rate: getTaxRateForLine(l) });
   }
 
-  return { totalToShow, taxMap };
+  // Igual que FacturaScripts (ver computeDocTotalsFS): base e IVA por tipo de IVA, sumando sin redondear por linea. Coincide con carrito,
+  // cobro y con el total que factura FS.
+  const res = computeDocTotalsFS(entries);
+  const taxMap = {}; // { rate: { base, iva } }
+  for (const key of Object.keys(res.groups)) taxMap[key] = { base: res.groups[key].base, iva: res.groups[key].iva };
+
+  return { totalToShow: res.total, taxMap };
 }
 
 function enrichPrintableLineLabels(lineas) {
@@ -42478,7 +42468,49 @@ function round2(n) {
   return Math.round((v + Number.EPSILON) * 100) / 100;
 }
 
-// Calculo por linea replicando EXACTAMENTE a FacturaScripts -- verificado
+// ===== Total del documento como FacturaScripts (10-dic-2026) =====
+// FacturaScripts (Core/Lib/Calculator.php, getSubtotals) NO redondea por linea: suma, por cada tipo de IVA, neto = Σ cantidad×pvpunitario e
+// iva = Σ cantidad×pvpunitario×tipo/100 SIN redondear, redondea cada uno a 2 decimales, y total = Σ neto redondeado + Σ iva redondeado.
+// Sumar totales de linea redondeados (computeLineNetFirst) da 1 centimo de mas o de menos en ~1 % de los tickets (productos al peso, varias
+// lineas con el mismo IVA): el ticket enseñaba el total de la factura pero el cambio salia del total del TPV. Comprobado contra 200 facturas reales
+// (tools/tests/fixtures/fs-totals-real.json): 0 diferencias frente a las 2 del calculo por linea.
+// entries: [{ unitGross, qty, rate }]. Devuelve { base, iva, total, groups: { [tipo]: { base, iva } } }.
+// EVALUAR_FS_INICIO
+function roundFS(n) {
+  // como round() de PHP: medio centimo hacia fuera de cero, con el «pre-redondeo» a 15 cifras significativas
+  const v = Number(n) || 0;
+  const sign = v < 0 ? -1 : 1;
+  return (sign * Math.round(Number((Math.abs(v) * 100).toPrecision(15)))) / 100;
+}
+function computeDocTotalsFS(entries) {
+  const acc = {};
+  for (const e of Array.isArray(entries) ? entries : []) {
+    const rate = Number(e?.rate) || 0;
+    const qty = Number(e?.qty) || 0;
+    const net = grossToNetUnit(Number(e?.unitGross) || 0, rate);
+    const pvpTotal = qty * net;
+    const key = String(rate);
+    const g = acc[key] || (acc[key] = { net: 0, iva: 0 });
+    g.net += pvpTotal;
+    if (rate > 0) g.iva += (pvpTotal * rate) / 100;
+  }
+  let base = 0;
+  let iva = 0;
+  const groups = {};
+  for (const key of Object.keys(acc)) {
+    const b = roundFS(acc[key].net);
+    const i = roundFS(acc[key].iva);
+    groups[key] = { base: b, iva: i };
+    base += b;
+    iva += i;
+  }
+  base = roundFS(base);
+  iva = roundFS(iva);
+  return { base, iva, total: roundFS(base + iva), groups };
+}
+// EVALUAR_FS_FIN
+
+// Calculo por linea (solo para ENSEÑAR cada linea) -- verificado
 // linea por linea contra Core/Lib/Calculator.php (metodo getSubtotals) del
 // servidor real y contra una factura real (Ben_Trempat, FAC2026S5793,
 // 2026-09-16: cantidad 0.318, pvpunitario neto 25.36363636 -> FS guardo

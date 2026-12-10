@@ -5,7 +5,9 @@
       "version": "actual",
       "date": "",
       "title": "",
-      "changes": []
+      "changes": [
+        "ARREGLO: El total del ticket se calcula ahora igual que FacturaScripts (por tipo de IVA, sin redondear linea a linea). Antes, en tickets con varias lineas del mismo IVA y productos al peso, el TPV podia salir 1 centimo distinto de la factura y el cambio entregado quedaba 1 centimo mal. Comprobado con 200 facturas reales: 0 diferencias."
+      ]
     },
     {
       "version": "0.2.86",
