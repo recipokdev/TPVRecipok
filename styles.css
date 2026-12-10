@@ -4206,6 +4206,20 @@ body.theme-dark .enc-close-table th {
   flex-wrap: wrap;
   margin-bottom: 10px;
 }
+.enc-range-input {
+  font: inherit;
+  font-size: 15px;
+  padding: 8px 10px;
+  border: 1px solid #d1d5db;
+  border-radius: 10px;
+  background: #f9fafb;
+  width: 170px;
+  cursor: pointer;
+}
+.enc-range-bar .enc-chip.is-on {
+  background: #1f7ae0;
+  color: #fff;
+}
 .enc-search {
   flex: 1;
   min-width: 220px;

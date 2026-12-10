@@ -12712,7 +12712,7 @@ if (
     // un pedido cancelado ya no se puede editar en FacturaScripts: primero el texto, luego se cancela
     /syncFsObservaciones\(order\)\s*\.then\(\(\) => cancelFsPedidoQuietly\(order\.fsIdpedido\)\)/.test(encargosJs) &&
     // lista del dia impresa
-    encargosJs.includes("ENCARGOS PARA HOY (");
+    encargosJs.includes("ENCARGOS PARA HOY") && encargosJs.includes("ENCARGOS PARA MAÑANA") && encargosJs.includes("encListPrintTomorrowBtn") && encargosJs.includes("function listRange()");
   // Encontrado con la prueba de dos TPV (2026-11-03): el error del servidor al cobrar un anticipo se borraba al instante
   // porque renderPage2 redibujaba la caja de errores; ahora se conserva hasta que el usuario toque algo.
   const okWizErr =
@@ -13475,6 +13475,8 @@ mustContain(renderer, "await getApiResourcesSet({ force: true }).catch(() => {})
   if (srvDisp) mustContain(srvDisp, "'move-customer-order',", "La accion de ordenar encargos esta registrada en el despachador");
   mustContain(fs.readFileSync(path.join(__dirname, "..", "..", "js", "tpv", "encargos.js"), "utf8"), 'postWithRetry("move-customer-order"', "El TPV manda al servidor el nuevo orden de un encargo (numero del dia intacto)");
   mustContain(fs.readFileSync(path.join(__dirname, "..", "..", "js", "tpv", "encargos.js"), "utf8"), 'by: listMoveMode() === "pickup" ? "pickup" : "creation"', "El TPV ordena a mano tambien dentro de cada dia de recogida (vista Por recogida, Falta recoger)");
+  mustContain(fs.readFileSync(path.join(__dirname, "..", "..", "index.html"), "utf8"), 'id="encListFrom" type="date"', "La lista de Encargos tiene filtro por dias de recogida (Desde / Hasta)");
+  mustContain(fs.readFileSync(path.join(__dirname, "..", "..", "js", "tpv", "encargos.js"), "utf8"), "if (f && !t) return { from: f, to: f };", "Sin fecha Hasta el filtro de Encargos cuenta solo el dia de Desde");
   mustContain(fs.readFileSync(path.join(__dirname, "..", "..", "styles.css"), "utf8"), "touch-action: none;", "La tira de arrastre de los encargos captura el dedo y el resto de la fila sigue desplazando la lista");
   mustContain(fs.readFileSync(path.join(__dirname, "..", "..", "js", "tpv", "encargos.js"), "utf8"), "const name = wizName();", "El nombre de un encargo nuevo sale del cliente del carrito (placeholder) si la casilla se deja vacia");
   mustContain(fs.readFileSync(path.join(__dirname, "..", "..", "js", "tpv", "encargos.js"), "utf8"), 'getItem("tpv_enc_list_group") === "creacion" ? "creacion" : "recogida"', "La lista de encargos se agrupa por dia de recogida por defecto");

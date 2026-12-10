@@ -2028,7 +2028,7 @@
   // ------------------------------------------------------------------ lista de encargos
 
   // group: «creacion» (por dia en que se creo el encargo, con su numero del dia: lo normal) o «recogida» (por dia de recogida, como antes).
-  const list = { open: false, tab: "pendiente", q: "", rows: [], loading: false, counts: {}, seq: 0, error: "", group: loadListGroup(), groupOpen: {} };
+  const list = { open: false, tab: "pendiente", q: "", from: "", to: "", rows: [], loading: false, counts: {}, seq: 0, error: "", group: loadListGroup(), groupOpen: {} };
   function loadListGroup() {
     try {
       // Por defecto, por dia de RECOGIDA (lo que mira el cliente de la tienda); «Por creacion» se elige a mano y se recuerda.
@@ -2045,6 +2045,8 @@
     list.groupOpen = {};
     list.tab = "pendiente";
     list.q = "";
+    list.from = "";
+    list.to = "";
     $("encListSearch").value = "";
     $("encargosListOverlay").classList.remove("hidden");
     lockAppUI();
@@ -2055,6 +2057,21 @@
     list.open = false;
     $("encargosListOverlay").classList.add("hidden");
     unlockAppUI();
+  }
+
+  // Filtro por dias de RECOGIDA: «Desde» y «Hasta» (casillas de fecha). Sin «Hasta» cuenta solo el dia de «Desde»; sin «Desde» pero con «Hasta»,
+  // todo hasta ese dia; sin ninguno, sin filtro. Si se ponen al reves se dan la vuelta.
+  function listRange() {
+    const f = list.from, t = list.to;
+    if (!f && !t) return null;
+    if (f && !t) return { from: f, to: f };
+    if (!f && t) return { from: "", to: t };
+    return f <= t ? { from: f, to: t } : { from: t, to: f };
+  }
+  function rangeText(rg) {
+    if (!rg) return "";
+    if (!rg.from) return `hasta el ${dayLabelLong(rg.to)}`;
+    return rg.from === rg.to ? `el ${dayLabelLong(rg.from)}` : `del ${dayLabelLong(rg.from)} al ${dayLabelLong(rg.to)}`;
   }
 
   function statusesForTab(tab) {
@@ -2069,7 +2086,11 @@
     renderList();
     const query = { status: statusesForTab(list.tab), withLines: "1", limit: "500" };
     if (list.q) query.q = list.q;
-    if (list.tab !== "pendiente") query.from = dateKey(addDays(new Date(), -45));
+    const rg = listRange();
+    if (rg) {
+      if (rg.from) query.from = rg.from;
+      if (rg.to) query.to = rg.to;
+    } else if (list.tab !== "pendiente") query.from = dateKey(addDays(new Date(), -45));
     try {
       const r = await call("list-customer-orders", { query });
       if (mySeq !== list.seq) return;
@@ -2082,7 +2103,7 @@
       list.error = "Sin conexión con el servidor.";
     }
     list.loading = false;
-    if (list.tab === "pendiente" && !list.q) list.counts.pendiente = list.rows.length;
+    if (list.tab === "pendiente" && !list.q && !rg) list.counts.pendiente = list.rows.length;
     renderList();
   }
 
@@ -2266,6 +2287,23 @@
     box.addEventListener("pointercancel", finish(false));
   }
 
+  function syncRangeUi() {
+    const rg = listRange();
+    const f = $("encListFrom"), t = $("encListTo");
+    if (f && f.value !== list.from) f.value = list.from;
+    if (t && t.value !== list.to) t.value = list.to;
+    $("encListRangeClear")?.classList.toggle("hidden", !rg);
+    $("encListPrintRangeBtn")?.classList.toggle("hidden", !rg);
+    const today = dateKey(new Date());
+    const tomorrow = dateKey(addDays(new Date(), 1));
+    document.querySelectorAll("#encListRangeQuick button[data-q]").forEach((b) => {
+      const day = b.dataset.q === "today" ? today : tomorrow;
+      b.classList.toggle("is-on", !!rg && rg.from === day && rg.to === day);
+    });
+    const hint = $("encListRangeHint");
+    if (hint) hint.textContent = rg ? `Solo se ven los encargos con recogida ${rangeText(rg)}.` : "";
+  }
+
   function renderList() {
     if (drag?.active) return; // un repintado en pleno arrastre (p. ej. llega un cambio de otro terminal) lo cortaria
     document.querySelectorAll("#encListGroups button[data-group]").forEach((b) => b.classList.toggle("is-on", b.dataset.group === list.group));
@@ -2273,13 +2311,14 @@
       b.classList.toggle("is-on", b.dataset.tab === list.tab);
       if (b.dataset.tab === "pendiente") b.textContent = `Falta recoger${list.counts.pendiente != null ? ` (${list.counts.pendiente})` : ""}`;
     });
+    syncRangeUi();
     const box = $("encListBody");
     if (list.loading && !list.rows.length) {
       box.innerHTML = `<div class="enc-empty">Cargando…</div>`;
     } else if (list.error && !list.rows.length) {
       box.innerHTML = `<div class="enc-empty is-err">${escapeHtml(list.error)}</div>`;
     } else if (!list.rows.length) {
-      box.innerHTML = `<div class="enc-empty">${list.q ? "Ningún encargo coincide con la búsqueda." : list.tab === "pendiente" ? "No hay encargos pendientes." : "No hay encargos en esta lista (últimos 45 días)."}</div>`;
+      box.innerHTML = `<div class="enc-empty">${list.q ? "Ningún encargo coincide con la búsqueda." : listRange() ? `Ningún encargo con recogida ${escapeHtml(rangeText(listRange()))}.` : list.tab === "pendiente" ? "No hay encargos pendientes." : "No hay encargos en esta lista (últimos 45 días)."}</div>`;
     } else {
       const today = dateKey(new Date());
       const tomorrow = dateKey(addDays(new Date(), 1));
@@ -2769,29 +2808,45 @@
 
   // ------------------------------------------------------------------ lista del día (impresa)
 
-  async function printTodayList() {
+  // kind: «today» (hoy y lo vencido), «tomorrow» (solo mañana) o «range» (el filtro de la lista: dias de recogida entre Desde y Hasta).
+  async function printOrdersList(kind) {
     let rows = [];
     const today = dateKey(new Date());
+    const tomorrow = dateKey(addDays(new Date(), 1));
+    const rg = kind === "range" ? listRange() : null;
+    if (kind === "range" && !rg) return toast("Pon primero un día en el filtro de fechas.", "info", "Encargos");
+    const query = { status: "pendiente", withLines: "1", limit: "500" };
+    if (kind === "tomorrow") { query.from = tomorrow; query.to = tomorrow; }
+    else if (rg) { if (rg.from) query.from = rg.from; if (rg.to) query.to = rg.to; }
+    else query.to = today;
+    const what = kind === "tomorrow" ? "mañana" : rg ? rangeText(rg) : "hoy";
     try {
-      const r = await call("list-customer-orders", { query: { status: "pendiente", to: today, withLines: "1", limit: "500" } });
+      const r = await call("list-customer-orders", { query });
       if (!r.ok) throw new Error();
       // La lista de la pared es la de lo que se entrega AQUÍ (lo enviado a otro terminal lo imprime ese terminal).
       rows = (r.json.data || []).filter(deliversHere).sort((a, b) => String(a.pickupAt).localeCompare(String(b.pickupAt)));
     } catch {
-      return toast("No se pudo cargar la lista de hoy.", "warn", "Encargos");
+      return toast(`No se pudo cargar la lista (${what}).`, "warn", "Encargos");
     }
-    if (!rows.length) return toast("No hay encargos para hoy ni vencidos.", "info", "Encargos");
+    if (!rows.length) return toast(kind === "today" ? "No hay encargos para hoy ni vencidos." : `No hay encargos pendientes con recogida ${what}.`, "info", "Encargos");
     const esc = escapeHtml;
     // Para colgar en la pared: los datos del resguardo (hora, nombre, teléfono, productos, nota) sin precios y bien
     // marcados. Sin rellenos negros ni bordes gruesos: la termica POS-80C no los aguanta (ver ticketShell).
+    // Mas de un dia (rango): cada dia lleva su titulo para poder colgarlo/repartirlo por jornadas.
+    const multiDay = kind === "range" && new Set(rows.map((o) => String(o.pickupAt).slice(0, 10))).size > 1;
+    let lastDay = "";
     const body = rows
       .map((o) => {
-        const late = String(o.pickupAt).slice(0, 10) < today;
+        const day = String(o.pickupAt).slice(0, 10);
+        const dayHead = multiDay && day !== lastDay ? `<div class="sep"></div><div class="c b" style="font-size:16px">${esc(dayLabelLong(day).toUpperCase())}</div>` : "";
+        lastDay = day;
+        const late = day < today;
         const items = (Array.isArray(o.lines) ? o.lines : [])
           .filter((l) => l && String(l.name || "").trim())
           .map((l) => `<div class="w-line">${esc(fmtQty(l.qty))} x ${esc(lineLabel(l))}</div>`)
           .join("");
         return (
+          dayHead +
           `<div class="sep"></div>` +
           `<div class="r"><span class="w-time">${esc(String(o.pickupAt).slice(11, 16))}</span><span class="w-state">${o.pending > 0 ? "A COBRAR" : "PAGADO"}</span></div>` +
           (late ? `<div class="s b">VENCIDO: era para ${esc(dayLabelLong(String(o.pickupAt).slice(0, 10)))}</div>` : "") +
@@ -2804,11 +2859,12 @@
       .join("");
     const html = ticketShell(
       `<style>.w-time{font-size:26px;font-weight:900;letter-spacing:-0.5px}.w-state{font-size:13px;font-weight:800;border:2px solid #000;padding:2px 6px;align-self:center}.w-name{font-size:19px;font-weight:900;margin-top:2px;word-break:break-word}.w-phone{font-size:14px;font-weight:700}.w-lines{margin:4px 0 2px}.w-line{font-size:15px;font-weight:700;line-height:1.3;word-break:break-word}</style>` +
-        `<div class="c b" style="font-size:18px">ENCARGOS PARA HOY (${rows.length})</div><div class="c s">${esc(dayLabelLong(today))} · impreso ${esc(formatDateTimeEs(Date.now()))}</div>` +
+        `<div class="c b" style="font-size:18px">${kind === "tomorrow" ? "ENCARGOS PARA MAÑANA" : kind === "range" ? "ENCARGOS" : "ENCARGOS PARA HOY"} (${rows.length})</div><div class="c s">${esc(kind === "tomorrow" ? dayLabelLong(tomorrow) : kind === "range" ? rangeText(rg) : dayLabelLong(today))} · impreso ${esc(formatDateTimeEs(Date.now()))}</div>` +
         body,
     );
     await printHtml(html);
   }
+  const printTodayList = () => printOrdersList("today");
 
   // ------------------------------------------------------------------ tiempo real
 
@@ -2885,7 +2941,22 @@
       } catch {}
       renderList();
     });
-    $("encListPrintBtn")?.addEventListener("click", () => printBusy("encListPrintBtn", () => printTodayList()));
+    $("encListPrintBtn")?.addEventListener("click", () => printBusy("encListPrintBtn", () => printOrdersList("today")));
+    $("encListPrintTomorrowBtn")?.addEventListener("click", () => printBusy("encListPrintTomorrowBtn", () => printOrdersList("tomorrow")));
+    $("encListPrintRangeBtn")?.addEventListener("click", () => printBusy("encListPrintRangeBtn", () => printOrdersList("range")));
+    // Filtro por dias de recogida (Desde / Hasta; sin Hasta, solo el dia de Desde).
+    const setRange = (from, to) => { list.from = from; list.to = to; loadList().catch(() => {}); };
+    $("encListFrom")?.addEventListener("change", () => setRange($("encListFrom").value || "", list.to));
+    $("encListTo")?.addEventListener("change", () => setRange(list.from, $("encListTo").value || ""));
+    for (const id of ["encListFrom", "encListTo"]) $(id)?.addEventListener("click", () => { try { $(id).showPicker?.(); } catch {} });
+    $("encListRangeQuick")?.addEventListener("click", (e) => {
+      const b = e.target.closest("button[data-q]");
+      if (!b) return;
+      const day = dateKey(b.dataset.q === "today" ? new Date() : addDays(new Date(), 1));
+      const on = list.from === day && !list.to;
+      setRange(on ? "" : day, "");
+    });
+    $("encListRangeClear")?.addEventListener("click", () => setRange("", ""));
 
     $("encDetCloseBtn")?.addEventListener("click", () => closeDetail());
     $("encDetCloseBtn2")?.addEventListener("click", () => closeDetail());
@@ -4260,6 +4331,8 @@
     fsTotalWithDiscounts,
     onRealtime,
     printTodayList,
+    printOrdersList,
+    getLastPrintHtml: () => state.lastPrintHtml || "",
     fsDeliveryFields,
     pickDestination,
     changeDestinationFlow,

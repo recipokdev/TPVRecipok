@@ -1453,8 +1453,28 @@
               <button type="button" class="enc-chip is-on" data-group="creacion" title="Por el día en que se creó el encargo, con su número del día">Por creación</button>
               <button type="button" class="enc-chip" data-group="recogida" title="Por el día de recogida">Por recogida</button>
             </div>
+          </div>
+          <div class="enc-list-bar enc-range-bar">
+            <span class="enc-small">Recogida del</span>
+            <input id="encListFrom" type="date" class="enc-range-input" aria-label="Filtrar desde el día" />
+            <span class="enc-small">al</span>
+            <input id="encListTo" type="date" class="enc-range-input" aria-label="Filtrar hasta el día (vacío: solo el día de inicio)" />
+            <div id="encListRangeQuick" class="enc-chips">
+              <button type="button" class="enc-chip" data-q="today">Hoy</button>
+              <button type="button" class="enc-chip" data-q="tomorrow">Mañana</button>
+            </div>
+            <button type="button" id="encListRangeClear" class="enc-btn enc-btn-outline enc-btn-sm hidden">Quitar filtro</button>
+            <span id="encListRangeHint" class="enc-small"></span>
+          </div>
+          <div class="enc-list-bar enc-print-bar">
             <button type="button" id="encListPrintBtn" class="enc-btn enc-btn-outline enc-btn-sm">
               Imprimir lista de hoy
+            </button>
+            <button type="button" id="encListPrintTomorrowBtn" class="enc-btn enc-btn-outline enc-btn-sm">
+              Imprimir lista de mañana
+            </button>
+            <button type="button" id="encListPrintRangeBtn" class="enc-btn enc-btn-outline enc-btn-sm hidden">
+              Imprimir lo filtrado
             </button>
           </div>
           <div id="encListBody" class="enc-list-body"></div>

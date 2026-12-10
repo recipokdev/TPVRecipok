@@ -435,6 +435,11 @@ const SUITES = [
     args: ["tools/tests/run-encargos-grupos.js"], timeoutMs: 150000,
   },
   {
+    id: "encargos-filtro-fechas", area: F, level: "standard", title: "Encargos: filtro por fechas e impresión de hoy, mañana y lo filtrado",
+    what: "Con un servidor falso que entiende from/to: Desde sin Hasta = un solo día; Desde+Hasta = rango (al revés se dan la vuelta); solo Hasta = todo hasta ese día; atajos Hoy/Mañana; Quitar filtro; imprimir hoy (con vencidos), mañana y lo filtrado (con título por día).",
+    args: ["tools/tests/run-encargos-rango.js"], timeoutMs: 170000,
+  },
+  {
     id: "encargos-por-terminal", area: F, level: "standard", title: "Encargos por terminal: cada terminal ve los suyos, destino al crear y reglas de cobro",
     what: "Reglas del jefe (4-dic-2026) para empresas con varios terminales, sin tocar nada real: el TPV de verdad contra el código real del servidor de Encargos servido en este PC (PHP y MariaDB de XAMPP, base temporal) y un FacturaScripts de mentira. Servidor (56 reglas): cada terminal ve solo lo que creó o le han enviado; a otro terminal solo va sin cobrar o cobrado entero; con un anticipo a medias no se cambia el destino; enviado y cobrado no admite cambios de productos; se recoge solo en el destino; con dinero se cancela donde se cobró; el cierre de caja cuenta lo cobrado y entregado en cada caja; con la opción apagada todo sigue por tienda. Pantalla (36): la ventana «¿Dónde se recoge?» sale solo con más de un terminal, el asistente no deja guardar un anticipo a medias para otro terminal, etiquetas «Se entrega en…» / «Enviado desde…», botones que tocan en cada terminal, «Cambiar dónde se entrega» y el «?» con las reglas. Si en el PC falta XAMPP o la carpeta paraPlesk, se omite.",
     args: ["tools/tests/run-encargos-por-terminal.js"], timeoutMs: 320000,
