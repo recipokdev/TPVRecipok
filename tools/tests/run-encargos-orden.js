@@ -77,7 +77,9 @@ function check(name, cond, extra) {
 
     await win.evaluate(() => window.TPV_ENCARGOS.openList());
     await win.waitForTimeout(800);
-    // «Por creacion» es la agrupacion por defecto? si no, se pulsa.
+    for (let i = 0; i < 20 && !(await win.evaluate(() => document.querySelectorAll("#encListBody .enc-item").length >= 6)); i++) await win.waitForTimeout(300);
+    check("por defecto la lista se agrupa por dia de RECOGIDA", await win.evaluate(() => document.querySelector('#encListGroups button[data-group="recogida"]')?.classList.contains("is-on") === true));
+    // «Por creacion» (donde se ordena a mano) se elige pulsando.
     await win.evaluate(() => document.querySelector('#encListGroups button[data-group="creacion"]')?.click());
     await win.waitForTimeout(500);
     check("salen los botones de mover", await win.evaluate(() => document.querySelectorAll("#encListBody .enc-item-mv").length > 0));

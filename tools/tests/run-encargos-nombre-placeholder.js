@@ -52,6 +52,7 @@ function check(name, cond, extra) {
       await window.TPV_CFG.set("ui.encargosEnabled", true);
       await window.TPV_ENCARGOS.loadEnabled();
       window.TPV_ENCARGOS.init(); // enlaza los botones del asistente (en la app real lo hace el arranque; es idempotente)
+      for (let i = 0; i < 60 && !(Array.isArray(products) && products.length); i++) await new Promise((r) => setTimeout(r, 500));
       const p = products.find((x) => Number(x.price) > 0 && !x.variants);
       addToCart(p);
       TPV_STATE.offline = false;
@@ -69,10 +70,14 @@ function check(name, cond, extra) {
     const close = () => win.evaluate(() => document.getElementById("encWizCloseBtn").click()).then(() => win.waitForTimeout(400));
     const next = () => win.evaluate(() => { document.getElementById("encDayChips")?.querySelector('[data-day="tomorrow"]')?.click(); document.getElementById("encNextBtn").click(); }).then(() => win.waitForTimeout(500));
 
-    await win.waitForTimeout(800);
+    for (let i = 0; i < 10; i++) { // espera a que el carrito tenga lineas visibles (el pintado del carrito es asincrono)
+      if (await win.evaluate(() => typeof hasVisibleCartLines === "function" && hasVisibleCartLines() && !TPV_STATE.offline)) break;
+      await win.waitForTimeout(500);
+    }
     await win.evaluate(() => window.TPV_ENCARGOS.openWizard());
-    await win.waitForTimeout(1200);
+    await win.waitForTimeout(1500);
     if (0) console.log("DIAG", JSON.stringify(await win.evaluate(() => ({ toasts: [...document.querySelectorAll("#toastContainer .toast")].map((t) => t.textContent.replace(/\\s+/g, " ").trim()), msg: document.getElementById("msgOverlay") && !document.getElementById("msgOverlay").classList.contains("hidden") ? document.getElementById("msgTitle").textContent + " / " + document.getElementById("msgBody")?.textContent : "", cash: !!window.cashSession?.open, off: typeof TPV_STATE !== "undefined" && TPV_STATE.offline, cartN: cart.length }))));
+    if (process.env.ENC_SHOT) await win.screenshot({ path: process.env.ENC_SHOT });
     let st = await state();
     check("con un cliente en el carrito, el asistente se abre", st.open, st);
     check("su nombre y telefono salen de fondo (placeholder) y las casillas estan vacias", st.nameVal === "" && st.namePh === "María Pérez" && st.phoneVal === "" && st.phonePh === "600111222", st);
@@ -89,6 +94,61 @@ function check(name, cond, extra) {
     await next();
     st = await state();
     check("si se escribe un nombre, manda el escrito", st.page2 && st.p2 === "Otra Persona", st);
+    await close();
+
+    // cambiar el cliente SIN salir del asistente
+    await win.evaluate(() => window.TPV_ENCARGOS.openWizard());
+    await win.waitForTimeout(1000);
+    const cs = () => win.evaluate(() => ({
+      btn: !document.getElementById("encChangeCustomerBtn").classList.contains("hidden"),
+      cust: document.getElementById("encCustomer").textContent,
+      namePh: document.getElementById("encName").placeholder, phonePh: document.getElementById("encPhone").placeholder,
+      total: document.getElementById("encSumTotal").textContent,
+    }));
+    let c0 = await cs();
+    check("el asistente trae el boton «Cambiar cliente» y el cliente actual", c0.btn && c0.cust === "María Pérez", c0);
+    await win.evaluate(() => {
+      window.CUSTOMER_SELECTOR.open = () => { // simula elegir otro cliente en el listado
+        window.__sel = { codcliente: "888", nombre: "Pedro Gómez", telefono1: "611222333" };
+        window.CUSTOMER_SELECTOR.listCustomers = () => [{ codcliente: "777", nombre: "María Pérez", telefono1: "600111222" }, window.__sel, { codcliente: "1", nombre: "Ventas tickets" }];
+        window.CUSTOMER_SELECTOR._emitChange();
+      };
+      document.getElementById("encChangeCustomerBtn").click();
+    });
+    await win.waitForTimeout(700);
+    c0 = await cs();
+    check("al elegir otro cliente cambia el de la factura y el nombre/telefono de fondo, sin cerrar el asistente", c0.cust === "Pedro Gómez" && c0.namePh === "Pedro Gómez" && c0.phonePh === "611222333", c0);
+    await next();
+    st = await state();
+    check("...y dejar Nombre vacio usa el del NUEVO cliente", st.page2 && st.p2 === "Pedro Gómez", st);
+    await close();
+
+    // fecha de recogida: la casilla esta siempre a la vista; Hoy / Mañana la rellenan; sin boton «Otro dia»
+    await win.evaluate(() => { window.__sel = { codcliente: "777", nombre: "María Pérez", telefono1: "600111222" }; window.TPV_ENCARGOS.openWizard(); });
+    await win.waitForTimeout(1200);
+    const dk = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+    const day = () => win.evaluate(() => {
+      const i = document.getElementById("encDayInput"), r = i.getBoundingClientRect();
+      return { val: i.value, visible: r.width > 50 && r.height > 10 && !i.classList.contains("hidden"), on: [...document.querySelectorAll("#encDayChips button.is-on")].map((b) => b.dataset.day).join(","), custom: !!document.getElementById("encDayCustomBtn") };
+    });
+    let dy = await day();
+    check("la casilla de fecha esta visible, con la fecha de hoy y «Hoy» marcado; no hay «Otro dia»", dy.visible && dy.val === dk(0) && dy.on === "today" && !dy.custom, dy);
+    await win.evaluate(() => document.querySelector('#encDayChips button[data-day="tomorrow"]').click());
+    await win.waitForTimeout(300);
+    dy = await day();
+    check("pulsar «Mañana» pone la fecha de mañana en la casilla", dy.val === dk(1) && dy.on === "tomorrow", dy);
+    await win.evaluate((v) => { const i = document.getElementById("encDayInput"); i.value = v; i.dispatchEvent(new Event("change", { bubbles: true })); }, dk(5));
+    await win.waitForTimeout(300);
+    dy = await day();
+    check("elegir otra fecha en la casilla la mantiene y apaga Hoy y Mañana", dy.val === dk(5) && dy.on === "", dy);
+    await win.evaluate((v) => { const i = document.getElementById("encDayInput"); i.value = v; i.dispatchEvent(new Event("change", { bubbles: true })); }, dk(1));
+    await win.waitForTimeout(300);
+    dy = await day();
+    check("escribir la fecha de mañana en la casilla marca el boton «Mañana»", dy.val === dk(1) && dy.on === "tomorrow", dy);
+    await win.evaluate((v) => { const i = document.getElementById("encDayInput"); i.value = v; i.dispatchEvent(new Event("change", { bubbles: true })); }, dk(-3));
+    await win.waitForTimeout(300);
+    dy = await day();
+    check("una fecha que ya paso se rechaza (vuelve a la anterior)", dy.val === dk(1), dy);
     await close();
 
     // cliente generico (sin nombre util): sigue siendo obligatorio

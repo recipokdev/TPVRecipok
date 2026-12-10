@@ -1557,9 +1557,8 @@
                 <div class="enc-chips" id="encDayChips">
                   <button type="button" class="enc-chip" data-day="today">Hoy</button>
                   <button type="button" class="enc-chip" data-day="tomorrow">Mañana</button>
-                  <button type="button" class="enc-chip" data-day="custom" id="encDayCustomBtn">Otro día…</button>
+                  <input id="encDayInput" type="date" class="enc-day-input" aria-label="Día de recogida" />
                 </div>
-                <input id="encDayInput" type="date" class="enc-day-input hidden" />
               </div>
               <div class="enc-field">
                 <span>Hora *</span>
@@ -1578,12 +1577,15 @@
 
             <div class="enc-field enc-invoice-card">
               <span>Cliente de la factura</span>
-              <div class="enc-readonly" id="encCustomer">—</div>
+              <div class="enc-customer-row">
+                <div class="enc-readonly" id="encCustomer">—</div>
+                <button type="button" id="encChangeCustomerBtn" class="enc-btn enc-btn-soft enc-btn-sm">Cambiar cliente</button>
+              </div>
               <div class="enc-use-row">
                 <button type="button" id="encUseNameBtn" class="enc-use-btn hidden"></button>
                 <button type="button" id="encUsePhoneBtn" class="enc-use-btn hidden"></button>
               </div>
-              <small>Se usará al facturar, cuando se recoja. Para cambiarlo, elige otro cliente en el carrito antes de pasar a encargo.</small>
+              <small id="encCustomerHint">Se usará al facturar, cuando se recoja.</small>
             </div>
 
             <div class="enc-summary">

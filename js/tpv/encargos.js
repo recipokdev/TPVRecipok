@@ -952,7 +952,6 @@
     }
     $("encLabel").value = "";
     $("encNotes").value = "";
-    $("encDayInput").value = "";
     $("encSumDetail").classList.add("hidden");
     showWizError("");
 
@@ -1071,16 +1070,20 @@
       })
       .join("");
     $("encCustomer").textContent = wiz.customerName;
+    $("encChangeCustomerBtn")?.classList.toggle("hidden", wiz.mode !== "new");
+    if ($("encCustomerHint")) $("encCustomerHint").textContent = wiz.mode === "new" ? "Se usará al facturar, cuando se recoja." : "Se usará al facturar, cuando se recoja. Para cambiarlo, elige otro cliente en el carrito antes de pasar a encargo.";
 
     // Página 1: chips de día y hora
     const key = wizDayKey();
     $("encDayChips")
       .querySelectorAll("button[data-day]")
       .forEach((b) => b.classList.toggle("is-on", b.dataset.day === wiz.day));
-    const customBtn = $("encDayCustomBtn");
-    customBtn.textContent = wiz.day === "custom" && wiz.customDay ? dayLabelLong(wiz.customDay) : "Otro día…";
+    // La casilla de fecha esta siempre a la vista: «Hoy» y «Mañana» la rellenan; elegir otra fecha en ella deja ambos botones apagados.
+    const dayInput = $("encDayInput");
+    dayInput.min = dateKey(new Date());
+    dayInput.value = key;
     $("encTime").value = wiz.time;
-    $("encDayLabel").textContent = wiz.day === "custom" ? "" : dayLabelLong(key);
+    $("encDayLabel").textContent = dayLabelLong(key);
 
     if (!p1) renderPage2();
   }
@@ -1188,6 +1191,40 @@
     wiz.amountText = n === 0 ? "" : decimals > 0 ? (n / 100).toFixed(decimals).replace(".", ",") : String(Math.round(n / 100));
     wiz.cashTouched = false;
     renderPage2();
+  }
+
+  // Cambiar el cliente de la factura SIN salir del asistente: se abre el listado de clientes del carrito y, al elegir uno, el encargo lo toma
+  // (nombre y telefono de fondo, tarifa y total del carrito). El selector avisa por su _onChange, que se envuelve una sola vez.
+  function ensureCustomerHook() {
+    const CS = window.CUSTOMER_SELECTOR;
+    if (!CS) return false;
+    if (CS.__encHookFn && CS._onChange === CS.__encHookFn) return true;
+    const prev = CS._onChange;
+    const fn = function (c) {
+      if (typeof prev === "function") prev.apply(this, arguments);
+      onWizardCustomerChanged(c).catch(() => {});
+    };
+    CS.__encHookFn = fn;
+    CS._onChange = fn;
+    return true;
+  }
+
+  async function onWizardCustomerChanged() {
+    if (!wiz.open || wiz.mode !== "new") return;
+    // La tarifa del cliente nuevo puede cambiar los precios del carrito: se espera a que acabe de aplicarse.
+    await new Promise((r) => setTimeout(r, 0));
+    if (typeof activeCustomerTariffReadyPromise !== "undefined") await activeCustomerTariffReadyPromise;
+    if (!wiz.open || wiz.mode !== "new") return;
+    const customer = window.CUSTOMER_SELECTOR?.getSelectedCustomer?.() || {};
+    wiz.snapshot = (Array.isArray(cart) ? cart : []).map((l) => ({ ...l }));
+    wiz.total = round2(getCartTotal(wiz.snapshot));
+    wiz.codcliente = String(customer.codcliente || currentTerminal?.codcliente || "1");
+    wiz.customerName = String(customer.nombre || "").trim() || "Cliente por defecto";
+    const ct = customerContact(wiz.codcliente);
+    wiz.contact = ct;
+    $("encName").placeholder = ct.name || "";
+    $("encPhone").placeholder = ct.phone || "";
+    renderWizard();
   }
 
   // Nombre y telefono de quien encarga. En un encargo NUEVO el cliente del carrito no se escribe en la casilla: sale de fondo (placeholder)
@@ -1723,6 +1760,10 @@
 
     $("passToEncargoBtn")?.addEventListener("click", () => openWizard());
     $("encDestChangeBtn")?.addEventListener("click", () => changeWizDestination());
+    $("encChangeCustomerBtn")?.addEventListener("click", () => {
+      if (wiz.mode !== "new" || !ensureCustomerHook()) return;
+      window.CUSTOMER_SELECTOR.open();
+    });
     // «?»: recordatorio de las reglas de los encargos entre terminales (en todas las ventanas de Encargos).
     document.addEventListener("click", (e) => {
       if (e.target.closest?.("[data-enc-help]")) openHelp();
@@ -1762,24 +1803,22 @@
       const b = e.target.closest("button[data-day]");
       if (!b) return;
       const day = b.dataset.day;
-      if (day === "custom") {
-        const input = $("encDayInput");
-        input.min = dateKey(new Date());
-        input.classList.remove("hidden");
-        (input.showPicker ? (() => { try { input.showPicker(); } catch { input.focus(); } }) : () => input.focus())();
-        return;
-      }
       wiz.day = day;
-      $("encDayInput").classList.add("hidden");
       if (day === "today" && wiz.time < defaultTimeForToday()) wiz.time = defaultTimeForToday();
       renderWizard();
     });
     $("encDayInput")?.addEventListener("change", () => {
       const v = $("encDayInput").value;
-      if (!v) return;
-      wiz.day = "custom";
-      wiz.customDay = v;
+      if (!v) return renderWizard(); // «Borrar» en el calendario: se vuelve a poner la fecha de antes
+      if (v < dateKey(new Date())) return renderWizard(); // no se encarga para un dia que ya paso
+      wiz.day = v === dateKey(new Date()) ? "today" : v === dateKey(addDays(new Date(), 1)) ? "tomorrow" : "custom";
+      wiz.customDay = wiz.day === "custom" ? v : "";
+      if (wiz.day === "today" && wiz.time < defaultTimeForToday()) wiz.time = defaultTimeForToday();
       renderWizard();
+    });
+    // Tocar la casilla abre el calendario (en el movil/tactil el icono es pequeño).
+    $("encDayInput")?.addEventListener("click", () => {
+      try { $("encDayInput").showPicker?.(); } catch {}
     });
     $("encTime")?.addEventListener("change", () => {
       wiz.time = $("encTime").value || wiz.time;
@@ -1992,9 +2031,10 @@
   const list = { open: false, tab: "pendiente", q: "", rows: [], loading: false, counts: {}, seq: 0, error: "", group: loadListGroup() };
   function loadListGroup() {
     try {
-      return localStorage.getItem("tpv_enc_list_group") === "recogida" ? "recogida" : "creacion";
+      // Por defecto, por dia de RECOGIDA (lo que mira el cliente de la tienda); «Por creacion» se elige a mano y se recuerda.
+      return localStorage.getItem("tpv_enc_list_group") === "creacion" ? "creacion" : "recogida";
     } catch {
-      return "creacion";
+      return "recogida";
     }
   }
   const detail = { open: false, order: null };
@@ -3829,8 +3869,6 @@
     $("encPhone").value = fresh.customerPhone || "";
     $("encLabel").value = fresh.orderLabel || "";
     $("encNotes").value = fresh.notes || "";
-    $("encDayInput").value = wiz.day === "custom" ? d : "";
-    $("encDayInput").classList.toggle("hidden", wiz.day !== "custom");
     $("encSumDetail").classList.add("hidden");
     showWizError("");
     closeDetail();
@@ -3989,8 +4027,6 @@
       if (ct.phone) $("encPhone").value = ct.phone;
     }
     $("encNotes").value = edit.notes;
-    $("encDayInput").value = wiz.day === "custom" ? d : "";
-    $("encDayInput").classList.toggle("hidden", wiz.day !== "custom");
     $("encSumDetail").classList.add("hidden");
     showWizError("");
     wiz.open = true;

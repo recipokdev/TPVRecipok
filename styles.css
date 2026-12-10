@@ -3587,9 +3587,15 @@ body.encargo-editing #payCashBtn {
   background: #1e7be8;
   color: #fff;
 }
-.enc-day-input {
-  margin-top: 6px;
-  max-width: 240px;
+#encDayChips {
+  align-items: center;
+  flex-wrap: nowrap;
+}
+#encDayChips .enc-day-input {
+  flex: 0 0 190px;
+  width: 190px;
+  min-width: 0;
+  cursor: pointer;
 }
 .enc-time {
   display: flex;
@@ -12576,6 +12582,19 @@ body.theme-dark .email-config-qrtext code {
 }
 .enc-item-x:hover {
   background: #fef2f2;
+}
+
+.enc-customer-row {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+.enc-customer-row .enc-readonly {
+  flex: 1;
+  min-width: 0;
+}
+.enc-customer-row .enc-btn {
+  white-space: nowrap;
 }
 
 /* Orden a mano dentro del dia (solo «Por creacion») */

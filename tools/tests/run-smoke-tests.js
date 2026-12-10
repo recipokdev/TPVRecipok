@@ -13474,6 +13474,9 @@ mustContain(renderer, "await getApiResourcesSet({ force: true }).catch(() => {})
   mustContain(fs.readFileSync(path.join(__dirname, "..", "..", "js", "tpv", "encargos.js"), "utf8"), 'postWithRetry("move-customer-order"', "El TPV manda al servidor el nuevo orden de un encargo (numero del dia intacto)");
   mustContain(fs.readFileSync(path.join(__dirname, "..", "..", "styles.css"), "utf8"), "touch-action: none;", "La tira de arrastre de los encargos captura el dedo y el resto de la fila sigue desplazando la lista");
   mustContain(fs.readFileSync(path.join(__dirname, "..", "..", "js", "tpv", "encargos.js"), "utf8"), "const name = wizName();", "El nombre de un encargo nuevo sale del cliente del carrito (placeholder) si la casilla se deja vacia");
+  mustContain(fs.readFileSync(path.join(__dirname, "..", "..", "js", "tpv", "encargos.js"), "utf8"), 'getItem("tpv_enc_list_group") === "creacion" ? "creacion" : "recogida"', "La lista de encargos se agrupa por dia de recogida por defecto");
+  mustContain(fs.readFileSync(path.join(__dirname, "..", "..", "index.html"), "utf8"), 'id="encChangeCustomerBtn"', "El asistente de encargo permite cambiar el cliente sin salir");
+  mustContain(fs.readFileSync(path.join(__dirname, "..", "..", "index.html"), "utf8"), '<input id="encDayInput" type="date" class="enc-day-input" aria-label="Día de recogida" />', "La fecha de recogida del encargo es una casilla siempre visible (sin boton Otro dia)");
   mustContain(fs.readFileSync(path.join(__dirname, "..", "..", "renderer.js"), "utf8"), "if (opts?.preselectCodpago && !isFreeTicket) {", "El modal de cobro admite una forma de pago preseleccionada");
 }
 
