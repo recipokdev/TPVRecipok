@@ -57146,6 +57146,9 @@ let payModalState = {
   cashManual: false,
   // Identifica cada apertura de la ventana: un cobro que termina tarde no puede confirmar una ventana abierta despues.
   openToken: null,
+  // Formas de pago cuyo importe lo puso la APP (boton Máx o forma preseleccionada), no el cajero. Solo esas se reajustan solas al teclear
+  // el efectivo; lo que teclea el cajero (tarjeta, transferencia, Bizum...) ya esta cobrado en el datafono o el banco y no se toca nunca.
+  autoFilled: new Set(),
 };
 const payCashManualBtn = document.getElementById("payCashManualBtn");
 let PAY_SERIES_CACHE = [];
@@ -57364,58 +57367,81 @@ function remainingToPayCents() {
   return Math.max(0, (payModalState.totalCents || 0) - sumPagosCents());
 }
 
+// Recorte de los importes que NO son efectivo (tarjeta, transferencia, Bizum...). Reglas (10-dic-2026, fallo real: transferencia de 10 € + efectivo
+// de 11 € en un ticket de 20,85 € guardaba la transferencia como 9,85 €):
+//  1) Lo que no es efectivo no puede pasar del total del ticket (de eso no se da cambio).
+//  2) El efectivo NO le quita sitio: si el cajero teclea la tarjeta/transferencia, se queda como la tecleo y lo que sobre de efectivo es cambio.
+//  3) Solo los importes que puso la app (Máx, forma preseleccionada: payModalState.autoFilled) se reajustan al teclear el efectivo, para que
+//     «Máx en tarjeta y luego 5 € de efectivo» deje tarjeta = total − 5.
 function clampNonCashValue(codEdited) {
   const totalC = payModalState.totalCents || 0;
+  const formas = Array.isArray(payModalState.formas) ? payModalState.formas : [];
+  const isCashFp = (fp) => isCashPago({ codpago: fp.codpago, descripcion: fp.descripcion });
 
-  let cashGivenC = 0; // efectivo entregado (puede exceder)
-  let nonCashSumC = 0; // no-efectivo entregado
-
-  for (const fp of payModalState.formas) {
-    const cod = fp.codpago;
-    const vC = euroStrToCents(payModalState.values[cod] || "");
-    if (isCashPago({ codpago: cod, descripcion: fp.descripcion }))
-      cashGivenC += vC;
+  let cashGivenC = 0;
+  let nonCashSumC = 0;
+  for (const fp of formas) {
+    const vC = euroStrToCents(payModalState.values[fp.codpago] || "");
+    if (isCashFp(fp)) cashGivenC += vC;
     else nonCashSumC += vC;
   }
 
-  const maxNonCashTotalC = Math.max(0, totalC - Math.min(cashGivenC, totalC));
+  const editedFp = formas.find((x) => x.codpago === codEdited);
+  const editedIsCash = editedFp ? isCashFp(editedFp) : false;
 
-  if (nonCashSumC <= maxNonCashTotalC) return;
+  const setValue = (cod, c) => {
+    payModalState.values[cod] = centsToEuro2(c);
+    const inp = payMethodsList ? payMethodsList.querySelector(`.pay-amount[data-codpago="${cod}"]`) : null;
+    if (inp) inp.value = payModalState.values[cod];
+  };
 
-  const editedIsCash = isCashPago({
-    codpago: codEdited,
-    descripcion:
-      payModalState.formas.find((x) => x.codpago === codEdited)?.descripcion ||
-      "",
-  });
-
-  let targetCod = null;
-
-  if (!editedIsCash) {
-    targetCod = codEdited;
-  } else {
-    const rev = payModalState.formas.slice().reverse();
-    const lastNonCash = rev.find((fp) => {
-      const cod = fp.codpago;
-      if (isCashPago({ codpago: cod, descripcion: fp.descripcion }))
-        return false;
-      return euroStrToCents(payModalState.values[cod] || "") > 0;
-    });
-    targetCod = lastNonCash ? lastNonCash.codpago : null;
+  // 1) tope duro contra el total. Primero se quita de lo que puso la app (Máx) en OTRA forma: si hay tarjeta = Máx y el cajero teclea una
+  //    transferencia, la tarjeta cede el sitio y lo tecleado se respeta.
+  if (nonCashSumC > totalC) {
+    for (const fp of formas.slice().reverse()) {
+      if (nonCashSumC <= totalC) break;
+      if (isCashFp(fp) || fp.codpago === codEdited || !payModalState.autoFilled?.has(fp.codpago)) continue;
+      const curC = euroStrToCents(payModalState.values[fp.codpago] || "");
+      if (curC <= 0) continue;
+      const newC = Math.max(0, curC - (nonCashSumC - totalC));
+      setValue(fp.codpago, newC);
+      nonCashSumC -= curC - newC;
+    }
+  }
+  if (nonCashSumC > totalC) {
+    let targetCod = null;
+    if (!editedIsCash) {
+      targetCod = codEdited;
+    } else {
+      const lastNonCash = formas
+        .slice()
+        .reverse()
+        .find((fp) => !isCashFp(fp) && euroStrToCents(payModalState.values[fp.codpago] || "") > 0);
+      targetCod = lastNonCash ? lastNonCash.codpago : null;
+    }
+    if (targetCod) {
+      const curC = euroStrToCents(payModalState.values[targetCod] || "");
+      const newC = Math.max(0, curC - (nonCashSumC - totalC));
+      setValue(targetCod, newC);
+      nonCashSumC -= curC - newC;
+    }
   }
 
-  if (!targetCod) return;
-
-  const excessC = nonCashSumC - maxNonCashTotalC;
-  const curC = euroStrToCents(payModalState.values[targetCod] || "");
-  const newC = Math.max(0, curC - excessC);
-
-  payModalState.values[targetCod] = centsToEuro2(newC);
-
-  const inp = payMethodsList
-    ? payMethodsList.querySelector(`.pay-amount[data-codpago="${targetCod}"]`)
-    : null;
-  if (inp) inp.value = payModalState.values[targetCod];
+  // 3) al teclear el efectivo, solo se reajusta lo que puso la app
+  if (editedIsCash) {
+    let excessC = nonCashSumC + Math.min(cashGivenC, totalC) - totalC;
+    if (excessC > 0) {
+      for (const fp of formas.slice().reverse()) {
+        if (excessC <= 0) break;
+        if (isCashFp(fp) || !payModalState.autoFilled?.has(fp.codpago)) continue;
+        const curC = euroStrToCents(payModalState.values[fp.codpago] || "");
+        if (curC <= 0) continue;
+        const cutC = Math.min(excessC, curC);
+        setValue(fp.codpago, curC - cutC);
+        excessC -= cutC;
+      }
+    }
+  }
 }
 
 function setPayError(msg) {
@@ -57666,8 +57692,9 @@ function renderPayMethods() {
       inp.value = cleaned;
 
       payModalState.values[fp.codpago] = cleaned;
+      payModalState.autoFilled?.delete(fp.codpago); // lo ha tecleado el cajero: ya no es automatico
 
-      // ✅ CLAMP: tarjeta/bizum/etc nunca superan el pendiente
+      // ✅ CLAMP: tarjeta/bizum/etc nunca superan el total
       clampNonCashValue(fp.codpago);
 
       renderPayHeaderTotals();
@@ -57698,6 +57725,7 @@ function renderPayMethods() {
       }
 
       payModalState.values[cod] = centsToEuro2(targetC);
+      payModalState.autoFilled?.add(cod); // lo pone la app (Máx): se reajusta si luego se teclea efectivo
       inp.value = payModalState.values[cod];
       selectPayInput(cod);
       clampNonCashValue(cod);
@@ -57713,6 +57741,7 @@ function renderPayMethods() {
 
     trashBtn.addEventListener("click", () => {
       payModalState.values[fp.codpago] = "";
+      payModalState.autoFilled?.delete(fp.codpago);
       inp.value = "";
       selectPayInput(fp.codpago);
       renderPayHeaderTotals();
@@ -57782,6 +57811,7 @@ function payKeyAppend(ch) {
   }
 
   payModalState.values[cod] = v;
+  payModalState.autoFilled?.delete(cod); // lo teclea el cajero
   const inp = payMethodsList
     ? payMethodsList.querySelector(`.pay-amount[data-codpago="${cod}"]`)
     : null;
@@ -57796,8 +57826,8 @@ function payKeyAppend(ch) {
 
 // Billetes rapidos (5/10/20/50 EUR) bajo el teclado: pulsar uno SUMA ese importe al entregado en efectivo (dos de 5 =
 // 10; 5+10+20 = 35, como los va dando el cliente; la tecla C borra si hay error). Si la forma de pago seleccionada no es
-// efectivo, se usa la primera de efectivo y se selecciona. Si hay otras formas con importe (p. ej. tarjeta), el recorte
-// de "no efectivo" (clampNonCashValue) ajusta lo que sobre, igual que al teclear el efectivo a mano.
+// efectivo, se usa la primera de efectivo y se selecciona. Si hay otras formas con importe (p. ej. tarjeta) que puso la app
+// (Máx), clampNonCashValue las ajusta; lo que tecleo el cajero no se toca y lo que sobre es cambio.
 function payCashForma(preferredCod) {
   const formas = Array.isArray(payModalState.formas) ? payModalState.formas : [];
   const isCash = (fp) => isCashPago({ codpago: fp.codpago, descripcion: fp.descripcion });
@@ -57836,6 +57866,7 @@ function payKeyBackspace() {
   let v = String(payModalState.values[cod] || "");
   v = v.slice(0, -1);
   payModalState.values[cod] = v;
+  payModalState.autoFilled?.delete(cod);
 
   const inp = payMethodsList
     ? payMethodsList.querySelector(`.pay-amount[data-codpago="${cod}"]`)
@@ -57850,6 +57881,7 @@ function payKeyBackspace() {
 }
 
 function payKeyClearAll() {
+  payModalState.autoFilled = new Set();
   for (const fp of payModalState.formas) {
     payModalState.values[fp.codpago] = "";
   }
@@ -57977,6 +58009,7 @@ async function openPayModal(total, opts = {}) {
   setPayError("");
   payModalState.totalCents = toCents(total);
   payModalState.values = {};
+  payModalState.autoFilled = new Set();
   payModalState.selectedCodpago = null;
   payModalState.cashlogyBusy = false;
   payModalState.cashlogyFailed = false;
@@ -58057,6 +58090,7 @@ async function openPayModal(total, opts = {}) {
     const pre = payModalState.formas.find((f) => f.codpago.toUpperCase() === want);
     if (pre) {
       payModalState.values[pre.codpago] = centsToEuro2(payModalState.totalCents);
+      payModalState.autoFilled.add(pre.codpago); // lo pone la app: si luego se teclea efectivo se reajusta
       payModalState.selectedCodpago = pre.codpago;
       renderPayMethods();
     }

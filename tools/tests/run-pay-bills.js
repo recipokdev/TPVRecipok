@@ -102,11 +102,84 @@ function check(label, cond, extra) {
     await bill(10);
     check("... y el siguiente billete sigue sumando en el efectivo (20)", (await cash()) === "20", await cash());
 
-    // tarjeta con importe + billete que cubre el total: la tarjeta se recorta (no se cobra de mas)
-    await win.evaluate(() => { payModalState.values = { TARJ: "5" }; renderPayMethods(); });
+    // tarjeta TECLEADA por el cajero (13,50 de total) + billete de 20: la tarjeta ya esta cobrada en el datafono, NO se toca; el efectivo da cambio
+    await win.evaluate(() => { payModalState.values = { TARJ: "5" }; payModalState.autoFilled = new Set(); renderPayMethods(); });
     await bill(20);
-    check("Tarjeta 5 + billete de 20 (cubre el total): la tarjeta se recorta a 0", Number(await card() || 0) === 0, await card());
+    check("Tarjeta 5 tecleada + billete de 20: la tarjeta se queda en 5 (no se recorta)", (await card()) === "5", await card());
+    check("... y el cambio es 11,50 (20 - lo que falta, 8,50)", /11,50/.test(await change()), await change());
 
+    // ---- cobro mixto de un ticket real: 20,85 EUR, transferencia 10 + efectivo 11 (fallo de 9-dic: la transferencia bajaba a 9,85)
+    const setup = (formas) => win.evaluate((f) => {
+      payModalState.formas = f; payModalState.totalCents = 2085; payModalState.values = {}; payModalState.autoFilled = new Set(); payModalState.selectedCodpago = null;
+      renderPayMethods();
+    }, formas);
+    const F = [{ codpago: "CONT", descripcion: "Efectivo", imprimir: true }, { codpago: "TRANS", descripcion: "Transferencia bancaria", imprimir: true }, { codpago: "TARJ", descripcion: "Tarjeta", imprimir: true }];
+    const val = (c) => win.evaluate((x) => document.querySelector(`.pay-amount[data-codpago="${x}"]`).value, c);
+    const typeInto = async (cod, text) => {
+      await win.evaluate((x) => document.querySelector(`.pay-amount[data-codpago="${x}"]`).click(), cod);
+      for (const ch of text) await win.click(`.pay-keypad [data-k="${ch === "," ? "." : ch}"]`);
+    };
+    await setup(F);
+    await typeInto("TRANS", "10"); await typeInto("CONT", "11");
+    check("Transferencia 10 y luego efectivo 11 (ticket 20,85): la transferencia sigue en 10", (await val("TRANS")) === "10", await val("TRANS"));
+    check("... y el cambio es 0,15", /0,15/.test(await change()), await change());
+    check("... y el reparto es efectivo 10,85 + transferencia 10 (cashDue 1085)", await win.evaluate(() => { const a = computePayAmounts(); return a.cashDueC === 1085 && a.nonCashSumC === 1000; }));
+
+    await setup(F);
+    await typeInto("CONT", "11"); await typeInto("TRANS", "10");
+    check("Efectivo 11 y luego transferencia 10: la transferencia se queda en 10", (await val("TRANS")) === "10", await val("TRANS"));
+    check("... y el cambio es 0,15", /0,15/.test(await change()), await change());
+
+    // Máx en tarjeta y luego efectivo 5: la tarjeta (puesta por la app) baja sola a 15,85 y no hay cambio
+    await setup(F);
+    await win.evaluate(() => document.querySelector('.pay-amount[data-codpago="TARJ"]').closest(".pay-method-row").querySelector(".pay-max").click());
+    check("Máx en tarjeta pone el total (20,85)", /^20[.,]85$/.test(await val("TARJ")), await val("TARJ"));
+    await typeInto("CONT", "5");
+    check("... y al teclear 5 de efectivo la tarjeta baja sola a 15,85", /^15[.,]85$/.test(await val("TARJ")), await val("TARJ"));
+    check("... sin cambio", !/[1-9]/.test((await change()).replace(/[^0-9,]/g, "").replace(/0,00/, "")) || /0,00/.test(await change()), await change());
+
+    // tarjeta tecleada 10,85 + billete rapido de 10: cambio 0
+    await setup(F);
+    await typeInto("TARJ", "10.85"); await bill(10);
+    check("Tarjeta 10,85 tecleada + billete de 10: la tarjeta no se toca", (await val("TARJ")) === "10.85", await val("TARJ"));
+    check("... y no hay cambio (10 de efectivo = lo que falta)", await win.evaluate(() => { const a = computePayAmounts(); return a.cashGivenC === 1000 && a.cashDueC === 1000; }));
+
+    // tarjeta sola de 25 en un ticket de 20,85: se limita al total
+    await setup(F);
+    await typeInto("TARJ", "25");
+    check("Tarjeta 25 sola en un ticket de 20,85: se limita a 20,85", /^20[.,]85$/.test(await val("TARJ")), await val("TARJ"));
+
+    // solo efectivo 50: cambio 29,15
+    await setup(F);
+    await typeInto("CONT", "50");
+    check("Solo efectivo 50 en 20,85: cambio 29,15", /29,15/.test(await change()), await change());
+
+    // dos formas no efectivo que juntas pasan del total: se recorta la que se esta editando
+    await setup(F);
+    await typeInto("TRANS", "15"); await typeInto("TARJ", "10");
+    check("Transferencia 15 + tarjeta 10 (25 > 20,85): la tarjeta se recorta a 5,85", /^5[.,]85$/.test(await val("TARJ")), await val("TARJ"));
+    check("... y la transferencia sigue en 15", (await val("TRANS")) === "15", await val("TRANS"));
+
+    // Máx en tarjeta (la app) y luego una transferencia tecleada de 10: la tarjeta cede (10,85) y la transferencia se respeta
+    await setup(F);
+    await win.evaluate(() => document.querySelector('.pay-amount[data-codpago="TARJ"]').closest(".pay-method-row").querySelector(".pay-max").click());
+    await typeInto("TRANS", "10");
+    check("Máx en tarjeta y luego transferencia 10 tecleada: la transferencia se queda en 10", (await val("TRANS")) === "10", await val("TRANS"));
+    check("... y la tarjeta automatica baja a 10,85", /^10[.,]85$/.test(await val("TARJ")), await val("TARJ"));
+
+    // el borrado de la tecla <- tambien deja de considerar automatico el importe
+    await setup(F);
+    await win.evaluate(() => document.querySelector('.pay-amount[data-codpago="TARJ"]').closest(".pay-method-row").querySelector(".pay-max").click());
+    await win.click('.pay-keypad [data-k="back"]');
+    check("Tras borrar un digito de un importe de Máx, deja de ser automatico", await win.evaluate(() => !payModalState.autoFilled.has("TARJ")));
+
+    // restaura el modal original (13,50 EUR, efectivo + tarjeta) para los casos siguientes
+    await win.evaluate(() => {
+      payModalState.formas = [{ codpago: "CONT", descripcion: "Efectivo", imprimir: true }, { codpago: "TARJ", descripcion: "Tarjeta", imprimir: true }];
+      payModalState.totalCents = 1350; payModalState.values = {}; payModalState.autoFilled = new Set(); payModalState.selectedCodpago = null;
+      renderPayMethods();
+    });
+    await win.click('.pay-keypad [data-k="clear"]');
     // la tecla C borra y el teclado normal sigue funcionando despues de usar un billete
     await win.click('.pay-keypad [data-k="clear"]');
     check("C borra los importes tras usar billetes", (await cash()) === "" && (await card()) === "");

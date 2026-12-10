@@ -13443,6 +13443,7 @@ mustContain(renderer, "await getApiResourcesSet({ force: true }).catch(() => {})
   mustContain(encBusy, '"Cobrar lo que falta · "', "El boton de cobrar a cuenta se llama «Cobrar lo que falta» y lleva el importe");
   mustContain(fs.readFileSync(path.join(__dirname, "..", "..", "print_diag.js"), "utf8"), "function buildRepairScript() {", "Se puede reparar el servicio de impresion de Windows desde el TPV (boton Reparar en Opciones y aviso de cola parada)");
   mustContain(fs.readFileSync(path.join(__dirname, "..", "..", "renderer.js"), "utf8"), "reportCobroChecks({ totalCart, facturaResp, facturaTotalFS, pagos: pagosFinal, cambio: tpv_cambio, lines: cartSnapshot });", "Cada cobro comprueba que el total de la factura y el cambio cuadran con el TPV (avisos total-fs-distinto / cambio-incoherente)");
+  mustContain(fs.readFileSync(path.join(__dirname, "..", "..", "renderer.js"), "utf8"), "autoFilled: new Set(),", "El cobro mixto no recorta tarjeta/transferencia/Bizum tecleadas por el cajero (solo lo que puso Máx)");
 }
 // Encargos: nombre + descripcion, numero de encargo propio y forma de pago (9-dic-2026).
 {
