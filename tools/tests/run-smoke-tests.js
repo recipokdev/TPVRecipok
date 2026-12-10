@@ -13465,8 +13465,13 @@ mustContain(renderer, "await getApiResourcesSet({ force: true }).catch(() => {})
     mustContain(srvEnc, "customerOrdersLabelTaken(", "El numero de encargo no se repite entre pendientes");
     mustContain(srvEnc, "'tpv_enc_day_'", "El numero por dia se asigna con un cerrojo por empresa (dos terminales no se llevan el mismo)");
     mustContain(srvEnc, "'dayNo' => (int)($r['day_no'] ?? 0),", "El servidor devuelve el numero del dia de cada encargo");
+    mustContain(srvEnc, "function moveCustomerOrderDb(array $config, array $in): array", "El servidor tiene la accion de ordenar a mano los encargos de un dia");
+    mustContain(srvEnc, "'sortPos' => (int)($r['sort_pos'] ?? 0),", "El servidor devuelve la posicion de cada encargo en su dia");
+    mustContain(srvEnc, "$sortPos = ((int)$maxRow['p']) + 1;", "Un encargo nuevo entra al final del dia aunque se hayan movido otros a mano");
   }
   if (srvDisp) mustContain(srvDisp, "'set-customer-order-payment',", "La accion de forma de pago esta registrada en el despachador");
+  if (srvDisp) mustContain(srvDisp, "'move-customer-order',", "La accion de ordenar encargos esta registrada en el despachador");
+  mustContain(fs.readFileSync(path.join(__dirname, "..", "..", "js", "tpv", "encargos.js"), "utf8"), 'postWithRetry("move-customer-order"', "El TPV manda al servidor el nuevo orden de un encargo (numero del dia intacto)");
   mustContain(fs.readFileSync(path.join(__dirname, "..", "..", "renderer.js"), "utf8"), "if (opts?.preselectCodpago && !isFreeTicket) {", "El modal de cobro admite una forma de pago preseleccionada");
 }
 

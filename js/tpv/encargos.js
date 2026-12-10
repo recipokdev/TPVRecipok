@@ -2077,6 +2077,39 @@
     return { text: `CREADOS EL ${dayLabelLong(key).toUpperCase()}`, cls: "" };
   }
 
+  // Mover un encargo dentro de su dia (el numero del dia no cambia; el servidor guarda solo la posicion). Se calcula ANTE que encargo
+  // se coloca, mirando lo que se ve en pantalla: arriba del todo = antes del primero del dia; subir = antes del anterior; bajar = antes del
+  // siguiente del siguiente (o al final si el siguiente ya es el ultimo).
+  let moving = false;
+  async function moveListOrder(id, how) {
+    if (moving) return;
+    const cur = list.rows.find((o) => String(o.id) === String(id));
+    if (!cur) return;
+    const day = String(cur.dayKey || "");
+    const posOf = (o) => (Number(o.sortPos) > 0 ? Number(o.sortPos) : Number(o.dayNo) || 1e9);
+    const arr = list.rows.filter((o) => String(o.dayKey || "") === day).sort((a, b) => posOf(a) - posOf(b) || Number(a.id) - Number(b.id));
+    const i = arr.findIndex((o) => String(o.id) === String(id));
+    if (i < 0) return;
+    let before = null;
+    if (how === "top") before = i === 0 ? undefined : arr[0];
+    else if (how === "up") before = i === 0 ? undefined : arr[i - 1];
+    else before = i >= arr.length - 1 ? undefined : (arr[i + 2] || null);
+    if (before === undefined) return;
+    moving = true;
+    try {
+      let r;
+      try {
+        r = await postWithRetry("move-customer-order", { orderId: cur.id, beforeId: before ? String(before.id) : "", userName: wizAgentName(), terminalId: String(currentTerminal?.id || ""), sessionId: sessionId() });
+      } catch {
+        return toast("Sin conexión con el servidor. No se ha cambiado el orden.", "warn", "Encargos");
+      }
+      if (!r.ok) toast(r.json?.error || "No se pudo cambiar el orden.", "warn", "Encargos");
+      await loadList();
+    } finally {
+      moving = false;
+    }
+  }
+
   function renderList() {
     document.querySelectorAll("#encListGroups button[data-group]").forEach((b) => b.classList.toggle("is-on", b.dataset.group === list.group));
     document.querySelectorAll("#encListTabs button[data-tab]").forEach((b) => {
@@ -2095,14 +2128,27 @@
       const tomorrow = dateKey(addDays(new Date(), 1));
       const byCreation = list.group === "creacion";
       const dayOf = (o) => String(o.dayKey || "");
-      // Por creacion: primero los de hoy (y luego los dias anteriores), dentro de cada dia 1, 2, 3...; los antiguos sin numero al final de su dia.
+      // Posicion en el listado del dia: la que se haya puesto a mano (sortPos); sin ella (servidor antiguo), el numero del dia.
+      const posOf = (o) => (Number(o.sortPos) > 0 ? Number(o.sortPos) : Number(o.dayNo) || 1e9);
+      // Por creacion: primero los de hoy (y luego los dias anteriores), dentro de cada dia en su orden (1, 2, 3... salvo lo movido a mano); los antiguos sin numero al final de su dia.
       const rows = [...list.rows].sort((a, b) =>
         byCreation
-          ? dayOf(b).localeCompare(dayOf(a)) || (Number(a.dayNo) || 1e9) - (Number(b.dayNo) || 1e9) || Number(a.id) - Number(b.id)
+          ? dayOf(b).localeCompare(dayOf(a)) || posOf(a) - posOf(b) || Number(a.id) - Number(b.id)
           : list.tab === "pendiente"
             ? String(a.pickupAt).localeCompare(String(b.pickupAt))
             : String(b.pickupAt).localeCompare(String(a.pickupAt)),
       );
+      // Mover a mano (solo «Por creacion», sin busqueda y con servidor que lo sepa): a cada fila le toca su anterior, el siguiente y el primero de su dia.
+      const canMove = byCreation && !list.q && rows.some((o) => Number(o.sortPos) > 0);
+      const dayRows = {};
+      if (canMove) rows.forEach((o) => (dayRows[dayOf(o)] ||= []).push(o));
+      const moveBtns = (o) => {
+        const arr = dayRows[dayOf(o)] || [];
+        const i = arr.indexOf(o);
+        if (arr.length < 2 || i < 0) return "";
+        const b = (act, txt, title, off) => `<button type="button" class="enc-item-mv" data-move="${act}" data-move-id="${o.id}" title="${title}"${off ? " disabled" : ""}>${txt}</button>`;
+        return `<div class="enc-item-move">${b("top", "⤒", "Subir arriba del todo (sigue siendo el nº " + (Number(o.dayNo) || "") + ")", i === 0)}${b("up", "▲", "Subir un puesto", i === 0)}${b("down", "▼", "Bajar un puesto", i === arr.length - 1)}</div>`;
+      };
       let html = "";
       let lastKey = "";
       rows.forEach((o) => {
@@ -2129,7 +2175,7 @@
         const isToday = o.status === "pendiente" && key === today;
         html +=
           `<div role="button" tabindex="0" class="enc-item${late ? " is-late" : ""}${isToday ? " is-today" : ""}" data-id="${o.id}">` +
-          `<div class="enc-item-time"><strong>${escapeHtml(String(o.pickupAt).slice(11, 16))}</strong><small>${byCreation ? escapeHtml(key === today ? "hoy" : dayLabelLong(key)) : late ? "vencido" : "recogida"}</small></div>` +
+          `<div class="enc-item-time"><strong>${escapeHtml(String(o.pickupAt).slice(11, 16))}</strong><small>${byCreation ? escapeHtml(key === today ? "hoy" : dayLabelLong(key)) : late ? "vencido" : "recogida"}</small>${canMove ? moveBtns(o) : ""}</div>` +
           `<div class="enc-item-main"><strong${orderNoShort(o) ? ` class="enc-item-has-no" data-no="${escapeHtml(orderNoShort(o))}"` : ""}>${escapeHtml(o.customerName)}</strong>${o.customerPhone ? `<small>📞 ${escapeHtml(o.customerPhone)}</small>` : ""}${orderRouteHtml(o)}${orderLinesHtml(o)}</div>` +
           `<div class="enc-item-money"><span>Total ${escapeHtml(fmtMoney(o.total))}</span><small>Anticipo ${escapeHtml(fmtMoney(o.collected))}</small></div>` +
           `<div class="enc-item-pend ${o.pending > 0 ? "is-due" : "is-ok"}">${o.status === "pendiente" ? `Falta ${escapeHtml(fmtMoney(o.pending))}` : ""}</div>` +
@@ -2631,6 +2677,12 @@
     });
     $("encListSearch")?.addEventListener("click", () => openQwertyForInput($("encListSearch"), "text"));
     $("encListBody")?.addEventListener("click", (e) => {
+      const mv = e.target.closest(".enc-item-mv");
+      if (mv) {
+        e.stopPropagation();
+        if (!mv.disabled) moveListOrder(mv.dataset.moveId, mv.dataset.move).catch((err) => console.warn("[ENCARGOS] no se pudo mover", err?.message || err));
+        return;
+      }
       const x = e.target.closest(".enc-item-x");
       if (x) {
         e.stopPropagation();

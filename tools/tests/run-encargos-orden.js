@@ -1,0 +1,135 @@
+// run-encargos-orden.js -- orden a mano de los encargos dentro de su dia («Por creacion»): botones ⤒ ▲ ▼, a que encargo se coloca cada uno,
+// que el numero del dia no cambia y que sin servidor que lo sepa (sin sortPos) no salen botones. Servidor FALSO en la propia pagina (fetch
+// simulado), asi que no toca ninguna red ni ningun dato. Uso: node tools/tests/run-encargos-orden.js
+const path = require("path");
+const os = require("os");
+const { _electron: electron } = require("playwright");
+
+const root = path.join(__dirname, "..", "..");
+let ok = 0, bad = 0;
+function check(name, cond, extra) {
+  if (cond) { ok++; console.log(`[OK]   ${name}`); }
+  else { bad++; console.log(`[FAIL] ${name}${extra !== undefined ? " -> " + JSON.stringify(extra) : ""}`); }
+}
+
+(async () => {
+  const hard = setTimeout(() => { console.log("[FAIL] la prueba no termino a tiempo"); process.exit(1); }, 150000);
+  const app = await electron.launch({
+    args: [root],
+    cwd: root,
+    env: {
+      ...process.env, TPV_E2E: "1", TPV_MODE: "demo", TPV_E2E_BACKGROUND: "1", TPV_E2E_REQUIRE_ONLINE: "0", TPV_E2E_ALLOW_WRITES: "0",
+      TPV_E2E_BASE_URL: "https://plus.recipok.com/demo/api/3", TPV_E2E_API_KEY: "",
+      TPV_E2E_USER_DATA: path.join(os.tmpdir(), `tpvrecipok-encorden-${Date.now()}`),
+    },
+  });
+  try {
+    let win = null;
+    for (let i = 0; i < 60 && !win; i++) {
+      for (const w of app.windows()) {
+        if (await w.evaluate(() => !!document.getElementById("cashHeaderBtn")).catch(() => false)) { win = w; break; }
+      }
+      if (!win) await new Promise((r) => setTimeout(r, 1000));
+    }
+    check("la app carga", !!win);
+    if (!win) throw new Error("sin ventana");
+    win.on("console", (m) => { if (/ENCARGOS/.test(m.text())) console.log("CONSOLE:", m.text()); });
+    await win.waitForFunction(() => !!window.TPV_ENCARGOS && !!window.TPV_CFG, null, { timeout: 30000 });
+
+    // Servidor falso: 5 encargos de hoy (dia 1..5) y 1 de ayer; list-customer-orders y move-customer-order como el real.
+    await win.evaluate(async () => {
+      const today = new Date().toISOString().slice(0, 10), yday = new Date(Date.now() - 864e5).toISOString().slice(0, 10);
+      const mk = (id, dayKey, dayNo) => ({ id, orderCode: "ENC-" + id, orderLabel: "", dayKey, dayNo, sortPos: dayNo, status: "pendiente", customerName: "Cliente " + id,
+        customerPhone: "", notes: "", pickupAt: today + " 10:00", total: 10, collected: 0, pending: 10, lines: [{ name: "Tarta", qty: 1, total: 10 }], version: 1, codcliente: "1" });
+      window.__fake = { rows: [mk(1, today, 1), mk(2, today, 2), mk(3, today, 3), mk(4, today, 4), mk(5, today, 5), mk(6, yday, 1)], moves: [], withSort: true };
+      const realFetch = window.fetch.bind(window);
+      window.fetch = async (url, init) => {
+        const u = String(url);
+        const m = u.match(/[?&]action=([a-z-]+)/);
+        if (!m || !/customer-order/.test(m[1])) return realFetch(url, init);
+        const F = window.__fake;
+        const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "Content-Type": "application/json" } });
+        if (m[1] === "list-customer-orders") {
+          return json({ ok: true, byTerminal: false, data: F.rows.map((r) => { const c = { ...r }; if (!F.withSort) delete c.sortPos; return c; }) });
+        }
+        if (m[1] === "move-customer-order") {
+          const b = JSON.parse(init.body);
+          F.moves.push({ orderId: b.orderId, beforeId: b.beforeId });
+          const row = F.rows.find((r) => r.id === Number(b.orderId));
+          const day = F.rows.filter((r) => r.dayKey === row.dayKey).sort((a, c) => a.sortPos - c.sortPos);
+          const ids = day.map((r) => r.id).filter((x) => x !== row.id);
+          const at = b.beforeId ? ids.indexOf(Number(b.beforeId)) : -1;
+          if (at < 0) ids.push(row.id); else ids.splice(at, 0, row.id);
+          ids.forEach((id, i) => (F.rows.find((r) => r.id === id).sortPos = i + 1));
+          return json({ ok: true, data: row });
+        }
+        return json({ ok: true, data: [] });
+      };
+      await window.TPV_CFG.set("ui.encargosEnabled", true);
+      await window.TPV_ENCARGOS.loadEnabled();
+      window.TPV_ENCARGOS.init(); // enlaza los clics de la lista (en la app real lo hace el arranque tras el login; es idempotente)
+    });
+
+    const rowsInfo = () => win.evaluate(() => [...document.querySelectorAll("#encListBody .enc-item, #encListBody .enc-group")].map((e) =>
+      e.classList.contains("enc-group") ? "G:" + e.textContent.trim().slice(0, 8) : e.dataset.id));
+    const dayNos = () => win.evaluate(() => [...document.querySelectorAll("#encListBody .enc-item")].filter((e) => e.closest("#encListBody")).map((e) => e.dataset.id).join(","));
+    const click = async (id, act) => { await win.evaluate(([i, a]) => document.querySelector(`#encListBody .enc-item-mv[data-move="${a}"][data-move-id="${i}"]`).click(), [id, act]); await win.waitForTimeout(500); };
+
+    await win.evaluate(() => window.TPV_ENCARGOS.openList());
+    await win.waitForTimeout(800);
+    // «Por creacion» es la agrupacion por defecto? si no, se pulsa.
+    await win.evaluate(() => document.querySelector('#encListGroups button[data-group="creacion"]')?.click());
+    await win.waitForTimeout(500);
+    check("salen los botones de mover", await win.evaluate(() => document.querySelectorAll("#encListBody .enc-item-mv").length > 0));
+    check("orden inicial: hoy 1,2,3,4,5 y luego ayer 6", (await dayNos()) === "1,2,3,4,5,6", await dayNos());
+    check("el primero tiene ⤒ y ▲ apagados, el ultimo ▼ apagado, y el unico de su dia no lleva botones", await win.evaluate(() => {
+      const d = (id, a) => document.querySelector(`#encListBody .enc-item-mv[data-move="${a}"][data-move-id="${id}"]`).disabled;
+      return d(1, "top") && d(1, "up") && !d(1, "down") && d(5, "down") && !d(5, "up") && !document.querySelector('#encListBody .enc-item-mv[data-move-id="6"]');
+    }));
+    // (el 6 es el unico de ayer: sin otro con quien cambiar de sitio, no lleva botones)
+
+    if (process.env.ENC_SHOT) await win.screenshot({ path: process.env.ENC_SHOT });
+    await click(3, "top");
+    check("el 3 arriba del todo: pide colocarlo ANTES del 1", await win.evaluate(() => JSON.stringify(window.__fake.moves.at(-1))) === JSON.stringify({ orderId: 3, beforeId: "1" }), await win.evaluate(() => window.__fake.moves));
+    check("...y sale primero (3,1,2,4,5,6)", (await dayNos()) === "3,1,2,4,5,6", await dayNos());
+    check("...sigue siendo el nº 3 (el numero del dia no se toca)", await win.evaluate(() => window.__fake.rows.find((r) => r.id === 3).dayNo === 3));
+
+    await click(4, "up");
+    check("subir el 4 un puesto: antes del 2 (3,1,4,2,5,6)", (await dayNos()) === "3,1,4,2,5,6", await dayNos());
+    await click(3, "down");
+    check("bajar el 3 un puesto: antes del 4 (1,3,4,2,5,6)", (await dayNos()) === "1,3,4,2,5,6", await dayNos());
+    await click(4, "down");
+    check("bajar el 4 un puesto (1,3,2,4,5,6)", (await dayNos()) === "1,3,2,4,5,6", await dayNos());
+    await click(4, "down");
+    await click(4, "down");
+    check("bajar hasta el final del dia: pide colocar sin «antes de» (al final) y no pasa al dia de ayer", await win.evaluate(() => window.__fake.moves.at(-1).beforeId === "") && (await dayNos()) === "1,3,2,5,4,6", await dayNos());
+
+    // con busqueda: no hay botones
+    await win.evaluate(() => { document.getElementById("encListSearch").value = "Cliente"; document.getElementById("encListSearch").dispatchEvent(new Event("input")); });
+    await win.waitForTimeout(900);
+    check("con una busqueda escrita no salen los botones", await win.evaluate(() => document.querySelectorAll("#encListBody .enc-item-mv").length === 0));
+    await win.evaluate(() => { document.getElementById("encListSearch").value = ""; document.getElementById("encListSearch").dispatchEvent(new Event("input")); });
+    await win.waitForTimeout(900);
+
+    // en «Por recogida» tampoco
+    await win.evaluate(() => document.querySelector('#encListGroups button[data-group="recogida"]')?.click());
+    await win.waitForTimeout(500);
+    check("en «Por recogida» no salen los botones", await win.evaluate(() => document.querySelectorAll("#encListBody .enc-item-mv").length === 0));
+    await win.evaluate(() => document.querySelector('#encListGroups button[data-group="creacion"]')?.click());
+    await win.waitForTimeout(400);
+
+    // servidor antiguo: sin sortPos -> ordena por numero del dia y no salen botones
+    await win.evaluate(() => { window.__fake.withSort = false; });
+    await win.evaluate(() => window.TPV_ENCARGOS.openList());
+    await win.waitForTimeout(900);
+    check("servidor sin sortPos: sin botones y orden por numero del dia", (await win.evaluate(() => document.querySelectorAll("#encListBody .enc-item-mv").length === 0)) && (await dayNos()) === "1,2,3,4,5,6", await dayNos());
+  } catch (e) {
+    bad++;
+    console.log("[FAIL] excepcion:", e && e.message);
+  } finally {
+    clearTimeout(hard);
+    try { await Promise.race([app.close(), new Promise((r) => setTimeout(r, 4000))]); } catch {}
+    console.log(`\nRESULTADO: ${ok} OK, ${bad} FAIL`);
+    process.exit(bad ? 1 : 0);
+  }
+})();
