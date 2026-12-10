@@ -58,7 +58,7 @@ function check(name, cond, extra) {
     const groups = () => win.evaluate(() => [...document.querySelectorAll("#encListBody .enc-group")].map((g) => ({ t: g.textContent.replace(/\s+/g, " ").trim(), open: g.dataset.open })));
     const ids = () => win.evaluate(() => [...document.querySelectorAll("#encListBody .enc-item")].map((e) => e.dataset.id).join(","));
     await win.evaluate(() => window.TPV_ENCARGOS.openList());
-    for (let i = 0; i < 60 && !(await ids()); i++) await win.waitForTimeout(300);
+    for (let i = 0; i < 60 && !(await ids()); i++) { await win.waitForTimeout(300); if (i % 12 === 11) await win.evaluate(async () => { await window.TPV_CFG.set("ui.encargosEnabled", true); await window.TPV_ENCARGOS.loadEnabled(); window.TPV_ENCARGOS.openList(); }); } // reintenta si la lista no llego a abrirse (arranque lento)
 
     let g = await groups();
     check("por recogida: hay 4 dias (vencido, hoy, mañana, dentro de 3 dias)", g.length === 4, g);

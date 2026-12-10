@@ -2028,7 +2028,7 @@
   // ------------------------------------------------------------------ lista de encargos
 
   // group: «creacion» (por dia en que se creo el encargo, con su numero del dia: lo normal) o «recogida» (por dia de recogida, como antes).
-  const list = { open: false, tab: "pendiente", q: "", from: "", to: "", toOpen: false, rows: [], loading: false, counts: {}, seq: 0, error: "", group: loadListGroup(), groupOpen: {} };
+  const list = { open: false, tab: "pendiente", q: "", from: "", to: "", toOpen: false, rows: [], loading: false, counts: {}, seq: 0, error: "", group: loadListGroup(), groupOpen: {}, groupOpenF: {} };
   function loadListGroup() {
     try {
       // Por defecto, por dia de RECOGIDA (lo que mira el cliente de la tienda); «Por creacion» se elige a mano y se recuerda.
@@ -2043,6 +2043,7 @@
     if (!isEnabled()) return;
     list.open = true;
     list.groupOpen = {};
+    list.groupOpenF = {};
     list.tab = "pendiente";
     list.q = "";
     list.from = "";
@@ -2313,6 +2314,7 @@
     const showTo = !!list.to || list.toOpen;
     $("encListToRow")?.classList.toggle("hidden", !showTo);
     $("encListAddTo")?.classList.toggle("hidden", showTo);
+    $("encListDropTo")?.classList.toggle("hidden", !showTo);
     const fl = $("encListFromLbl");
     if (fl) fl.textContent = showTo ? "Desde" : "Día";
     $("encListRangeClear")?.classList.toggle("hidden", !rg);
@@ -2402,8 +2404,11 @@
         const gi = groupInfo(o);
         if (gi.id !== lastKey) {
           lastKey = gi.id;
-          const ov = list.groupOpen[`${list.group}|${list.tab}|${gi.id}`];
-          groupOpen = !!list.q || (ov === undefined ? gi.open : ov);
+          // Con un filtro de fechas puesto se abren todos los dias (lo que se plegue a mano durante el filtro vale solo mientras dure); al quitarlo
+          // vuelve cada dia a como estaba antes (lo plegado se pliega, lo que ya estaba abierto sigue abierto). Buscando, todo abierto.
+          const filtered = !!listRange();
+          const ov = (filtered ? list.groupOpenF : list.groupOpen)[`${list.group}|${list.tab}|${gi.id}`];
+          groupOpen = !!list.q || (ov === undefined ? (filtered ? true : gi.open) : ov);
           const n = groupCount[gi.id];
           html += `<div class="enc-group is-toggle ${gi.title.cls}" data-gid="${escapeHtml(gi.id)}" data-open="${groupOpen ? "1" : "0"}" role="button" tabindex="0">` +
             `<span class="enc-group-chev">${groupOpen ? "▾" : "▸"}</span><span>${escapeHtml(gi.title.text)}</span><span class="enc-group-count">${n} ${n === 1 ? "encargo" : "encargos"}</span></div>`;
@@ -2937,7 +2942,7 @@
     $("encListBody")?.addEventListener("click", (e) => {
       const gh = e.target.closest(".enc-group.is-toggle");
       if (gh) {
-        list.groupOpen[`${list.group}|${list.tab}|${gh.dataset.gid}`] = gh.dataset.open !== "1";
+        (listRange() ? list.groupOpenF : list.groupOpen)[`${list.group}|${list.tab}|${gh.dataset.gid}`] = gh.dataset.open !== "1";
         renderList();
         return;
       }
@@ -2980,7 +2985,7 @@
     printItem("encListPrintTomorrowBtn", "tomorrow");
     printItem("encListPrintRangeBtn", "range");
     // Filtro por dias de recogida: un boton con un cuadrito (un dia; «+ Hasta otro dia» enseña la segunda fecha). Sin «Hasta», solo cuenta el dia de inicio.
-    const setRange = (from, to) => { list.from = from; list.to = to; if (!to && !from) list.toOpen = false; loadList().catch(() => {}); };
+    const setRange = (from, to) => { list.from = from; list.to = to; list.groupOpenF = {}; if (!to && !from) list.toOpen = false; loadList().catch(() => {}); };
     $("encListDateBtn")?.addEventListener("click", (e) => {
       if (e.target.closest("#encListDateX")) { setRange("", ""); closeListPops(); return; }
       toggleListPop("encListDatePop");
@@ -2989,6 +2994,8 @@
     $("encListTo")?.addEventListener("change", () => setRange(list.from, $("encListTo").value || ""));
     for (const id of ["encListFrom", "encListTo"]) $(id)?.addEventListener("click", () => { try { $(id).showPicker?.(); } catch {} });
     $("encListAddTo")?.addEventListener("click", () => { list.toOpen = true; syncRangeUi(); });
+    // Volver a un solo dia: se quita la segunda fecha (el filtro pasa a ser solo el dia de «Desde»).
+    $("encListDropTo")?.addEventListener("click", () => { const had = !!list.to; list.toOpen = false; if (had) setRange(list.from, ""); else syncRangeUi(); });
     $("encListDatePop")?.addEventListener("click", (e) => {
       const b = e.target.closest("button[data-q]");
       if (!b) return;

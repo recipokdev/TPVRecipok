@@ -68,7 +68,7 @@ function check(name, cond, extra) {
     const strip = (h) => h.replace(/<style[\s\S]*?<\/style>/g, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
 
     await win.evaluate(() => window.TPV_ENCARGOS.openList());
-    for (let i = 0; i < 60 && !(await ids()); i++) await win.waitForTimeout(300);
+    for (let i = 0; i < 60 && !(await ids()); i++) { await win.waitForTimeout(300); if (i % 12 === 11) await win.evaluate(async () => { await window.TPV_CFG.set("ui.encargosEnabled", true); await window.TPV_ENCARGOS.loadEnabled(); window.TPV_ENCARGOS.openList(); }); } // reintenta si la lista no llego a abrirse (arranque lento)
     await expand();
     check("sin filtro salen todos los pendientes", (await ids()) === "1,2,3,4,5,6,7", await ids());
     const label = () => win.evaluate(() => document.getElementById("encListDateLabel").textContent.trim());
@@ -79,6 +79,10 @@ function check(name, cond, extra) {
     check("pulsar el boton de fecha abre el cuadrito con UNA sola fecha («Día») y la opcion «+ Hasta otro día»", (await popOpen("encListDatePop")) && (await vis("encListFrom")) && !(await vis("encListTo")) && (await vis("encListAddTo")) && !(await vis("encListRangeClear")));
     await win.evaluate(() => document.getElementById("encListAddTo").click());
     check("«+ Hasta otro día» enseña la segunda fecha y la primera pasa a llamarse «Desde»", (await vis("encListTo")) && !(await vis("encListAddTo")) && (await win.evaluate(() => document.getElementById("encListFromLbl").textContent)) === "Desde");
+    check("con la segunda fecha visible hay «− Solo un día»", await vis("encListDropTo"));
+    await win.evaluate(() => document.getElementById("encListDropTo").click());
+    check("«− Solo un día» vuelve a UNA sola fecha («Día») y la opcion «+ Hasta otro día»", !(await vis("encListTo")) && (await vis("encListAddTo")) && !(await vis("encListDropTo")) && (await win.evaluate(() => document.getElementById("encListFromLbl").textContent)) === "Día");
+    await win.evaluate(() => document.getElementById("encListAddTo").click());
     await win.evaluate(() => document.getElementById("encListDateBtn").click());
     check("pulsar otra vez el boton cierra el cuadrito", !(await popOpen("encListDatePop")));
     await win.evaluate(() => document.getElementById("encListPrintMenuBtn").click());
@@ -121,6 +125,14 @@ function check(name, cond, extra) {
     await setDate("encListTo", await dk(0));
     check("solo Hasta (hoy): todo hasta hoy, vencidos incluidos (1,2,3)", (await ids()) === "1,2,3", await ids());
 
+    // Quitar la segunda fecha con el filtro ya puesto: queda solo el dia de Desde
+    await setDate("encListFrom", await dk(2));
+    await setDate("encListTo", await dk(5));
+    await win.evaluate(() => document.getElementById("encListDateBtn").click());
+    await win.evaluate(() => document.getElementById("encListDropTo").click());
+    await win.waitForTimeout(700); await expand();
+    check("«− Solo un día» con rango puesto: queda solo el dia de Desde (5,6) y se quita la segunda fecha", (await ids()) === "5,6" && !(await win.evaluate(() => document.getElementById("encListTo").value)) && !(await vis("encListTo")), [await ids()]);
+    await win.evaluate(() => document.getElementById("encListDateBtn").click());
     // Imprimir lo filtrado: Desde +2, Hasta +5
     await setDate("encListFrom", await dk(2));
     await setDate("encListTo", await dk(5));
@@ -163,6 +175,25 @@ function check(name, cond, extra) {
     await win.evaluate(() => document.getElementById("encListDateX").click());
     await win.waitForTimeout(700); await expand();
     check("la ✕ del boton quita el filtro de un toque", (await ids()) === "1,2,3,4,5,6,7" && (await label()) === "Todas las fechas", await ids());
+
+    // Dias plegables: con filtro se abren todos; al quitarlo vuelve cada uno a como estaba
+    await win.evaluate(() => document.getElementById("encListCloseBtn").click());
+    await win.waitForTimeout(300);
+    await win.evaluate(() => window.TPV_ENCARGOS.openList());
+    for (let i = 0; i < 60 && !(await ids()); i++) await win.waitForTimeout(300);
+    check("lista recien abierta: solo vencido y hoy abiertos (1,2,3)", (await ids()) === "1,2,3", await ids());
+    await win.evaluate(() => { const g = [...document.querySelectorAll("#encListBody .enc-group")].find((x) => x.dataset.open === "0"); g.click(); }); // abre «mañana» a mano
+    await win.waitForTimeout(250);
+    check("abro «mañana» a mano (1,2,3,4)", (await ids()) === "1,2,3,4", await ids());
+    await win.evaluate(([f, t]) => { for (const [id, v] of [["encListFrom", f], ["encListTo", t]]) { const e = document.getElementById(id); e.value = v; e.dispatchEvent(new Event("change", { bubbles: true })); } }, [await dk(1), await dk(5)]);
+    await win.waitForTimeout(800);
+    check("con filtro (mañana → +5) se abren TODOS los dias automaticamente (4,5,6,7)", (await ids()) === "4,5,6,7", await ids());
+    await win.evaluate(() => document.querySelector("#encListBody .enc-group").click()); // pliego «mañana» durante el filtro
+    await win.waitForTimeout(250);
+    check("lo que se pliega durante el filtro se respeta mientras dura (5,6,7)", (await ids()) === "5,6,7", await ids());
+    await win.evaluate(() => { document.getElementById("encListDateBtn").click(); document.getElementById("encListRangeClear").click(); });
+    await win.waitForTimeout(800);
+    check("al quitar el filtro: los que estaban plegados se pliegan y los que estaban abiertos se mantienen (1,2,3,4)", (await ids()) === "1,2,3,4", await ids());
 
     // Pestaña Recogidos con filtro
     await win.evaluate(() => document.querySelector('#encListTabs button[data-tab="recogido"]').click());
