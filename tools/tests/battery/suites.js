@@ -421,7 +421,7 @@ const SUITES = [
   },
   {
     id: "encargos-orden-manual", area: F, level: "standard", title: "Encargos: ordenar a mano dentro del día (el número del día no cambia)",
-    what: "Con un servidor falso en la propia página: los botones ⤒ ▲ ▼ de cada encargo (solo «Por creación», sin búsqueda y con servidor que lo soporte), a qué encargo se coloca cada uno, que el número del día no cambia, que un día con un solo encargo no lleva botones y que con un servidor antiguo (sin posición) se ordena por número del día.",
+    what: "Con un servidor falso en la propia página: arrastrar desde la tira lateral (colocación, soltar en el mismo sitio, no pasar a otro día) y los botones ⤒ ▲ ▼ de cada encargo (solo «Por creación», sin búsqueda y con servidor que lo soporte), a qué encargo se coloca cada uno, que el número del día no cambia, que un día con un solo encargo no lleva botones y que con un servidor antiguo (sin posición) se ordena por número del día.",
     args: ["tools/tests/run-encargos-orden.js"], timeoutMs: 150000,
   },
   {

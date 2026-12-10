@@ -13472,6 +13472,7 @@ mustContain(renderer, "await getApiResourcesSet({ force: true }).catch(() => {})
   if (srvDisp) mustContain(srvDisp, "'set-customer-order-payment',", "La accion de forma de pago esta registrada en el despachador");
   if (srvDisp) mustContain(srvDisp, "'move-customer-order',", "La accion de ordenar encargos esta registrada en el despachador");
   mustContain(fs.readFileSync(path.join(__dirname, "..", "..", "js", "tpv", "encargos.js"), "utf8"), 'postWithRetry("move-customer-order"', "El TPV manda al servidor el nuevo orden de un encargo (numero del dia intacto)");
+  mustContain(fs.readFileSync(path.join(__dirname, "..", "..", "styles.css"), "utf8"), "touch-action: none;", "La tira de arrastre de los encargos captura el dedo y el resto de la fila sigue desplazando la lista");
   mustContain(fs.readFileSync(path.join(__dirname, "..", "..", "renderer.js"), "utf8"), "if (opts?.preselectCodpago && !isFreeTicket) {", "El modal de cobro admite una forma de pago preseleccionada");
 }
 

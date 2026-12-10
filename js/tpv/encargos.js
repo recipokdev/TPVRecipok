@@ -2095,11 +2095,16 @@
     else if (how === "up") before = i === 0 ? undefined : arr[i - 1];
     else before = i >= arr.length - 1 ? undefined : (arr[i + 2] || null);
     if (before === undefined) return;
+    await sendMove(cur.id, before ? before.id : "");
+  }
+
+  async function sendMove(id, beforeId) {
+    if (moving) return;
     moving = true;
     try {
       let r;
       try {
-        r = await postWithRetry("move-customer-order", { orderId: cur.id, beforeId: before ? String(before.id) : "", userName: wizAgentName(), terminalId: String(currentTerminal?.id || ""), sessionId: sessionId() });
+        r = await postWithRetry("move-customer-order", { orderId: id, beforeId: beforeId ? String(beforeId) : "", userName: wizAgentName(), terminalId: String(currentTerminal?.id || ""), sessionId: sessionId() });
       } catch {
         return toast("Sin conexión con el servidor. No se ha cambiado el orden.", "warn", "Encargos");
       }
@@ -2110,7 +2115,79 @@
     }
   }
 
+  // Arrastrar con el dedo (o el raton) desde la TIRA de la izquierda de la fila: el resto de la fila sigue sirviendo para desplazar la lista.
+  // Pointer Events (el arrastrar y soltar de HTML5 no funciona con el dedo). Solo se puede soltar entre encargos del MISMO dia.
+  let drag = null;
+  function dragRowsOfDay(d) {
+    return [...document.querySelectorAll("#encListBody .enc-item[data-day]")].filter((r) => r.dataset.day === d.day && r !== d.row);
+  }
+  function dragUpdate(d) {
+    const box = $("encListBody");
+    const dy = d.y - d.startY + (box.scrollTop - d.scroll0);
+    d.row.style.transform = `translateY(${dy}px)`;
+    const others = dragRowsOfDay(d);
+    d.before = null;
+    for (const r of others) {
+      const b = r.getBoundingClientRect();
+      if (b.top + b.height / 2 > d.y) { d.before = r; break; }
+    }
+    document.querySelectorAll("#encListBody .enc-drop-before, #encListBody .enc-drop-end").forEach((r) => r.classList.remove("enc-drop-before", "enc-drop-end"));
+    if (d.before) d.before.classList.add("enc-drop-before");
+    else if (others.length) others[others.length - 1].classList.add("enc-drop-end");
+  }
+  function dragEnd(d, commit) {
+    clearInterval(d.timer);
+    try { d.grip.releasePointerCapture(d.pid); } catch {}
+    d.row.classList.remove("is-dragging");
+    d.row.style.transform = "";
+    document.querySelectorAll("#encListBody .enc-drop-before, #encListBody .enc-drop-end").forEach((r) => r.classList.remove("enc-drop-before", "enc-drop-end"));
+    drag = null;
+    if (!commit || !d.active) return;
+    // Soltar donde ya estaba (justo antes de su siguiente, o al final si ya era el ultimo) no cambia nada.
+    const day = [...document.querySelectorAll("#encListBody .enc-item[data-day]")].filter((r) => r.dataset.day === d.day);
+    const i = day.indexOf(d.row);
+    const next = day[i + 1] || null;
+    if ((d.before || null) === next) return;
+    sendMove(d.row.dataset.id, d.before ? d.before.dataset.id : "").catch(() => {});
+  }
+  function bindListDrag(box) {
+    box.addEventListener("pointerdown", (e) => {
+      const grip = e.target.closest?.(".enc-item-grip");
+      if (!grip || (e.pointerType === "mouse" && e.button !== 0) || moving || drag) return;
+      const row = grip.closest(".enc-item");
+      if (!row) return;
+      e.preventDefault();
+      try { grip.setPointerCapture(e.pointerId); } catch {}
+      drag = { row, grip, pid: e.pointerId, day: row.dataset.day, startY: e.clientY, y: e.clientY, scroll0: box.scrollTop, active: false, before: null, timer: 0 };
+    });
+    box.addEventListener("pointermove", (e) => {
+      const d = drag;
+      if (!d || e.pointerId !== d.pid) return;
+      d.y = e.clientY;
+      if (!d.active) {
+        if (Math.abs(d.y - d.startY) < 8) return;
+        d.active = true;
+        d.row.classList.add("is-dragging");
+        // Cerca del borde de la lista, se desplaza sola para llegar a los de mas arriba / abajo.
+        d.timer = setInterval(() => {
+          const r = box.getBoundingClientRect();
+          if (d.y < r.top + 50) box.scrollTop -= 14;
+          else if (d.y > r.bottom - 50) box.scrollTop += 14;
+          else return;
+          dragUpdate(d);
+        }, 30);
+      }
+      dragUpdate(d);
+    });
+    const finish = (commit) => (e) => {
+      if (drag && e.pointerId === drag.pid) dragEnd(drag, commit);
+    };
+    box.addEventListener("pointerup", finish(true));
+    box.addEventListener("pointercancel", finish(false));
+  }
+
   function renderList() {
+    if (drag?.active) return; // un repintado en pleno arrastre (p. ej. llega un cambio de otro terminal) lo cortaria
     document.querySelectorAll("#encListGroups button[data-group]").forEach((b) => b.classList.toggle("is-on", b.dataset.group === list.group));
     document.querySelectorAll("#encListTabs button[data-tab]").forEach((b) => {
       b.classList.toggle("is-on", b.dataset.tab === list.tab);
@@ -2174,7 +2251,8 @@
         const late = o.status === "pendiente" && key < today;
         const isToday = o.status === "pendiente" && key === today;
         html +=
-          `<div role="button" tabindex="0" class="enc-item${late ? " is-late" : ""}${isToday ? " is-today" : ""}" data-id="${o.id}">` +
+          `<div role="button" tabindex="0" class="enc-item${late ? " is-late" : ""}${isToday ? " is-today" : ""}${canMove && (dayRows[dayOf(o)] || []).length > 1 ? " is-sortable" : ""}" data-id="${o.id}"${canMove ? ` data-day="${escapeHtml(dayOf(o))}"` : ""}>` +
+          (canMove && (dayRows[dayOf(o)] || []).length > 1 ? `<div class="enc-item-grip" title="Arrastra para cambiar el orden de este encargo (su número no cambia)">⠿</div>` : "") +
           `<div class="enc-item-time"><strong>${escapeHtml(String(o.pickupAt).slice(11, 16))}</strong><small>${byCreation ? escapeHtml(key === today ? "hoy" : dayLabelLong(key)) : late ? "vencido" : "recogida"}</small>${canMove ? moveBtns(o) : ""}</div>` +
           `<div class="enc-item-main"><strong${orderNoShort(o) ? ` class="enc-item-has-no" data-no="${escapeHtml(orderNoShort(o))}"` : ""}>${escapeHtml(o.customerName)}</strong>${o.customerPhone ? `<small>📞 ${escapeHtml(o.customerPhone)}</small>` : ""}${orderRouteHtml(o)}${orderLinesHtml(o)}</div>` +
           `<div class="enc-item-money"><span>Total ${escapeHtml(fmtMoney(o.total))}</span><small>Anticipo ${escapeHtml(fmtMoney(o.collected))}</small></div>` +
@@ -2676,7 +2754,12 @@
       }, 350);
     });
     $("encListSearch")?.addEventListener("click", () => openQwertyForInput($("encListSearch"), "text"));
+    if ($("encListBody")) bindListDrag($("encListBody"));
     $("encListBody")?.addEventListener("click", (e) => {
+      if (e.target.closest(".enc-item-grip")) {
+        e.stopPropagation();
+        return;
+      }
       const mv = e.target.closest(".enc-item-mv");
       if (mv) {
         e.stopPropagation();

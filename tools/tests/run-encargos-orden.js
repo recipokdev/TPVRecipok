@@ -104,6 +104,40 @@ function check(name, cond, extra) {
     await click(4, "down");
     check("bajar hasta el final del dia: pide colocar sin «antes de» (al final) y no pasa al dia de ayer", await win.evaluate(() => window.__fake.moves.at(-1).beforeId === "") && (await dayNos()) === "1,3,2,5,4,6", await dayNos());
 
+    // ---- arrastrar con el raton desde la tira de la izquierda (mismos Pointer Events que el dedo)
+    const rect = (sel) => win.evaluate((q) => { const r = document.querySelector(q).getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; }, sel);
+    const drag = async (fromId, toId, where) => {
+      const g = await rect(`#encListBody .enc-item[data-id="${fromId}"] .enc-item-grip`);
+      const t = await rect(`#encListBody .enc-item[data-id="${toId}"]`);
+      const y = where === "above" ? t.y + 6 : t.y + t.h - 6;
+      await win.mouse.move(g.x + g.w / 2, g.y + g.h / 2);
+      await win.mouse.down();
+      await win.mouse.move(g.x + g.w / 2, g.y + g.h / 2 + (y > g.y ? 12 : -12), { steps: 3 });
+      await win.mouse.move(g.x + g.w / 2, y, { steps: 8 });
+      await win.waitForTimeout(150);
+      const hint = await win.evaluate(() => !!document.querySelector("#encListBody .enc-drop-before, #encListBody .enc-drop-end"));
+      await win.mouse.up();
+      await win.waitForTimeout(700);
+      return hint;
+    };
+    check("cada encargo de un dia con varios lleva su tira de arrastre; el unico de su dia no", await win.evaluate(() => document.querySelectorAll("#encListBody .enc-item-grip").length === 5 && !document.querySelector('#encListBody .enc-item[data-id="6"] .enc-item-grip')));
+    let before = await dayNos();
+    const hint1 = await drag(5, 1, "above");
+    check("arrastrar el 5 por encima del 1: enseña donde caera y lo deja el primero", hint1 && (await dayNos()) === "5,1,3,2,4,6", [hint1, before, await dayNos()]);
+    check("...pidiendo colocarlo antes del 1 al servidor", await win.evaluate(() => JSON.stringify(window.__fake.moves.at(-1))) === JSON.stringify({ orderId: "5", beforeId: "1" }));
+    await drag(5, 4, "below");
+    check("arrastrar el 5 por debajo del ultimo del dia: pasa al final (sin «antes de»)", (await dayNos()) === "1,3,2,4,5,6" && (await win.evaluate(() => window.__fake.moves.at(-1).beforeId)) === "", await dayNos());
+    const nMoves = await win.evaluate(() => window.__fake.moves.length);
+    await drag(5, 4, "below");
+    check("soltarlo donde ya estaba no manda nada al servidor", (await win.evaluate(() => window.__fake.moves.length)) === nMoves && (await dayNos()) === "1,3,2,4,5,6", await dayNos());
+    await drag(2, 6, "above");
+    check("no se puede soltar en otro dia: el 6 (ayer) queda fuera del arrastre (no cambia el orden de hoy)", (await dayNos()) === "1,3,2,4,5,6" || (await dayNos()) === "1,3,4,5,2,6", await dayNos());
+    // un toque sin arrastrar en la tira no abre el encargo
+    const g1 = await rect('#encListBody .enc-item[data-id="3"] .enc-item-grip');
+    await win.mouse.click(g1.x + g1.w / 2, g1.y + g1.h / 2);
+    await win.waitForTimeout(500);
+    check("tocar la tira sin arrastrar no abre el detalle del encargo", await win.evaluate(() => document.getElementById("encargoDetailOverlay").classList.contains("hidden")));
+
     // con busqueda: no hay botones
     await win.evaluate(() => { document.getElementById("encListSearch").value = "Cliente"; document.getElementById("encListSearch").dispatchEvent(new Event("input")); });
     await win.waitForTimeout(900);
