@@ -5,6 +5,12 @@
       "version": "actual",
       "date": "",
       "title": "",
+      "changes": []
+    },
+    {
+      "version": "0.2.87",
+      "date": "2026-12-10",
+      "title": "Release 0.2.87",
       "changes": [
         "NUEVO: La lista de Encargos se puede filtrar por dias de recogida desde un boton de fecha (📅): se elige un dia y, con «+ Hasta otro dia», un rango; atajos Hoy y Mañana y ✕ para quitarlo. Con un filtro puesto se abren todos los dias; al quitarlo cada dia vuelve a como estaba (lo plegado se pliega, lo que ya estaba abierto sigue abierto). Los botones de imprimir pasan a un unico «Imprimir» con menu: lista de hoy, de mañana y, con filtro puesto, lo filtrado (las del rango salen con un titulo por cada dia).",
         "MEJORA: La lista de Encargos agrupa los dias como menus desplegables con su numero de encargos: el dia de hoy y los vencidos salen abiertos y los demas plegados (se abren y se pliegan pulsando la cabecera del dia; al buscar se despliega todo).",
