@@ -28,35 +28,40 @@ const check = (n, c, x) => { if (c) { ok++; console.log("[OK]  ", n); } else { b
     await sleep(2500);
     const r = await win.evaluate(async () => {
       const E = window.TPV_ENCARGOS;
-      const list = async () => (await E.call("list-customer-orders", { query: { status: "pendiente,recogido,cancelado,cerrado_sin_recoger", withLines: "1", limit: "500" } })).json?.data || [];
-      const pos = (rows, day) => rows.filter((x) => x.dayKey === day).sort((a, b) => a.sortPos - b.sortPos || a.id - b.id).map((x) => x.id);
-      const rows = await list();
-      const byDay = {};
-      rows.forEach((x) => (byDay[x.dayKey] ||= []).push(x));
-      const day = Object.keys(byDay).find((k) => byDay[k].length >= 3);
-      if (!day) return { skip: "la demo no tiene un dia con 3 encargos" };
-      const before = pos(rows, day);
-      const nosBefore = Object.fromEntries(rows.map((x) => [x.id, x.dayNo]));
-      const last = before[before.length - 1], first = before[0];
-      const m1 = await E.call("move-customer-order", { method: "POST", body: { orderId: last, beforeId: String(first), userName: "TEST orden", terminalId: String(currentTerminal.id) } });
-      const rows2 = await list();
-      const after = pos(rows2, day);
-      // dejarlo como estaba: el que era primero va antes del que ahora es segundo... (se restaura recolocando cada uno en su sitio)
-      for (let i = 0; i < before.length; i++) {
-        await E.call("move-customer-order", { method: "POST", body: { orderId: before[i], beforeId: "", userName: "TEST orden", terminalId: String(currentTerminal.id) } });
+      const list = async () => (await E.call("list-customer-orders", { query: { status: "pendiente", withLines: "1", limit: "500" } })).json?.data || [];
+      const me = { userName: "TEST orden", terminalId: String(currentTerminal.id) };
+      const out = {};
+      for (const by of ["creation", "pickup"]) {
+        const grp = (x) => (by === "pickup" ? String(x.pickupAt).slice(0, 10) : x.dayKey);
+        const col = by === "pickup" ? "pickPos" : "sortPos";
+        const rows = await list();
+        const byDay = {};
+        rows.forEach((x) => (byDay[grp(x)] ||= []).push(x));
+        const day = Object.keys(byDay).find((k) => byDay[k].length >= 3);
+        if (!day) { out[by] = { skip: "no hay un dia con 3 encargos pendientes" }; continue; }
+        const snap = Object.fromEntries(rows.map((x) => [x.id, { pos: x[col], nos: x.dayNo, ver: x.version, pickupAt: x.pickupAt }]));
+        const ids = (rs) => rs.filter((x) => grp(x) === day).sort((a, c) => (by === "pickup" ? (a.pickPos > 0 ? 0 : 1) - (c.pickPos > 0 ? 0 : 1) || a.pickPos - c.pickPos || a.pickupAt.localeCompare(c.pickupAt) || a.dayNo - c.dayNo || a.id - c.id : a.sortPos - c.sortPos || a.id - c.id)).map((x) => x.id);
+        const before = ids(rows);
+        const last = before[before.length - 1], first = before[0];
+        const m = await E.call("move-customer-order", { method: "POST", body: { orderId: last, beforeId: String(first), by, ...me } });
+        const rows2 = await list();
+        const after = ids(rows2);
+        // restaurar: los valores de posicion originales (la API solo reordena: se recoloca cada uno al final, en el orden original, y despues se comprueba)
+        for (const id of before) await E.call("move-customer-order", { method: "POST", body: { orderId: id, beforeId: "", by, ...me } });
+        const rows3 = await list();
+        out[by] = { day, n: before.length, before, after, restored: ids(rows3), ok: m.ok, hasCol: rows.every((x) => typeof x[col] === "number"),
+          nosSame: rows2.every((x) => x.dayNo === snap[x.id].nos && x.version === snap[x.id].ver), pickupSame: rows3.every((x) => x.pickupAt === snap[x.id].pickupAt) };
       }
-      const rows3 = await list();
-      const restored = pos(rows3, day);
-      return { day, n: before.length, hasSort: rows.every((x) => Number(x.sortPos) > 0), before, after, restored, m1: { ok: m1.ok, status: m1.status }, nosSame: rows2.every((x) => x.dayNo === nosBefore[x.id])};
+      return out;
     });
     console.log(JSON.stringify(r));
-    if (r.skip) { console.log("OMITIDA:", r.skip); }
-    else {
-      check("el servidor real devuelve sortPos en todos los encargos", r.hasSort);
-      check("mover el ultimo antes del primero: la peticion va bien", r.m1.ok, r.m1);
-      check("...y queda el primero (los demas conservan el orden)", r.after[0] === r.before[r.before.length - 1] && r.after.slice(1).join() === r.before.slice(0, -1).join(), r);
-      check("el numero del dia de ningun encargo cambia", r.nosSame);
-      check("se restaura el orden original", r.restored.join() === r.before.join(), r);
+    for (const by of ["creation", "pickup"]) {
+      const x = r[by];
+      if (x.skip) { console.log("OMITIDA " + by + ":", x.skip); continue; }
+      check(by + ": el servidor real devuelve la posicion de cada encargo", x.hasCol);
+      check(by + ": mover el ultimo antes del primero va bien y lo deja primero", x.ok && x.after[0] === x.before[x.before.length - 1] && x.after.slice(1).join() === x.before.slice(0, -1).join(), x);
+      check(by + ": ni el numero del dia ni la version de ningun encargo cambian", x.nosSame);
+      check(by + ": se restaura el orden original", x.restored.join() === x.before.join(), x);
     }
   } catch (e) { bad++; console.log("[FAIL] excepcion:", e && e.message); }
   finally { clearTimeout(hard); kill(); console.log(`\nRESULTADO: ${ok} OK, ${bad} FAIL`); process.exit(bad ? 1 : 0); }

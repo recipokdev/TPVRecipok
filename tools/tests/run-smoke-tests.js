@@ -13468,10 +13468,13 @@ mustContain(renderer, "await getApiResourcesSet({ force: true }).catch(() => {})
     mustContain(srvEnc, "function moveCustomerOrderDb(array $config, array $in): array", "El servidor tiene la accion de ordenar a mano los encargos de un dia");
     mustContain(srvEnc, "'sortPos' => (int)($r['sort_pos'] ?? 0),", "El servidor devuelve la posicion de cada encargo en su dia");
     mustContain(srvEnc, "$sortPos = ((int)$maxRow['p']) + 1;", "Un encargo nuevo entra al final del dia aunque se hayan movido otros a mano");
+    mustContain(srvEnc, "'pickPos' => (int)($r['pick_pos'] ?? 0),", "El servidor devuelve la posicion a mano de cada encargo en su dia de recogida");
+    mustContain(srvEnc, "$sets[] = 'pick_pos = 0';", "Cambiar un encargo de dia de recogida le quita la posicion a mano que tenia");
   }
   if (srvDisp) mustContain(srvDisp, "'set-customer-order-payment',", "La accion de forma de pago esta registrada en el despachador");
   if (srvDisp) mustContain(srvDisp, "'move-customer-order',", "La accion de ordenar encargos esta registrada en el despachador");
   mustContain(fs.readFileSync(path.join(__dirname, "..", "..", "js", "tpv", "encargos.js"), "utf8"), 'postWithRetry("move-customer-order"', "El TPV manda al servidor el nuevo orden de un encargo (numero del dia intacto)");
+  mustContain(fs.readFileSync(path.join(__dirname, "..", "..", "js", "tpv", "encargos.js"), "utf8"), 'by: listMoveMode() === "pickup" ? "pickup" : "creation"', "El TPV ordena a mano tambien dentro de cada dia de recogida (vista Por recogida, Falta recoger)");
   mustContain(fs.readFileSync(path.join(__dirname, "..", "..", "styles.css"), "utf8"), "touch-action: none;", "La tira de arrastre de los encargos captura el dedo y el resto de la fila sigue desplazando la lista");
   mustContain(fs.readFileSync(path.join(__dirname, "..", "..", "js", "tpv", "encargos.js"), "utf8"), "const name = wizName();", "El nombre de un encargo nuevo sale del cliente del carrito (placeholder) si la casilla se deja vacia");
   mustContain(fs.readFileSync(path.join(__dirname, "..", "..", "js", "tpv", "encargos.js"), "utf8"), 'getItem("tpv_enc_list_group") === "creacion" ? "creacion" : "recogida"', "La lista de encargos se agrupa por dia de recogida por defecto");
