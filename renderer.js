@@ -35127,7 +35127,7 @@ function euro2esUI(n) {
 
 // Por ahora fijo a 20s. Luego lo hacemos configurable (0 = no cerrar).
 function getPostPayAutoCloseSeconds() {
-  return 20;
+  return window.TPV_ENV?.testRun ? 3 : 20; // en pruebas automaticas se cierra a los 3 s (ver preload: TPV_ENV.testRun)
 }
 
 function closePostPayModal() {
@@ -38638,6 +38638,31 @@ async function askPrinterTestOutcome(retest) {
   }
 }
 
+// Si la prueba de impresion FALLA en Windows (p. ej. «No se pudo abrir la impresora» porque el servicio Cola de impresion esta parado, caso de una
+// tienda con Windows de pruebas, 10-dic-2026), se ofrece repararlo en el momento y repetir la prueba una vez, en vez de dejar solo un aviso rojo.
+async function offerRepairAfterFailedPrinterTest(errText, retest) {
+  try {
+    if (isLinux() || !window.TPV_PRINT?.repairPrintService) return false;
+    if (TPV_E2E_MODE && !window.__TPV_FORCE_PRINTER_WIZARD) return false;
+    const go = await confirmModal(
+      "La prueba no ha salido",
+      `Windows no ha podido imprimir (${String(errText || "error desconocido").slice(0, 120)}).\n\nA veces el servicio de impresión de Windows se ha parado. ¿Quieres que lo repare ahora? Si Windows pide permiso, pulsa Sí.`,
+      { okButtonText: "Reparar ahora" },
+    );
+    if (go !== true) return false;
+    const r = await repairPrintService("prueba-fallida");
+    if (!r || !r.ok) return true;
+    toast?.("Repetimos la prueba…", "info", "Impresión");
+    const rr = await retest();
+    if (rr && rr.ok) toast?.("Prueba enviada ✅ La impresión ya funciona.", "ok", "Impresión");
+    else toast?.("Sigue sin imprimir: " + (rr?.error || "desconocido") + ". Revisa que la impresora esté encendida y conectada, o avisa a soporte.", "warn", "Impresión");
+    return true;
+  } catch (e) {
+    console.warn("offerRepairAfterFailedPrinterTest:", e);
+    return false;
+  }
+}
+
 // ===== [09] Opciones impresora: prueba de impresion =====
 document
   .getElementById("optionsTestPrinterBtn")
@@ -38698,6 +38723,7 @@ document
           "err",
           "Impresión",
         );
+        await offerRepairAfterFailedPrinterTest(rr?.error, () => window.TPV_PRINT.printTicket({ html, deviceName: printerName }));
         openOptions?.();
         return;
       }

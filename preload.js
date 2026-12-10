@@ -25,6 +25,7 @@ function safeRawPreview(bytes) {
   }
 }
 
+let e2ePrintFailLeft = TPV_E2E_MODE ? Number(process.env.TPV_E2E_PRINT_FAIL_FIRST || 0) || 0 : 0;
 contextBridge.exposeInMainWorld("TPV_PRINT", {
   listPrinters: () => {
     if (TPV_E2E_MODE) {
@@ -34,6 +35,11 @@ contextBridge.exposeInMainWorld("TPV_PRINT", {
   },
   printTicket: ({ html, deviceName }) => {
     if (TPV_E2E_MODE) {
+      // Pruebas: TPV_E2E_PRINT_FAIL_FIRST=N hace que las N primeras impresiones fallen como «No se pudo abrir la impresora».
+      if (e2ePrintFailLeft > 0) {
+        e2ePrintFailLeft--;
+        return Promise.resolve({ ok: false, error: "No se pudo abrir la impresora", mocked: true, e2e: true });
+      }
       pushE2EPrintJob({
         type: "ticket",
         deviceName: deviceName || "E2E Mock Printer",
@@ -163,6 +169,9 @@ contextBridge.exposeInMainWorld("TPV_ENV", {
   platform: process.platform, // "linux" / "win32"
   defaultApp: !!process.defaultApp,
   e2e: TPV_E2E_MODE,
+  // Pruebas automaticas (E2E o TPV real lanzado por el arnes con TPV_RUN_BACKGROUND / TPV_MULTI_INSTANCE): los temporizadores largos de la
+  // interfaz (p. ej. el panel «Opciones del ticket», 20 s) se acortan para no hacer esperar a las pruebas. Los usuarios nunca tienen estas variables.
+  testRun: TPV_E2E_MODE || String(process.env.TPV_RUN_BACKGROUND || "") === "1" || String(process.env.TPV_MULTI_INSTANCE || "") === "1",
   mode: TPV_MODE,
   e2eApiBaseUrl: String(process.env.TPV_E2E_BASE_URL || "").trim(),
   e2eApiKey: String(process.env.TPV_E2E_API_KEY || "").trim(),

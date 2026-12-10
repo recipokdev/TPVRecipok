@@ -19,7 +19,7 @@ function check(name, cond, extra) {
     cwd: root,
     env: {
       ...process.env, TPV_E2E: "1", TPV_MODE: "demo", TPV_E2E_BACKGROUND: "1", TPV_E2E_REQUIRE_ONLINE: "0", TPV_E2E_ALLOW_WRITES: "0",
-      TPV_E2E_BASE_URL: "https://plus.recipok.com/demo/api/3", TPV_E2E_API_KEY: "",
+      TPV_E2E_BASE_URL: "https://plus.recipok.com/demo/api/3", TPV_E2E_API_KEY: "", TPV_E2E_PRINT_FAIL_FIRST: "1",
       TPV_E2E_USER_DATA: path.join(os.tmpdir(), `tpvrecipok-printrepair-${Date.now()}`),
     },
   });
@@ -76,6 +76,27 @@ function check(name, cond, extra) {
     await win.waitForTimeout(700);
     const t2 = await win.evaluate(() => [...document.querySelectorAll("#toastContainer .toast")].map((t) => t.textContent.replace(/\s+/g, " ").trim()));
     check("el boton de Opciones repara y avisa", t2.some((t) => /Impresión reparada/.test(t)), t2);
+
+    // 6) la prueba de impresora FALLA (p. ej. «No se pudo abrir la impresora») -> se ofrece reparar y repetir la prueba
+    await win.evaluate(() => {
+      window.__TPV_FORCE_PRINTER_WIZARD = true;
+      window.ensurePrinterSelectedForPrint = async () => "TEST";
+      document.querySelectorAll("#toastContainer .toast").forEach((t) => t.remove());
+    });
+    await win.evaluate(() => document.getElementById("optionsTestPrinterBtn").click());
+    await win.waitForTimeout(900);
+    const ask2 = await win.evaluate(() => ({
+      visible: !document.getElementById("msgOverlay").classList.contains("hidden"),
+      title: document.getElementById("msgTitle").textContent,
+      text: document.getElementById("msgText").textContent.replace(/\s+/g, " ").trim().slice(0, 160),
+      ok: document.getElementById("msgOkBtn").textContent,
+      calls: window.TPV_TEST.getPrintJobs().length,
+    }));
+    check("prueba de impresora fallida: sale la oferta «Reparar ahora» con el motivo", ask2.visible && /no ha salido/i.test(ask2.title) && ask2.ok === "Reparar ahora" && /abrir la impresora/.test(ask2.text) && ask2.calls === 0, ask2);
+    await win.evaluate(() => document.getElementById("msgOkBtn").click());
+    await win.waitForTimeout(1800);
+    const done = await win.evaluate(() => ({ calls: window.TPV_TEST.getPrintJobs().length, toasts: [...document.querySelectorAll("#toastContainer .toast")].map((t) => t.textContent.replace(/\s+/g, " ").trim()) }));
+    check("tras reparar se repite la prueba (1 impresion correcta tras el fallo) y avisa de que ya funciona", done.calls === 1 && done.toasts.some((t) => /ya funciona/.test(t)), done);
   } catch (e) {
     check("la prueba se ejecuta entera", false, String(e && e.message || e));
   } finally {
