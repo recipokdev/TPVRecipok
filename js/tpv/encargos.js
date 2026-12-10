@@ -2028,7 +2028,7 @@
   // ------------------------------------------------------------------ lista de encargos
 
   // group: «creacion» (por dia en que se creo el encargo, con su numero del dia: lo normal) o «recogida» (por dia de recogida, como antes).
-  const list = { open: false, tab: "pendiente", q: "", from: "", to: "", rows: [], loading: false, counts: {}, seq: 0, error: "", group: loadListGroup(), groupOpen: {} };
+  const list = { open: false, tab: "pendiente", q: "", from: "", to: "", toOpen: false, rows: [], loading: false, counts: {}, seq: 0, error: "", group: loadListGroup(), groupOpen: {} };
   function loadListGroup() {
     try {
       // Por defecto, por dia de RECOGIDA (lo que mira el cliente de la tienda); «Por creacion» se elige a mano y se recuerda.
@@ -2047,6 +2047,8 @@
     list.q = "";
     list.from = "";
     list.to = "";
+    list.toOpen = false;
+    closeListPops();
     $("encListSearch").value = "";
     $("encargosListOverlay").classList.remove("hidden");
     lockAppUI();
@@ -2055,6 +2057,7 @@
 
   function closeList() {
     list.open = false;
+    closeListPops();
     $("encargosListOverlay").classList.add("hidden");
     unlockAppUI();
   }
@@ -2287,21 +2290,50 @@
     box.addEventListener("pointercancel", finish(false));
   }
 
+  // Texto corto para el boton del filtro: «Hoy», «Mañana», «sáb 12 dic», «12 dic – 15 dic», «hasta 15 dic».
+  function dayShort(key) {
+    const d = parseDateKey(key);
+    return d.toLocaleDateString("es-ES", { day: "numeric", month: "short" }).replace(".", "");
+  }
+  function rangeShort(rg) {
+    if (!rg) return "Todas las fechas";
+    const today = dateKey(new Date());
+    const tomorrow = dateKey(addDays(new Date(), 1));
+    const one = (k) => (k === today ? "Hoy" : k === tomorrow ? "Mañana" : dayShort(k));
+    if (!rg.from) return `Hasta ${one(rg.to)}`;
+    return rg.from === rg.to ? one(rg.from) : `${one(rg.from)} – ${one(rg.to)}`;
+  }
+
   function syncRangeUi() {
     const rg = listRange();
     const f = $("encListFrom"), t = $("encListTo");
     if (f && f.value !== list.from) f.value = list.from;
     if (t && t.value !== list.to) t.value = list.to;
+    // La segunda fecha solo se enseña si se ha pedido («+ Hasta otro dia») o ya hay una puesta.
+    const showTo = !!list.to || list.toOpen;
+    $("encListToRow")?.classList.toggle("hidden", !showTo);
+    $("encListAddTo")?.classList.toggle("hidden", showTo);
+    const fl = $("encListFromLbl");
+    if (fl) fl.textContent = showTo ? "Desde" : "Día";
     $("encListRangeClear")?.classList.toggle("hidden", !rg);
     $("encListPrintRangeBtn")?.classList.toggle("hidden", !rg);
-    const today = dateKey(new Date());
-    const tomorrow = dateKey(addDays(new Date(), 1));
-    document.querySelectorAll("#encListRangeQuick button[data-q]").forEach((b) => {
-      const day = b.dataset.q === "today" ? today : tomorrow;
-      b.classList.toggle("is-on", !!rg && rg.from === day && rg.to === day);
-    });
-    const hint = $("encListRangeHint");
-    if (hint) hint.textContent = rg ? `Solo se ven los encargos con recogida ${rangeText(rg)}.` : "";
+    const info = $("encListPrintRangeInfo");
+    if (info) info.textContent = rg ? `(${rangeShort(rg)})` : "";
+    $("encListDateBtn")?.classList.toggle("is-on", !!rg);
+    $("encListDateX")?.classList.toggle("hidden", !rg);
+    const lbl = $("encListDateLabel");
+    if (lbl) lbl.textContent = rangeShort(rg);
+  }
+  function closeListPops() {
+    $("encListDatePop")?.classList.add("hidden");
+    $("encListPrintPop")?.classList.add("hidden");
+  }
+  function toggleListPop(id) {
+    const pop = $(id);
+    if (!pop) return;
+    const open = pop.classList.contains("hidden");
+    closeListPops();
+    pop.classList.toggle("hidden", !open);
   }
 
   function renderList() {
@@ -2941,22 +2973,37 @@
       } catch {}
       renderList();
     });
-    $("encListPrintBtn")?.addEventListener("click", () => printBusy("encListPrintBtn", () => printOrdersList("today")));
-    $("encListPrintTomorrowBtn")?.addEventListener("click", () => printBusy("encListPrintTomorrowBtn", () => printOrdersList("tomorrow")));
-    $("encListPrintRangeBtn")?.addEventListener("click", () => printBusy("encListPrintRangeBtn", () => printOrdersList("range")));
-    // Filtro por dias de recogida (Desde / Hasta; sin Hasta, solo el dia de Desde).
-    const setRange = (from, to) => { list.from = from; list.to = to; loadList().catch(() => {}); };
+    // Imprimir: un solo boton con menu (hoy, mañana y, con filtro, lo filtrado).
+    $("encListPrintMenuBtn")?.addEventListener("click", () => toggleListPop("encListPrintPop"));
+    const printItem = (id, kind) => $(id)?.addEventListener("click", () => { closeListPops(); printBusy("encListPrintMenuBtn", () => printOrdersList(kind)); });
+    printItem("encListPrintBtn", "today");
+    printItem("encListPrintTomorrowBtn", "tomorrow");
+    printItem("encListPrintRangeBtn", "range");
+    // Filtro por dias de recogida: un boton con un cuadrito (un dia; «+ Hasta otro dia» enseña la segunda fecha). Sin «Hasta», solo cuenta el dia de inicio.
+    const setRange = (from, to) => { list.from = from; list.to = to; if (!to && !from) list.toOpen = false; loadList().catch(() => {}); };
+    $("encListDateBtn")?.addEventListener("click", (e) => {
+      if (e.target.closest("#encListDateX")) { setRange("", ""); closeListPops(); return; }
+      toggleListPop("encListDatePop");
+    });
     $("encListFrom")?.addEventListener("change", () => setRange($("encListFrom").value || "", list.to));
     $("encListTo")?.addEventListener("change", () => setRange(list.from, $("encListTo").value || ""));
     for (const id of ["encListFrom", "encListTo"]) $(id)?.addEventListener("click", () => { try { $(id).showPicker?.(); } catch {} });
-    $("encListRangeQuick")?.addEventListener("click", (e) => {
+    $("encListAddTo")?.addEventListener("click", () => { list.toOpen = true; syncRangeUi(); });
+    $("encListDatePop")?.addEventListener("click", (e) => {
       const b = e.target.closest("button[data-q]");
       if (!b) return;
       const day = dateKey(b.dataset.q === "today" ? new Date() : addDays(new Date(), 1));
-      const on = list.from === day && !list.to;
-      setRange(on ? "" : day, "");
+      list.toOpen = false;
+      setRange(day, "");
+      closeListPops();
     });
-    $("encListRangeClear")?.addEventListener("click", () => setRange("", ""));
+    $("encListRangeClear")?.addEventListener("click", () => { setRange("", ""); closeListPops(); });
+    // Cerrar los cuadritos al tocar fuera de ellos o con Escape.
+    document.addEventListener("pointerdown", (e) => {
+      if (!list.open || e.target.closest(".enc-pop-wrap")) return;
+      closeListPops();
+    });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeListPops(); });
 
     $("encDetCloseBtn")?.addEventListener("click", () => closeDetail());
     $("encDetCloseBtn2")?.addEventListener("click", () => closeDetail());

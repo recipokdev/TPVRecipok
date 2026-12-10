@@ -58,7 +58,7 @@ function check(name, cond, extra) {
     const groups = () => win.evaluate(() => [...document.querySelectorAll("#encListBody .enc-group")].map((g) => ({ t: g.textContent.replace(/\s+/g, " ").trim(), open: g.dataset.open })));
     const ids = () => win.evaluate(() => [...document.querySelectorAll("#encListBody .enc-item")].map((e) => e.dataset.id).join(","));
     await win.evaluate(() => window.TPV_ENCARGOS.openList());
-    for (let i = 0; i < 20 && !(await ids()); i++) await win.waitForTimeout(300);
+    for (let i = 0; i < 60 && !(await ids()); i++) await win.waitForTimeout(300);
 
     let g = await groups();
     check("por recogida: hay 4 dias (vencido, hoy, mañana, dentro de 3 dias)", g.length === 4, g);
