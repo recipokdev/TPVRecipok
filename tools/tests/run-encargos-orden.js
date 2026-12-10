@@ -73,6 +73,7 @@ function check(name, cond, extra) {
     const rowsInfo = () => win.evaluate(() => [...document.querySelectorAll("#encListBody .enc-item, #encListBody .enc-group")].map((e) =>
       e.classList.contains("enc-group") ? "G:" + e.textContent.trim().slice(0, 8) : e.dataset.id));
     const dayNos = () => win.evaluate(() => [...document.querySelectorAll("#encListBody .enc-item")].filter((e) => e.closest("#encListBody")).map((e) => e.dataset.id).join(","));
+    const expandAll = async () => { await win.evaluate(() => document.querySelectorAll('#encListBody .enc-group.is-toggle[data-open="0"]').forEach((g) => g.click())); await win.waitForTimeout(300); };
     const click = async (id, act) => { await win.evaluate(([i, a]) => document.querySelector(`#encListBody .enc-item-mv[data-move="${a}"][data-move-id="${i}"]`).click(), [id, act]); await win.waitForTimeout(500); };
 
     await win.evaluate(() => window.TPV_ENCARGOS.openList());
@@ -82,6 +83,7 @@ function check(name, cond, extra) {
     // «Por creacion» (donde se ordena a mano) se elige pulsando.
     await win.evaluate(() => document.querySelector('#encListGroups button[data-group="creacion"]')?.click());
     await win.waitForTimeout(500);
+    await expandAll(); // los dias anteriores salen plegados
     check("salen los botones de mover", await win.evaluate(() => document.querySelectorAll("#encListBody .enc-item-mv").length > 0));
     check("orden inicial: hoy 1,2,3,4,5 y luego ayer 6", (await dayNos()) === "1,2,3,4,5,6", await dayNos());
     check("el primero tiene ⤒ y ▲ apagados, el ultimo ▼ apagado, y el unico de su dia no lleva botones", await win.evaluate(() => {
@@ -158,6 +160,7 @@ function check(name, cond, extra) {
     await win.evaluate(() => { window.__fake.withSort = false; });
     await win.evaluate(() => window.TPV_ENCARGOS.openList());
     await win.waitForTimeout(900);
+    await expandAll();
     check("servidor sin sortPos: sin botones y orden por numero del dia", (await win.evaluate(() => document.querySelectorAll("#encListBody .enc-item-mv").length === 0)) && (await dayNos()) === "1,2,3,4,5,6", await dayNos());
   } catch (e) {
     bad++;

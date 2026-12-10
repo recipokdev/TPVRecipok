@@ -2028,7 +2028,7 @@
   // ------------------------------------------------------------------ lista de encargos
 
   // group: «creacion» (por dia en que se creo el encargo, con su numero del dia: lo normal) o «recogida» (por dia de recogida, como antes).
-  const list = { open: false, tab: "pendiente", q: "", rows: [], loading: false, counts: {}, seq: 0, error: "", group: loadListGroup() };
+  const list = { open: false, tab: "pendiente", q: "", rows: [], loading: false, counts: {}, seq: 0, error: "", group: loadListGroup(), groupOpen: {} };
   function loadListGroup() {
     try {
       // Por defecto, por dia de RECOGIDA (lo que mira el cliente de la tienda); «Por creacion» se elige a mano y se recuerda.
@@ -2042,6 +2042,7 @@
   function openList() {
     if (!isEnabled()) return;
     list.open = true;
+    list.groupOpen = {};
     list.tab = "pendiente";
     list.q = "";
     $("encListSearch").value = "";
@@ -2279,27 +2280,36 @@
         const b = (act, txt, title, off) => `<button type="button" class="enc-item-mv" data-move="${act}" data-move-id="${o.id}" title="${title}"${off ? " disabled" : ""}>${txt}</button>`;
         return `<div class="enc-item-move">${b("top", "⤒", "Subir arriba del todo (sigue siendo el nº " + (Number(o.dayNo) || "") + ")", i === 0)}${b("up", "▲", "Subir un puesto", i === 0)}${b("down", "▼", "Bajar un puesto", i === arr.length - 1)}</div>`;
       };
-      let html = "";
-      let lastKey = "";
-      rows.forEach((o) => {
+      // Dias como menus desplegables: abiertos por defecto el de hoy (y los vencidos, que piden atencion; en el historial, el mas reciente);
+      // los demas, plegados. Lo que el cajero abra o pliegue se respeta mientras la lista siga abierta. Buscando, todo se despliega.
+      const groupInfo = (o) => {
         const key = String(o.pickupAt).slice(0, 10);
         if (byCreation) {
-          if (dayOf(o) !== lastKey) {
-            lastKey = dayOf(o);
-            const g = createdGroupTitle(lastKey, today);
-            html += `<div class="enc-group ${g.cls}">${escapeHtml(g.text)}</div>`;
-          }
-        } else if (list.tab === "pendiente") {
-          const gkey = key < today ? `late-${key}` : key;
-          if (gkey !== lastKey) {
-            lastKey = gkey;
-            const g = groupTitle(key, today, tomorrow);
-            html += `<div class="enc-group ${g.cls}">${escapeHtml(g.text)}</div>`;
-          }
-        } else if (key !== lastKey) {
-          lastKey = key;
-          html += `<div class="enc-group">${escapeHtml(dayLabelLong(key).toUpperCase())}</div>`;
+          const k = dayOf(o);
+          return { id: `c|${k}`, title: createdGroupTitle(k, today), open: !k || k === today };
         }
+        if (list.tab === "pendiente") {
+          return { id: key < today ? `l|${key}` : `p|${key}`, title: groupTitle(key, today, tomorrow), open: key <= today };
+        }
+        return { id: `h|${key}`, title: { text: dayLabelLong(key).toUpperCase(), cls: "" }, open: key === (rows[0] ? String(rows[0].pickupAt).slice(0, 10) : "") };
+      };
+      const groupCount = {};
+      rows.forEach((o) => { const g = groupInfo(o); groupCount[g.id] = (groupCount[g.id] || 0) + 1; });
+      let html = "";
+      let lastKey = "";
+      let groupOpen = true;
+      rows.forEach((o) => {
+        const key = String(o.pickupAt).slice(0, 10);
+        const gi = groupInfo(o);
+        if (gi.id !== lastKey) {
+          lastKey = gi.id;
+          const ov = list.groupOpen[`${list.group}|${list.tab}|${gi.id}`];
+          groupOpen = !!list.q || (ov === undefined ? gi.open : ov);
+          const n = groupCount[gi.id];
+          html += `<div class="enc-group is-toggle ${gi.title.cls}" data-gid="${escapeHtml(gi.id)}" data-open="${groupOpen ? "1" : "0"}" role="button" tabindex="0">` +
+            `<span class="enc-group-chev">${groupOpen ? "▾" : "▸"}</span><span>${escapeHtml(gi.title.text)}</span><span class="enc-group-count">${n} ${n === 1 ? "encargo" : "encargos"}</span></div>`;
+        }
+        if (!groupOpen) return;
         const chip = orderChip(o, today);
         const late = o.status === "pendiente" && key < today;
         const isToday = o.status === "pendiente" && key === today;
@@ -2809,6 +2819,12 @@
     $("encListSearch")?.addEventListener("click", () => openQwertyForInput($("encListSearch"), "text"));
     if ($("encListBody")) bindListDrag($("encListBody"));
     $("encListBody")?.addEventListener("click", (e) => {
+      const gh = e.target.closest(".enc-group.is-toggle");
+      if (gh) {
+        list.groupOpen[`${list.group}|${list.tab}|${gh.dataset.gid}`] = gh.dataset.open !== "1";
+        renderList();
+        return;
+      }
       if (e.target.closest(".enc-item-grip")) {
         e.stopPropagation();
         return;

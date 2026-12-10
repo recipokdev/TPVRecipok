@@ -12627,6 +12627,33 @@ body.theme-dark .email-config-qrtext code {
   cursor: default;
 }
 
+/* Dias plegables de la lista de encargos */
+.enc-group.is-toggle {
+  cursor: pointer;
+  user-select: none;
+  padding: 8px 4px 6px;
+  border-radius: 8px;
+  gap: 8px;
+}
+.enc-group.is-toggle:hover {
+  background: #f1f5f9;
+}
+.enc-group.is-toggle::after {
+  order: 4;
+}
+.enc-group-chev {
+  width: 14px;
+  text-align: center;
+}
+.enc-group-count {
+  order: 5;
+  font-size: 12px;
+  font-weight: 700;
+  color: #94a3b8;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
 /* Tira de arrastre (izquierda de la fila): solo ella captura el dedo; el resto de la fila sigue desplazando la lista */
 .enc-item.is-sortable {
   position: relative;

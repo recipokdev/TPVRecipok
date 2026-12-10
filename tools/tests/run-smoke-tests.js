@@ -13477,6 +13477,7 @@ mustContain(renderer, "await getApiResourcesSet({ force: true }).catch(() => {})
   mustContain(fs.readFileSync(path.join(__dirname, "..", "..", "js", "tpv", "encargos.js"), "utf8"), 'getItem("tpv_enc_list_group") === "creacion" ? "creacion" : "recogida"', "La lista de encargos se agrupa por dia de recogida por defecto");
   mustContain(fs.readFileSync(path.join(__dirname, "..", "..", "index.html"), "utf8"), 'id="encChangeCustomerBtn"', "El asistente de encargo permite cambiar el cliente sin salir");
   mustContain(fs.readFileSync(path.join(__dirname, "..", "..", "index.html"), "utf8"), '<input id="encDayInput" type="date" class="enc-day-input" aria-label="Día de recogida" />', "La fecha de recogida del encargo es una casilla siempre visible (sin boton Otro dia)");
+  mustContain(fs.readFileSync(path.join(__dirname, "..", "..", "js", "tpv", "encargos.js"), "utf8"), 'class="enc-group is-toggle', "Los dias de la lista de encargos son plegables");
   mustContain(fs.readFileSync(path.join(__dirname, "..", "..", "renderer.js"), "utf8"), "if (opts?.preselectCodpago && !isFreeTicket) {", "El modal de cobro admite una forma de pago preseleccionada");
 }
 
