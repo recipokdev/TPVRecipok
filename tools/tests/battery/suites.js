@@ -180,6 +180,11 @@ const SUITES = [
 
   // ---------------------------------------------------------------- nivel full: TPV reales contra la demo
   {
+    id: "cobro-mixto-demo", area: B, level: "full", demo: true, title: "Cobro mixto real: transferencia/tarjeta + efectivo con cambio (caso de Los Argentinos)",
+    what: "Cobra de verdad en la demo 5 tickets de 20,85 € tecleando como un cajero: transferencia 10 + efectivo 11 (en los dos órdenes), Máx en tarjeta + 5 de efectivo, tarjeta 10,85 + billete de 10 y solo efectivo 50. Comprueba que lo tecleado no se recorta, que los recibos y el cambio guardados en FacturaScripts son los correctos y que los contadores por forma de pago cuadran.",
+    args: ["tools/tests/run-cobro-mixto-demo.js"], timeoutMs: 560000,
+  },
+  {
     id: "caja-devoluciones", area: B, level: "full", demo: true, title: "Caja y devoluciones: movimientos, ventas, devoluciones y cierre",
     what: "Con el TPV real: movimientos de caja (entrada y salida), una venta en efectivo y otra con tarjeta, devolución parcial de una y total de la otra por la pantalla de Tickets. Comprueba que efectivo, total de ventas, nº de tickets y total esperado de caja suben y bajan lo justo (y que el cuadro de «Cerrar caja» muestra lo mismo), que las rectificativas quedan bien y que el stock cuadra.",
     args: ["tools/tests/run-caja-devoluciones.js"], timeoutMs: 450000,

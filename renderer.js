@@ -30637,6 +30637,7 @@ async function hydratePaymentsByMethodForClose(
 
   // Rastro (10-dic-2026): si lo que el TPV llevaba contado en vivo por forma de pago no coincide con lo que dice el servidor, se anota (solo
   // diagnostico: gana el servidor, como siempre). Sirve para localizar pantallas que muestran un cobro de menos (58 en vez de 59).
+  // Solo se compara si el contador local ya se sincronizo con el servidor en ESTA caja: tras reiniciar el TPV con la caja abierta empieza de cero.
   try {
     const localMap = cashSession.paymentsByMethod || {};
     const diffs = [];
@@ -30645,6 +30646,7 @@ async function hydratePaymentsByMethodForClose(
       const sc = Number(map[code]?.count || 0);
       if (lc > 0 && lc !== sc) diffs.push(`${code}:${lc}/${sc}`);
     }
+    if (cashSession.__payCountsSyncedCaja !== Number(idcaja)) diffs.length = 0;
     if (diffs.length) {
       reportClientEvent("cobro", "cierre-formas-distintas", `El contador local de cobros por forma de pago no coincide con el servidor (local/servidor): ${diffs.join(" ").slice(0, 150)}`, { caja: Number(idcaja) || 0, diffs: diffs.join(" ").slice(0, 118) }, "warn");
     }
@@ -30652,6 +30654,7 @@ async function hydratePaymentsByMethodForClose(
 
   cashSession.paymentsByMethod = map;
   cashSession.totalPaymentUses = totalPaymentUses;
+  cashSession.__payCountsSyncedCaja = Number(idcaja);
 }
 
 async function hydrateCloseTicketStatsForCaja(idcaja, facturasInput = null) {
