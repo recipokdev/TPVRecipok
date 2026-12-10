@@ -5,6 +5,12 @@
       "version": "actual",
       "date": "",
       "title": "",
+      "changes": []
+    },
+    {
+      "version": "0.2.86",
+      "date": "2026-12-10",
+      "title": "Release 0.2.86",
       "changes": [
         "ARREGLO: En un cobro mixto (efectivo mas tarjeta, transferencia o Bizum), si el cliente daba mas efectivo del que faltaba, el TPV bajaba por su cuenta el importe de la tarjeta/transferencia/Bizum tecleado (por ejemplo 10 euros de transferencia quedaban en 9,85). Ahora lo tecleado no se toca y lo que sobra de efectivo es cambio; solo se reajusta el importe que puso el propio TPV con el boton Max.",
         "NUEVO: Reparar la impresion de Windows desde el TPV. Si el servicio «Cola de impresion» de Windows esta parado (no sale el ticket ni abre el cajon), el TPV avisa y ofrece «Reparar ahora»: lo arranca y, si hace falta, lo reinicia vaciando los trabajos atascados (Windows puede pedir permiso: pulsar Si). Tambien hay un boton «Reparar» en Opciones > Impresora.",
