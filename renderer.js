@@ -30635,6 +30635,21 @@ async function hydratePaymentsByMethodForClose(
     }
   }
 
+  // Rastro (10-dic-2026): si lo que el TPV llevaba contado en vivo por forma de pago no coincide con lo que dice el servidor, se anota (solo
+  // diagnostico: gana el servidor, como siempre). Sirve para localizar pantallas que muestran un cobro de menos (58 en vez de 59).
+  try {
+    const localMap = cashSession.paymentsByMethod || {};
+    const diffs = [];
+    for (const code of new Set([...Object.keys(localMap), ...Object.keys(map)])) {
+      const lc = Number(localMap[code]?.count || 0);
+      const sc = Number(map[code]?.count || 0);
+      if (lc > 0 && lc !== sc) diffs.push(`${code}:${lc}/${sc}`);
+    }
+    if (diffs.length) {
+      reportClientEvent("cobro", "cierre-formas-distintas", `El contador local de cobros por forma de pago no coincide con el servidor (local/servidor): ${diffs.join(" ").slice(0, 150)}`, { caja: Number(idcaja) || 0, diffs: diffs.join(" ").slice(0, 118) }, "warn");
+    }
+  } catch (_) {}
+
   cashSession.paymentsByMethod = map;
   cashSession.totalPaymentUses = totalPaymentUses;
 }
