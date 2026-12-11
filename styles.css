@@ -13559,6 +13559,20 @@ body.theme-dark .np-hint { color: #9fb0d0; }
   background: #e8f1fd;
   color: #1d4ed8;
 }
+.enc-item-route.is-reciplus {
+  background: #eef0f3;
+  color: #4b5563;
+  margin-right: 6px;
+}
+.enc-det-tag.is-reciplus {
+  background: #eef0f3;
+  color: #4b5563;
+}
+body.theme-dark .enc-item-route.is-reciplus,
+body.theme-dark .enc-det-tag.is-reciplus {
+  background: #2b3138;
+  color: #c3cad3;
+}
 .enc-det-tag.is-route {
   background: #fff4dc;
   color: #92400e;

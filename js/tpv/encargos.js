@@ -21,6 +21,8 @@
     serverAvailable: null,
     // Encargos por terminal (lo decide el servidor por empresa): true | false | null (aún no se sabe).
     byTerminal: null,
+    // Recibir pedidos de Reciplus (los que se crean directamente en FacturaScripts): lo decide el servidor por empresa.
+    importEnabled: null,
   };
 
   // Edición de un encargo (ver el bloque «editar un encargo»): el carrito se usa para cambiar sus productos.
@@ -243,6 +245,10 @@
     if (res.status === 409 && json?.customerOrdersDisabled) state.serverAvailable = false;
     else if (res.ok) state.serverAvailable = true;
     // Un servidor que aún no conoce «Encargos por terminal» no manda el dato: cuenta como apagado.
+    if (typeof json?.importEnabled === "boolean" && json.importEnabled !== state.importEnabled) {
+      state.importEnabled = json.importEnabled;
+      syncImportBtn();
+    }
     if (typeof json?.byTerminal === "boolean") state.byTerminal = json.byTerminal;
     else if (res.ok && state.byTerminal === null) state.byTerminal = false;
     return { ok: res.ok && json?.ok !== false, status: res.status, json };
@@ -800,6 +806,83 @@
       return false;
     }
   }
+
+  // ------------------------------------------------------------------ recibir pedidos de Reciplus
+
+  // Los pedidos que se crean directamente en FacturaScripts (Reciplus) se «absorben» como encargos en el servidor: despues se cobran, se
+  // entregan, se cambian y se cancelan igual que los creados aqui. Solo si el servidor lo tiene activado para la empresa (importEnabled).
+  const importSt = { busy: false, last: 0 };
+  const IMPORT_EVERY_MS = 5 * 60 * 1000;
+
+  function syncImportBtn() {
+    const b = $("encListImportBtn");
+    if (!b) return;
+    b.classList.toggle("hidden", state.importEnabled !== true);
+    b.disabled = importSt.busy;
+    b.textContent = importSt.busy ? "Recibiendo…" : "⬇ Recibir de Reciplus";
+  }
+
+  // silent = pasada automatica: solo habla si llega algo nuevo o hay algo que atender.
+  async function importFromReciplus({ silent = false } = {}) {
+    if (importSt.busy || !isEnabled() || state.importEnabled !== true) return null;
+    if (typeof TPV_STATE !== "undefined" && TPV_STATE?.offline) {
+      if (!silent) toast("Recibir de Reciplus necesita conexión con el servidor.", "warn", "Encargos");
+      return null;
+    }
+    importSt.busy = true;
+    syncImportBtn();
+    try {
+      const r = await call("import-customer-orders", { method: "POST", body: { terminalId: myTerminalId() }, timeoutMs: 90000 });
+      importSt.last = Date.now();
+      if (!r.ok) {
+        if (!silent) toast(r.json?.error || `No se pudo recibir de Reciplus (HTTP ${r.status}).`, "warn", "Encargos");
+        return null;
+      }
+      const d = r.json?.data || {};
+      if (d.error === "busy") {
+        if (!silent) toast("Otro terminal está recibiendo ahora mismo. Prueba en unos segundos.", "info", "Encargos");
+        return d;
+      }
+      if (d.error) {
+        console.warn("[ENCARGOS] recibir de Reciplus:", d.error);
+        if (!silent) toast("No se pudo hablar con FacturaScripts para recibir los pedidos. Inténtalo de nuevo en un momento.", "warn", "Encargos");
+      }
+      (d.warnings || []).forEach((w) => console.warn("[ENCARGOS] recibir de Reciplus:", w));
+      const nNew = (d.imported || []).length;
+      const nCan = (d.cancelled || []).length;
+      if (d.baselineSet) {
+        if (!silent) toast("Listo: a partir de ahora se recibirán los pedidos nuevos de Reciplus.", "ok", "Encargos");
+      } else if (nNew || nCan) {
+        const parts = [];
+        if (nNew) parts.push(`${nNew} encargo${nNew === 1 ? " nuevo" : "s nuevos"} de Reciplus`);
+        if (nCan) parts.push(`${nCan} cancelado${nCan === 1 ? "" : "s"} desde Reciplus`);
+        toast(`Recibido: ${parts.join(" y ")}.`, "ok", "Encargos");
+      } else if (!silent && !d.error) {
+        toast("No hay pedidos nuevos de Reciplus.", "info", "Encargos");
+      }
+      if ((d.attention || []).length) {
+        const msg = `Hay encargos cancelados fuera del TPV que ya tienen dinero cobrado. Devuélvelo desde el TPV:\n${d.attention.join("\n")}`;
+        if (silent) toast(msg, "warn", "Encargos");
+        else showMessageModal("Revisa estos encargos", escapeHtml(msg).replace(/\n/g, "<br>"), { isHtml: true });
+      }
+      if (nNew || nCan) {
+        refreshCount().catch(() => {});
+        if (list.open) loadList().catch(() => {});
+      }
+      return d;
+    } catch {
+      if (!silent) toast("Sin conexión con el servidor.", "warn", "Encargos");
+      return null;
+    } finally {
+      importSt.busy = false;
+      syncImportBtn();
+    }
+  }
+
+  // Pasada automatica cada 5 minutos mientras el TPV esta abierto (el servidor evita que dos terminales lo hagan a la vez y no duplica).
+  setInterval(() => {
+    if (state.importEnabled === true && isEnabled() && Date.now() - importSt.last >= IMPORT_EVERY_MS) importFromReciplus({ silent: true }).catch(() => {});
+  }, 60000);
 
   // ------------------------------------------------------------------ asistente «Nuevo encargo»
 
@@ -2112,11 +2195,20 @@
   }
 
   // Etiqueta de la lista: «se entrega en otro terminal» (lo envié yo) o «enviado desde otro terminal» (me lo han enviado).
+  // Encargo recibido de Reciplus (el servidor le pone el codigo RK-<pedido>): lleva una etiqueta discreta.
+  function isReciplusOrder(o) {
+    return /^RK-/.test(String(o?.orderCode || ""));
+  }
+
   function orderRouteHtml(o) {
-    if (!isSentOrder(o)) return "";
-    return deliversHere(o)
-      ? `<small class="enc-item-route is-in">Enviado desde ${escapeHtml(originNameOf(o))}</small>`
-      : `<small class="enc-item-route is-out">Se entrega en ${escapeHtml(destNameOf(o))}</small>`;
+    const tag = isReciplusOrder(o) ? `<small class="enc-item-route is-reciplus" title="Creado en Reciplus">Reciplus</small>` : "";
+    if (!isSentOrder(o)) return tag;
+    return (
+      tag +
+      (deliversHere(o)
+        ? `<small class="enc-item-route is-in">Enviado desde ${escapeHtml(originNameOf(o))}</small>`
+        : `<small class="enc-item-route is-out">Se entrega en ${escapeHtml(destNameOf(o))}</small>`)
+    );
   }
 
   // Productos del encargo completos (sin recortar) y la nota aparte: en la lista cada fila crece lo que haga falta.
@@ -2494,6 +2586,7 @@
       (sent
         ? `<span class="enc-det-tag is-route">Se entrega en: ${escapeHtml(destNameOf(o))}</span><span class="enc-det-tag">Creado en: ${escapeHtml(originNameOf(o))}</span>`
         : "") +
+      (isReciplusOrder(o) ? `<span class="enc-det-tag is-reciplus">Reciplus</span>` : "") +
       (o.customerPhone ? `<span class="enc-det-tag">📞 ${escapeHtml(o.customerPhone)}</span>` : "") +
       (invName && String(o.codcliente) !== String(currentTerminal?.codcliente || "1")
         ? `<span class="enc-det-tag is-invoice">Factura a nombre de: ${escapeHtml(invName)}</span>`
@@ -2969,6 +3062,7 @@
       closeList();
       openWizard();
     });
+    $("encListImportBtn")?.addEventListener("click", () => { importFromReciplus().catch(() => {}); });
     $("encListGroups")?.addEventListener("click", (e) => {
       const b = e.target.closest?.("button[data-group]");
       if (!b || b.dataset.group === list.group) return;
@@ -3882,7 +3976,10 @@
         continue;
       }
       // Encargo sin copia de la línea: se reconstruye desde el catálogo con el precio guardado.
-      const product = (Array.isArray(products) ? products : []).find((p) => getProductBaseId(p) === Number(l.idproducto));
+      // Un encargo recibido de Reciplus puede traer la linea solo con la referencia: se busca por ella si no hay producto.
+      const product = (Array.isArray(products) ? products : []).find(
+        (p) => (Number(l.idproducto) > 0 && getProductBaseId(p) === Number(l.idproducto)) || (!(Number(l.idproducto) > 0) && String(l.referencia || "").trim() && String(p.referencia || "").trim() === String(l.referencia).trim()),
+      );
       if (!product) throw new Error(`No se encuentra el producto «${l.name}» en el catálogo.`);
       const item = buildCartLine(product, Number(l.qty) || 1);
       if (Math.abs((Number(l.unit) || 0) - item.grossPrice) > 0.005) item.grossPriceOverride = Number(l.unit);
@@ -4386,6 +4483,8 @@
     onRealtime,
     printTodayList,
     printOrdersList,
+    importFromReciplus,
+    isReciplusOrder,
     getLastPrintHtml: () => state.lastPrintHtml || "",
     fsDeliveryFields,
     pickDestination,

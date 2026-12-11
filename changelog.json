@@ -5,7 +5,9 @@
       "version": "actual",
       "date": "",
       "title": "",
-      "changes": []
+      "changes": [
+        "NUEVO: Encargos puede recibir los pedidos que se crean directamente en FacturaScripts (por ejemplo desde otra aplicacion conectada): aparecen en la lista como cualquier otro encargo, con una etiqueta gris, y desde el TPV se cobran, se entregan, se cambian y se cancelan igual que los creados aqui. Su nota es el texto de observaciones del pedido. Hay un boton en la lista para recibirlos al momento y, ademas, el TPV los recibe solo cada 5 minutos. Si el pedido se cancela fuera del TPV y no tiene dinero cobrado, el encargo se cancela tambien (si ya tiene dinero cobrado, avisa para devolverlo desde el TPV). Solo sale si el servidor lo activa para la empresa."
+      ]
     },
     {
       "version": "0.2.87",

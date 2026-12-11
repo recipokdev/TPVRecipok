@@ -12712,7 +12712,9 @@ if (
     // un pedido cancelado ya no se puede editar en FacturaScripts: primero el texto, luego se cancela
     /syncFsObservaciones\(order\)\s*\.then\(\(\) => cancelFsPedidoQuietly\(order\.fsIdpedido\)\)/.test(encargosJs) &&
     // lista del dia impresa
-    encargosJs.includes("ENCARGOS PARA HOY") && encargosJs.includes("ENCARGOS PARA MAÑANA") && encargosJs.includes("encListPrintTomorrowBtn") && encargosJs.includes("function listRange()");
+    encargosJs.includes("ENCARGOS PARA HOY") && encargosJs.includes("ENCARGOS PARA MAÑANA") && encargosJs.includes("encListPrintTomorrowBtn") && encargosJs.includes("function listRange()") &&
+    // recibir los pedidos que se crean en FacturaScripts (Reciplus): boton, aviso, etiqueta y pasada automatica
+    encargosJs.includes('call("import-customer-orders"') && encargosJs.includes("function isReciplusOrder(o)") && encargosJs.includes("async function importFromReciplus(") && encargosJs.includes("IMPORT_EVERY_MS") && /id="encListImportBtn"/.test(index);
   // Encontrado con la prueba de dos TPV (2026-11-03): el error del servidor al cobrar un anticipo se borraba al instante
   // porque renderPage2 redibujaba la caja de errores; ahora se conserva hasta que el usuario toque algo.
   const okWizErr =
