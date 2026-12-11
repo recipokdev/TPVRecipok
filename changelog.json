@@ -5,6 +5,12 @@
       "version": "actual",
       "date": "",
       "title": "",
+      "changes": []
+    },
+    {
+      "version": "0.2.89",
+      "date": "2026-12-11",
+      "title": "Release 0.2.89",
       "changes": [
         "ARREGLO: En la lista de tickets aparcados salia un «Descuento -0,01 €» que nadie habia puesto (y un precio anterior tachado 1 centimo mayor) en tickets con productos cuyo precio con IVA no es exacto (por ejemplo 1,075 € + 21 % = 1,30075). El total cobrado era correcto; solo era el aviso, porque el precio base no se redondeaba a centimos como el final.",
         "ARREGLO: El contador de cobros por forma de pago que se ve en pantalla podia mostrar un cobro de menos durante unos minutos si el cobro caia justo mientras el TPV recalculaba el resumen de caja en segundo plano (el recalculo pisaba el cobro recien hecho). Ahora, si entra un cobro mientras se calcula, se conserva y se cuadra con el servidor en el siguiente recalculo. El resumen del cierre de caja no se veia afectado (siempre se calcula del servidor).",
