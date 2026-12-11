@@ -796,6 +796,11 @@
   async function syncFsObservaciones(order) {
     try {
       if (!order?.fsIdpedido) return false;
+      // Antes de escribir en el pedido, se trae lo que Reciplus haya cambiado (si no, esta escritura lo pisaria sin que nadie se enterase).
+      if (order.status === "pendiente") {
+        const pulled = await pullOrder(order.id);
+        if (pulled?.order) order = pulled.order;
+      }
       const observaciones = await buildFsObservaciones(order);
       // Con las observaciones va siempre la fecha y la hora de recogida: así quedan puestas aunque crearPedidoCliente no las
       // guarde, y se ponen al día cuando cambia la recogida o el encargo pasa a un pedido nuevo (edición de productos).
@@ -877,6 +882,67 @@
       importSt.busy = false;
       syncImportBtn();
     }
+  }
+
+  // Cuadra UN encargo con su pedido de FacturaScripts ahora mismo (el servidor aplica lo que Reciplus haya cambiado y deja un aviso). Se llama antes
+  // de escribir en el pedido de FS, de guardar una edicion y de entregar. Devuelve {order, changed, conflict, ...} o null si no hay forma de saberlo.
+  async function pullOrder(orderId) {
+    if (state.importEnabled !== true || !orderId) return null;
+    if (typeof TPV_STATE !== "undefined" && TPV_STATE?.offline) return null;
+    try {
+      const r = await call("import-customer-orders", { method: "POST", body: { orderId, terminalId: myTerminalId() }, timeoutMs: 30000 });
+      return r.ok && r.json?.data?.order ? r.json.data : null;
+    } catch {
+      return null;
+    }
+  }
+
+  const EXT_LABELS = { note: "la nota", pickup: "la recogida", cod: "el cliente", total: "el total" };
+  function extVal(f, v) {
+    return f === "pickup" ? pickupLabel(v) : String(v ?? "");
+  }
+
+  // Aviso amarillo de la ficha: lo que Reciplus cambio (ya aplicado) y, si los dos cambiaron lo mismo, las dos versiones para elegir.
+  function extNoticeHtml(o) {
+    const n = o?.extNotice;
+    if (!n || o.status !== "pendiente") return "";
+    const esc = escapeHtml;
+    const lines = [];
+    (n.changes || []).forEach((c) => lines.push(`Reciplus cambió ${esc(EXT_LABELS[c.f] || c.label || c.f)}: «${esc(extVal(c.f, c.from))}» → «${esc(extVal(c.f, c.to))}»`));
+    (n.warnings || []).forEach((w) => lines.push(esc(w)));
+    const conf = n.conflicts || [];
+    let html = `<div class="enc-det-notice enc-det-ext" id="encDetExtNotice">`;
+    if (lines.length) html += `<div class="enc-ext-lines">${lines.map((l) => `<div>${l}</div>`).join("")}</div>`;
+    if (conf.length) {
+      html +=
+        `<div class="enc-ext-conf"><b>Reciplus y el TPV han cambiado lo mismo y no coinciden:</b>` +
+        conf.map((c) => `<div>${esc(EXT_LABELS[c.f] || c.label)}: TPV «${esc(extVal(c.f, c.tpv))}» · Reciplus «${esc(extVal(c.f, c.reciplus))}»</div>`).join("") +
+        `</div><div class="enc-ext-btns"><button type="button" class="enc-btn enc-btn-outline enc-btn-sm" data-notice-choice="tpv">Dejar lo del TPV</button>` +
+        `<button type="button" class="enc-btn enc-btn-outline enc-btn-sm" data-notice-choice="reciplus">Dejar lo de Reciplus</button>` +
+        (conf.some((c) => c.f === "note") ? `<button type="button" class="enc-btn enc-btn-outline enc-btn-sm" data-notice-choice="merge">Fusionar las notas</button>` : "") +
+        `</div>`;
+    } else {
+      html += `<div class="enc-ext-btns"><button type="button" class="enc-btn enc-btn-outline enc-btn-sm" data-notice-choice="ack">Entendido</button></div>`;
+    }
+    return html + `</div>`;
+  }
+
+  async function resolveNotice(choice) {
+    const o = detail.order;
+    if (!o || !o.extNotice) return;
+    let r;
+    try {
+      r = await call("resolve-customer-order-notice", { method: "POST", body: { orderId: o.id, choice, userName: wizAgentName(), terminalId: myTerminalId() } });
+    } catch {
+      return toast("Sin conexión con el servidor. No se ha cambiado nada.", "warn", "Encargos");
+    }
+    if (!r.ok || !r.json?.data) return toast(r.json?.error || "No se pudo guardar tu elección.", "warn", "Encargos");
+    detail.order = r.json.data;
+    await renderDetail();
+    // Con lo elegido (menos «Entendido»), el pedido de FacturaScripts se pone igual que el encargo.
+    if (choice !== "ack") syncFsObservaciones(detail.order).catch(() => {});
+    refreshCount().catch(() => {});
+    if (list.open) loadList().catch(() => {});
   }
 
   // Pasada automatica cada 5 minutos mientras el TPV esta abierto (el servidor evita que dos terminales lo hagan a la vez y no duplica).
@@ -2202,9 +2268,11 @@
 
   function orderRouteHtml(o) {
     const tag = isReciplusOrder(o) ? `<small class="enc-item-route is-reciplus" title="Creado en Reciplus">Reciplus</small>` : "";
-    if (!isSentOrder(o)) return tag;
+    const ext = o?.extNotice && o.status === "pendiente" ? `<small class="enc-item-route is-ext" title="Reciplus ha cambiado este encargo: abre la ficha">${(o.extNotice.conflicts || []).length ? "⚠ Elegir cambio" : "⚠ Cambio"}</small>` : "";
+    if (!isSentOrder(o)) return tag + ext;
     return (
       tag +
+      ext +
       (deliversHere(o)
         ? `<small class="enc-item-route is-in">Enviado desde ${escapeHtml(originNameOf(o))}</small>`
         : `<small class="enc-item-route is-out">Se entrega en ${escapeHtml(destNameOf(o))}</small>`)
@@ -2597,6 +2665,7 @@
       `<span class="enc-det-tag">Creado por ${escapeHtml(o.createdBy || "—")} · ${escapeHtml(formatDateTimeEs(o.createdAtMs))}</span>` +
       `</div>` +
       notices.map((n) => `<div class="enc-det-notice">${n}</div>`).join("") +
+      extNoticeHtml(o) +
       (o.notes ? `<div class="enc-det-notecard"><b>Nota</b><span>${escapeHtml(o.notes)}</span></div>` : "");
     $("encDetLines").innerHTML = (Array.isArray(o.lines) ? o.lines : [])
       .map((l) => `<div class="enc-detail-row"><span>${escapeHtml(fmtQty(l.qty))} × ${escapeHtml(lineLabel(l))}</span><span>${escapeHtml(fmtMoney(l.total))}</span></div>`)
@@ -3063,6 +3132,10 @@
       openWizard();
     });
     $("encListImportBtn")?.addEventListener("click", () => { importFromReciplus().catch(() => {}); });
+    $("encDetInfo")?.addEventListener("click", (e) => {
+      const b = e.target.closest?.("[data-notice-choice]");
+      if (b) resolveNotice(b.dataset.noticeChoice).catch(() => {});
+    });
     $("encListGroups")?.addEventListener("click", (e) => {
       const b = e.target.closest?.("button[data-group]");
       if (!b || b.dataset.group === list.group) return;
@@ -3250,6 +3323,26 @@
     if (!deliversHere(o0))
       return showMessageModal("Se entrega en otro terminal", `Este encargo se entrega en ${destNameOf(o0)}. Para entregarlo aquí, cambia antes dónde se entrega.`);
     if (!(await requireAssignedAgentOrBlock({ showModal: true }))) return;
+
+    // 0) lo que Reciplus haya cambiado se trae ANTES de entregar: si cambio algo, se enseña y se vuelve a pulsar (la factura sale del pedido de FS).
+    if (state.importEnabled === true && o0.fsIdpedido) {
+      const pulled = await pullOrder(o0.id);
+      const f = pulled?.order;
+      if (f && f.status === "pendiente") {
+        const hasConflict = !!(f.extNotice?.conflicts || []).length;
+        if (Number(f.version) !== Number(o0.version) || hasConflict) {
+          detail.order = f;
+          await renderDetail();
+          if (list.open) loadList().catch(() => {});
+          return showMessageModal(
+            "Este encargo ha cambiado",
+            hasConflict
+              ? "Reciplus y el TPV han cambiado lo mismo. Elige antes qué se queda (aviso amarillo de la ficha) y vuelve a pulsar Entregar."
+              : "El encargo ha cambiado desde que lo abriste (por ejemplo, Reciplus modificó la nota, la hora, los productos o el total). Revisa los datos que se muestran y vuelve a pulsar Entregar.",
+          );
+        }
+      }
+    }
 
     // 1) candado
     let lockR;
@@ -4157,16 +4250,63 @@
     setWizBusy(true);
     showWizError("");
     try {
+      // Valores a guardar y version sobre la que se guardan. Si Reciplus cambio algo mientras se editaba, se une con lo que cambia el TPV: lo que
+      // solo cambio uno de los dos se respeta, y si los dos cambiaron lo mismo se pregunta (TPV / Reciplus / fusionar las notas).
+      let vName = name, vPhone = phone, vNotes = notes, vPickup = pickupAt, vVersion = wiz.order.version, ackAfter = false;
+      if (state.importEnabled === true && wiz.order.fsIdpedido) {
+        const pulled = await pullOrder(wiz.order.id);
+        const fresh = pulled?.order;
+        if (fresh && fresh.status === "pendiente" && Number(fresh.version) !== Number(wiz.order.version)) {
+          const base = wiz.order;
+          const mine = { name, phone, notes, pickup: pickupAt };
+          const theirs = { name: fresh.customerName, phone: fresh.customerPhone, notes: fresh.notes || "", pickup: fresh.pickupAt };
+          const was = { name: base.customerName, phone: base.customerPhone, notes: base.notes || "", pickup: base.pickupAt };
+          // Si el servidor ya ve un choque en la nota o la recogida (los dos cambiaron), el valor de Reciplus esta en el aviso, no en el encargo.
+          const FIELD = { notes: "note", pickup: "pickup" };
+          const knownBefore = new Set((base.extNotice?.conflicts || []).map((c) => c.f));
+          const srvConf = {};
+          for (const c of fresh.extNotice?.conflicts || []) if (!knownBefore.has(c.f)) srvConf[c.f] = c;
+          for (const k of Object.keys(FIELD)) if (srvConf[FIELD[k]]) theirs[k] = srvConf[FIELD[k]].reciplus;
+          const out = {};
+          const conflicts = [];
+          for (const k of ["name", "phone", "notes", "pickup"]) {
+            const mc = String(mine[k]) !== String(was[k]);
+            const tc = String(theirs[k]) !== String(was[k]);
+            const fromSrvConflict = !!(FIELD[k] && srvConf[FIELD[k]]);
+            if (!tc || (fromSrvConflict && !mc)) out[k] = mine[k];
+            else if (!mc || String(mine[k]) === String(theirs[k])) out[k] = theirs[k];
+            else conflicts.push(k);
+          }
+          let choice = "tpv";
+          if (conflicts.length) {
+            const lbl = { name: "el nombre", phone: "el teléfono", notes: "la nota", pickup: "la recogida" };
+            const show = (k, v) => escapeHtml(k === "pickup" ? pickupLabel(v) : String(v));
+            const txt = conflicts.map((k) => `<div><b>${escapeHtml(lbl[k])}</b>: TPV «${show(k, mine[k])}» · Reciplus «${show(k, theirs[k])}»</div>`).join("");
+            const p = confirmModal("Reciplus ha cambiado este encargo", `Mientras lo editabas, se cambió lo mismo desde Reciplus:<div style="margin:8px 0">${txt}</div>¿Qué se queda?`, {
+              isHtml: true, okButtonText: "Dejar lo del TPV", middleButtonText: conflicts.includes("notes") ? "Fusionar las notas" : "", middleButtonResult: "merge",
+            });
+            const cb = document.getElementById("msgCancelBtn");
+            if (cb) cb.textContent = "Dejar lo de Reciplus";
+            const ans = await p;
+            choice = ans === true ? "tpv" : ans === "merge" ? "merge" : "reciplus";
+          }
+          for (const k of conflicts) out[k] = choice === "reciplus" ? theirs[k] : k === "notes" && choice === "merge" ? `${theirs.notes} - ${mine.notes}`.trim() : mine[k];
+          vName = out.name; vPhone = out.phone; vNotes = out.notes; vPickup = out.pickup; vVersion = fresh.version;
+          // el aviso solo se da por resuelto si todos sus choques se acaban de decidir en el cuadro; si no, queda en la ficha para decidirlo
+          const decided = new Set(conflicts.map((k) => FIELD[k]).filter(Boolean));
+          ackAfter = conflicts.length > 0 && (fresh.extNotice?.conflicts || []).every((c) => decided.has(c.f));
+        }
+      }
       let r;
       try {
         r = await postWithRetry("update-customer-order", {
           orderId: wiz.order.id,
-          expectedVersion: wiz.order.version,
+          expectedVersion: vVersion,
           orderLabel: $("encLabel").value.trim(),
-          customerName: name,
-          customerPhone: phone,
-          notes,
-          pickupAt,
+          customerName: vName,
+          customerPhone: vPhone,
+          notes: vNotes,
+          pickupAt: vPickup,
           userName: wizAgentName(),
           terminalId: String(currentTerminal?.id || ""),
           sessionId: sessionId(),
@@ -4177,7 +4317,12 @@
       if (r.status === 412) throw new Error("Mientras editabas, otro terminal modificó este encargo (cobró un anticipo, lo editó…). No se ha guardado nada: ciérralo, ábrelo de nuevo y vuelve a editar los datos.");
       if (r.status === 423) throw new Error("Este encargo se está atendiendo en otro dispositivo. Espera unos segundos y vuelve a pulsar Guardar cambios.");
       if (!r.ok) throw new Error(r.json?.error || `El servidor no aceptó los cambios (HTTP ${r.status}).`);
-      const order = r.json.data;
+      let order = r.json.data;
+      if (ackAfter && order.extNotice) {
+        // ya se ha decidido en este cuadro: el aviso amarillo sobra
+        const a = await call("resolve-customer-order-notice", { method: "POST", body: { orderId: order.id, choice: "ack", userName: wizAgentName(), terminalId: myTerminalId() } }).catch(() => null);
+        if (a?.ok && a.json?.data) order = a.json.data;
+      }
       wiz.savedOk = true;
       closeWizard({ keepOrphanCheck: true });
       wiz.mode = "new";
@@ -4485,6 +4630,12 @@
     printOrdersList,
     importFromReciplus,
     isReciplusOrder,
+    pullOrder,
+    resolveNotice,
+    extNoticeHtml,
+    openDataEditor,
+    saveDataEdit,
+    detail,
     getLastPrintHtml: () => state.lastPrintHtml || "",
     fsDeliveryFields,
     pickDestination,

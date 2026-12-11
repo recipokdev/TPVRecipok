@@ -445,6 +445,11 @@ const SUITES = [
     args: ["tools/tests/run-encargos-reciplus.js"], timeoutMs: 170000,
   },
   {
+    id: "encargos-reciplus-cambios", area: F, level: "standard", title: "Encargos de Reciplus: cambios hechos fuera (aplicar, avisar, conflictos) - reglas en PHP",
+    what: "Sin red, contra una MariaDB temporal: traduccion de pedidos de FS a encargo y cuadre con tres valores (base, TPV, Reciplus): cambio solo de fuera se aplica y avisa, cambio de los dos = conflicto con las dos versiones, elegir TPV/Reciplus/fusionar notas, el texto que escribe el TPV no cuenta, total y productos solo en importados y nunca por debajo de lo cobrado, encargo en recogida o cancelado no se toca.",
+    args: ["tools/tests/run-encargos-reconcile.js"], timeoutMs: 170000,
+  },
+  {
     id: "encargos-por-terminal", area: F, level: "standard", title: "Encargos por terminal: cada terminal ve los suyos, destino al crear y reglas de cobro",
     what: "Reglas del jefe (4-dic-2026) para empresas con varios terminales, sin tocar nada real: el TPV de verdad contra el código real del servidor de Encargos servido en este PC (PHP y MariaDB de XAMPP, base temporal) y un FacturaScripts de mentira. Servidor (56 reglas): cada terminal ve solo lo que creó o le han enviado; a otro terminal solo va sin cobrar o cobrado entero; con un anticipo a medias no se cambia el destino; enviado y cobrado no admite cambios de productos; se recoge solo en el destino; con dinero se cancela donde se cobró; el cierre de caja cuenta lo cobrado y entregado en cada caja; con la opción apagada todo sigue por tienda. Pantalla (36): la ventana «¿Dónde se recoge?» sale solo con más de un terminal, el asistente no deja guardar un anticipo a medias para otro terminal, etiquetas «Se entrega en…» / «Enviado desde…», botones que tocan en cada terminal, «Cambiar dónde se entrega» y el «?» con las reglas. Si en el PC falta XAMPP o la carpeta paraPlesk, se omite.",
     args: ["tools/tests/run-encargos-por-terminal.js"], timeoutMs: 320000,

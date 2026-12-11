@@ -13564,6 +13564,29 @@ body.theme-dark .np-hint { color: #9fb0d0; }
   color: #4b5563;
   margin-right: 6px;
 }
+.enc-item-route.is-ext {
+  background: #fff3cd;
+  color: #7a5a00;
+  border-color: #e6c35c;
+}
+.enc-det-ext .enc-ext-lines > div,
+.enc-det-ext .enc-ext-conf > div {
+  margin: 2px 0;
+}
+.enc-det-ext .enc-ext-conf {
+  margin-top: 6px;
+}
+.enc-det-ext .enc-ext-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+body.theme-dark .enc-item-route.is-ext {
+  background: #4a3d12;
+  color: #f1d98a;
+  border-color: #7a6320;
+}
 .enc-det-tag.is-reciplus {
   background: #eef0f3;
   color: #4b5563;
