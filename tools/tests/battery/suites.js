@@ -195,6 +195,11 @@ const SUITES = [
     args: ["tools/tests/run-cobro-contador-demo.js"], timeoutMs: 400000,
   },
   {
+    id: "precio-base-redondeo", area: B, level: "standard", title: "Precios: sin «Descuento -0,01» fantasma con productos de precio con IVA no exacto",
+    what: "Con las 5 lineas reales de un ticket aparcado de Asador (una con neto 1,075 al 21 %), el total base y el final coinciden (22,80) y el resumen de aparcados no marca ningun descuento.",
+    args: ["tools/tests/run-precio-base-redondeo.js"], timeoutMs: 120000,
+  },
+  {
     id: "caja-devoluciones", area: B, level: "full", demo: true, title: "Caja y devoluciones: movimientos, ventas, devoluciones y cierre",
     what: "Con el TPV real: movimientos de caja (entrada y salida), una venta en efectivo y otra con tarjeta, devolución parcial de una y total de la otra por la pantalla de Tickets. Comprueba que efectivo, total de ventas, nº de tickets y total esperado de caja suben y bajan lo justo (y que el cuadro de «Cerrar caja» muestra lo mismo), que las rectificativas quedan bien y que el stock cuadra.",
     args: ["tools/tests/run-caja-devoluciones.js"], timeoutMs: 450000,

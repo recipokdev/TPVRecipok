@@ -3940,7 +3940,9 @@ function getCartLinePricing(item) {
   // no sobre el bruto, para que carrito/cobro coincidan con lo que factura FS.
   const taxRate = getTaxRateForLine(item);
   const lineNetPricing = computeLineNetFirst(unitGross, qty, taxRate);
-  const baseLineNetPricing = computeLineNetFirst(baseUnitGross, qty, taxRate);
+  // El bruto base se redondea a centimos como el bruto final (el final siempre sale redondeado): con un producto cuyo precio con IVA no es exacto
+  // (p.ej. 1,075 + 21 % = 1,30075) sin redondear salia 1,31 contra 1,30 y los aparcados enseñaban un «Descuento -0,01» que nadie habia puesto.
+  const baseLineNetPricing = computeLineNetFirst(round2(baseUnitGross), qty, taxRate);
   const lineTotal = lineNetPricing.total;
   const baseLineTotal = baseLineNetPricing.total;
 
