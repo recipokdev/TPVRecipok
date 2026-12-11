@@ -22435,7 +22435,8 @@ function registerPaymentUsage(code, amount, label) {
   entry.total += Number(amount) || 0;
   entry.count += 1; // ✅ CLAVE: incrementa “veces usado”
 
-  cashSession.paymentsByMethod[key] = entry;
+  cashSession.paymentsByMethod[key] = entry;  // Marca de «ha entrado un cobro en vivo»: el calculo del resumen de caja la mira para no pisar un cobro que cae mientras calcula.
+  cashSession.__payLiveSeq = (Number(cashSession.__payLiveSeq) || 0) + 1;
 }
 
 // Registra todos los pagos de una venta (array payResult.pagos)
@@ -30582,6 +30583,7 @@ async function hydratePaymentsByMethodForClose(
   idcaja,
   facturasInput = null,
   recibosByFactura = null,
+  liveSeqAtStart = null,
 ) {
   const facturas = Array.isArray(facturasInput)
     ? facturasInput
@@ -30636,6 +30638,11 @@ async function hydratePaymentsByMethodForClose(
       }
     }
   }
+
+  // Un cobro que entra MIENTRAS se calcula (las facturas se leyeron antes de que existiera) no esta en `map`: pisar el contador en vivo con `map` lo
+  // perdia hasta el siguiente calculo (la pantalla enseñaba un cobro de menos, el «58 frente a 59» de la tienda) y comparar daba un aviso falso.
+  // En ese caso se deja el contador en vivo como esta y se vuelve a cuadrar con el servidor en el siguiente calculo (cada 4 min).
+  if (liveSeqAtStart !== null && (Number(cashSession.__payLiveSeq) || 0) !== Number(liveSeqAtStart)) return;
 
   // Rastro (10-dic-2026): si lo que el TPV llevaba contado en vivo por forma de pago no coincide con lo que dice el servidor, se anota (solo
   // diagnostico: gana el servidor, como siempre). Sirve para localizar pantallas que muestran un cobro de menos (58 en vez de 59).
@@ -30850,6 +30857,7 @@ function applyCashCloseCacheEntry(entry) {
 // en la cache local para la proxima vez.
 async function runCashCloseSummaryComputation({ applyToUI = true } = {}) {
   const cajaIdHint = cashSession.remoteCajaId || null;
+  const liveSeqAtStart = Number(cashSession.__payLiveSeq) || 0;
   const [remoteCaja, , facturasCajaEarly] = await Promise.all([
     apiReadCurrentCaja(),
     ensurePayMethodLabelsLoaded(),
@@ -30909,6 +30917,7 @@ async function runCashCloseSummaryComputation({ applyToUI = true } = {}) {
       cajaId,
       salesFacturasList,
       recibosByFactura,
+      liveSeqAtStart,
     ),
     buildAgentSalesSummaryForCaja(cajaId, salesFacturasList, recibosByFactura),
     fetchApiResourceWithParams("tpvmovimientos", {

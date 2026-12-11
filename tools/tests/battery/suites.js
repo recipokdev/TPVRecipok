@@ -190,6 +190,11 @@ const SUITES = [
     args: ["tools/tests/run-cobro-mixto-demo.js"], timeoutMs: 560000,
   },
   {
+    id: "cobro-contador-demo", area: B, level: "full", demo: true, title: "Contador de cobros por forma de pago: cobros que caen mientras se calcula el resumen de caja",
+    what: "Cobra de verdad en la demo 6 tickets de 5 € en efectivo mientras el calculo del resumen de caja corre en bucle (como el refresco de cada 4 minutos): el contador en vivo no debe perder ningun cobro ni dar el aviso «cierre-formas-distintas», y sin ventas por medio coincide con el servidor.",
+    args: ["tools/tests/run-cobro-contador-demo.js"], timeoutMs: 400000,
+  },
+  {
     id: "caja-devoluciones", area: B, level: "full", demo: true, title: "Caja y devoluciones: movimientos, ventas, devoluciones y cierre",
     what: "Con el TPV real: movimientos de caja (entrada y salida), una venta en efectivo y otra con tarjeta, devolución parcial de una y total de la otra por la pantalla de Tickets. Comprueba que efectivo, total de ventas, nº de tickets y total esperado de caja suben y bajan lo justo (y que el cuadro de «Cerrar caja» muestra lo mismo), que las rectificativas quedan bien y que el stock cuadra.",
     args: ["tools/tests/run-caja-devoluciones.js"], timeoutMs: 450000,

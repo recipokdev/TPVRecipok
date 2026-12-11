@@ -91,6 +91,11 @@ mustContain(
 );
 mustContain(
   renderer,
+  "cashSession.__payLiveSeq",
+  "El resumen de caja no pisa un cobro que entra mientras calcula (contador en vivo)",
+);
+mustContain(
+  renderer,
   "async function openLoginModal()",
   "Login modal flow present",
 );
