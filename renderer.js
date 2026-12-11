@@ -26416,7 +26416,13 @@ async function markParkedTicketAsPaidByIndex(
     parkedTickets.push(ticket);
   }
 
-  if (!ticket) return false;
+  if (!ticket) {
+    // Factura creada pero el aparcado no se encuentra ni hay copia de respaldo: se deja constancia (Asador el Gallo, 11-dic-2026).
+    try {
+      reportClientEvent("cobro", "aparcado-cobro-sin-marcar", "Factura creada pero no se encontro el aparcado para marcarlo cobrado", JSON.stringify({ codigo: String(paidInfo?.codigo || ""), idfactura: paidInfo?.idfactura || null }), "warn");
+    } catch {}
+    return false;
+  }
   if (ticket.paid) return true;
 
   // Ver waitForPendingParkedStockSyncTail / waitForSilentAutoSaveToSettle: si
@@ -26624,9 +26630,23 @@ async function markParkedTicketAsPaidByIndex(
     // antes de este try, asi que aqui solo hace falta registrar el
     // conflicto y refrescar, nunca reencolar un dato ya obsoleto.
     if (e?.staleParkedWrite) {
-      handleStaleParkedWriteConflict(ticket, e);
+      // Aparcado del Asador el Gallo, 11-dic-2026: la factura se creo pero este guardado fue rechazado (412) y el ticket volvio a salir como pendiente en los dos TPV
+      // (el servidor no deja rastro de un 412). Cobrado es un estado definitivo y la factura ya existe: se reintenta UNA vez con la version que el servidor acaba de
+      // devolver, y se deja constancia en los avisos del TPV de lo que paso.
+      const healed = await retryParkedPaidMarkAfterStale(ticket, e);
+      if (!healed) handleStaleParkedWriteConflict(ticket, e);
+      else {
+        try {
+          await ensureRemoteParkedPaidVisibility(ticket);
+          await refreshRemoteParkedReservationsOnly();
+        } catch {}
+        scheduleParkedReservationsBurstRefresh("pay-mark-parked-retry");
+      }
     } else {
       enqueueParkedSyncOperation("upsert", ticket);
+      try {
+        reportClientEvent("cobro", "aparcado-cobro-sin-marcar", `No se pudo marcar como cobrado el aparcado en el servidor (${String(e?.message || e).slice(0, 100)}); queda en cola`, JSON.stringify({ ticketId: String(ticket?.id || ""), codigo: String(ticket?.paidTicketCode || "") }), "warn");
+      } catch {}
       console.warn(
         "No se pudo marcar como cobrada la reserva remota:",
         e?.message || e,
@@ -48536,6 +48556,47 @@ async function buildStaleParkedWriteError(res) {
 // nuevo, para que el cajero solo tenga una cosa que aprender. A diferencia de
 // un fallo de red, esto NUNCA se debe encolar para reintentar: reenviaria el
 // mismo expectedUpdatedAt ya caducado y volveria a chocar para siempre.
+// Reintento unico de «marcar cobrado» tras un 412 (ver su uso en markParkedTicketAsPaidByIndex). Devuelve true si el servidor acaba con el ticket cobrado.
+// Deja SIEMPRE un aviso al servidor (categoria cobro, codigo aparcado-cobro-rechazado) con la version esperada/real y el resultado.
+async function retryParkedPaidMarkAfterStale(ticket, err) {
+  const remote = err?.remoteData || null;
+  const info = {
+    ticketId: String(ticket?.id || ""),
+    esperada: String(ticket?._serverUpdatedAtIso || ""),
+    servidor: String(remote?.updatedAt || ""),
+    servidorPagado: !!remote?.paid,
+    servidorCerrando: !!remote?.closingInProgress,
+    codigo: String(ticket?.paidTicketCode || ""),
+  };
+  let outcome = "";
+  let healed = false;
+  try {
+    if (remote?.paid) {
+      outcome = "ya-cobrado-en-servidor";
+      healed = true;
+    } else if (!remote || !remote.updatedAt) {
+      outcome = "sin-datos-del-servidor";
+    } else {
+      ticket._serverUpdatedAtIso = String(remote.updatedAt);
+      await apiSaveParkedReservation(ticket);
+      outcome = "reintento-ok";
+      healed = true;
+    }
+  } catch (e2) {
+    outcome = e2?.staleParkedWrite ? "reintento-rechazado-412" : `reintento-fallo:${String(e2?.message || e2).slice(0, 80)}`;
+  }
+  try {
+    reportClientEvent(
+      "cobro",
+      "aparcado-cobro-rechazado",
+      `El guardado de «cobrado» de un aparcado fue rechazado por version (${outcome})`,
+      JSON.stringify({ ...info, resultado: outcome }),
+      healed ? "info" : "warn",
+    );
+  } catch {}
+  return healed;
+}
+
 function handleStaleParkedWriteConflict(ticket, err) {
   try {
     // Un 412 PRUEBA que el servidor tiene algo mas nuevo que lo que este TPV conocia, aunque el reloj

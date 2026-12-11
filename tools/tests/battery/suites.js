@@ -200,6 +200,11 @@ const SUITES = [
     args: ["tools/tests/run-precio-base-redondeo.js"], timeoutMs: 120000,
   },
   {
+    id: "aparcado-cobro-412", area: B, level: "full", demo: true, title: "Aparcados: cobro cuyo guardado de «cobrado» es rechazado (412) no deja el ticket pendiente",
+    what: "Cobra de verdad en la demo un aparcado forzando que el guardado de «cobrado» llegue con version caducada (412). Sin el arreglo el aparcado queda pendiente en el servidor con la factura creada (caso del Asador, 11-dic-2026); con el arreglo se reintenta con la version del servidor, queda cobrado y se avisa.",
+    args: ["tools/tests/run-aparcado-cobro-412-demo.js"], timeoutMs: 300000,
+  },
+  {
     id: "caja-devoluciones", area: B, level: "full", demo: true, title: "Caja y devoluciones: movimientos, ventas, devoluciones y cierre",
     what: "Con el TPV real: movimientos de caja (entrada y salida), una venta en efectivo y otra con tarjeta, devolución parcial de una y total de la otra por la pantalla de Tickets. Comprueba que efectivo, total de ventas, nº de tickets y total esperado de caja suben y bajan lo justo (y que el cuadro de «Cerrar caja» muestra lo mismo), que las rectificativas quedan bien y que el stock cuadra.",
     args: ["tools/tests/run-caja-devoluciones.js"], timeoutMs: 450000,

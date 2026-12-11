@@ -91,6 +91,16 @@ mustContain(
 );
 mustContain(
   renderer,
+  "async function retryParkedPaidMarkAfterStale(ticket, err)",
+  "Marcar cobrado un aparcado rechazado por version se reintenta una vez y deja aviso",
+);
+mustContain(
+  renderer,
+  "aparcado-cobro-rechazado",
+  "Aviso al servidor cuando el guardado de cobrado de un aparcado es rechazado",
+);
+mustContain(
+  renderer,
   "cashSession.__payLiveSeq",
   "El resumen de caja no pisa un cobro que entra mientras calcula (contador en vivo)",
 );

@@ -5,15 +5,17 @@
       "version": "actual",
       "date": "",
       "title": "",
-      "changes": []
+      "changes": [
+        "ARREGLO: En la lista de tickets aparcados salia un «Descuento -0,01 €» que nadie habia puesto (y un precio anterior tachado 1 centimo mayor) en tickets con productos cuyo precio con IVA no es exacto (por ejemplo 1,075 € + 21 % = 1,30075). El total cobrado era correcto; solo era el aviso, porque el precio base no se redondeaba a centimos como el final.",
+        "ARREGLO: El contador de cobros por forma de pago que se ve en pantalla podia mostrar un cobro de menos durante unos minutos si el cobro caia justo mientras el TPV recalculaba el resumen de caja en segundo plano (el recalculo pisaba el cobro recien hecho). Ahora, si entra un cobro mientras se calcula, se conserva y se cuadra con el servidor en el siguiente recalculo. El resumen del cierre de caja no se veia afectado (siempre se calcula del servidor).",
+        "ARREGLO: Si al cobrar un ticket aparcado la factura se creaba pero el servidor rechazaba el guardado que lo marca como cobrado (porque otro dispositivo lo habia tocado justo antes), el ticket volvia a salir como pendiente en la lista de aparcados aunque ya estaba cobrado y podia cobrarse dos veces. Ahora el TPV reintenta ese guardado una vez con la version actual del servidor y deja constancia en los avisos del TPV de lo ocurrido."
+      ]
     },
     {
       "version": "0.2.88",
       "date": "2026-12-11",
       "title": "Release 0.2.88",
       "changes": [
-        "ARREGLO: En la lista de tickets aparcados salia un «Descuento -0,01 €» que nadie habia puesto (y un precio anterior tachado 1 centimo mayor) en tickets con productos cuyo precio con IVA no es exacto (por ejemplo 1,075 € + 21 % = 1,30075). El total cobrado era correcto; solo era el aviso, porque el precio base no se redondeaba a centimos como el final.",
-        "ARREGLO: El contador de cobros por forma de pago que se ve en pantalla podia mostrar un cobro de menos durante unos minutos si el cobro caia justo mientras el TPV recalculaba el resumen de caja en segundo plano (el recalculo pisaba el cobro recien hecho). Ahora, si entra un cobro mientras se calcula, se conserva y se cuadra con el servidor en el siguiente recalculo. El resumen del cierre de caja no se veia afectado (siempre se calcula del servidor).",
         "NUEVO: Encargos puede recibir los pedidos que se crean directamente en FacturaScripts (por ejemplo desde otra aplicacion conectada): aparecen en la lista como cualquier otro encargo, con una etiqueta gris, y desde el TPV se cobran, se entregan, se cambian y se cancelan igual que los creados aqui. Su nota es el texto de observaciones del pedido. Hay un boton en la lista para recibirlos al momento y, ademas, el TPV los recibe solo cada 5 minutos. Si el pedido se cancela fuera del TPV y no tiene dinero cobrado, el encargo se cancela tambien (si ya tiene dinero cobrado, avisa para devolverlo desde el TPV). Solo sale si el servidor lo activa para la empresa. Si desde fuera se cambia la nota, la recogida, el cliente o los productos de un encargo ya recibido, el TPV lo aplica y lo avisa en un recuadro amarillo de la ficha (con «Entendido»); si se cambia lo mismo en los dos sitios, pregunta que se queda (lo del TPV, lo de fuera o, en la nota, fusionar las dos), tambien al guardar una edicion y antes de entregar."
       ]
     },
