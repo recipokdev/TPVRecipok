@@ -26416,13 +26416,8 @@ async function markParkedTicketAsPaidByIndex(
     parkedTickets.push(ticket);
   }
 
-  if (!ticket) {
-    // Factura creada pero el aparcado no se encuentra ni hay copia de respaldo: se deja constancia (Asador el Gallo, 11-dic-2026).
-    try {
-      reportClientEvent("cobro", "aparcado-cobro-sin-marcar", "Factura creada pero no se encontro el aparcado para marcarlo cobrado", JSON.stringify({ codigo: String(paidInfo?.codigo || ""), idfactura: paidInfo?.idfactura || null }), "warn");
-    } catch {}
-    return false;
-  }
+  // Sin aparcado ni copia de respaldo es una venta normal (no viene de un aparcado): nada que marcar ni que avisar.
+  if (!ticket) return false;
   if (ticket.paid) return true;
 
   // Ver waitForPendingParkedStockSyncTail / waitForSilentAutoSaveToSettle: si
