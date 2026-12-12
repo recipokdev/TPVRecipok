@@ -5,7 +5,9 @@
       "version": "actual",
       "date": "",
       "title": "",
-      "changes": []
+      "changes": [
+        "ARREGLO: La version anterior enviaba un aviso interno de diagnostico (cobro sin marcar un aparcado) tambien en las ventas normales, que no son de aparcados. No afectaba a ningun cobro; solo llenaba de avisos el registro. Ya no se envia en ventas normales."
+      ]
     },
     {
       "version": "0.2.89",
