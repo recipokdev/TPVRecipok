@@ -151,7 +151,9 @@
     let apiN = 0;
     let apiOver3s = 0;
     for (const [key, e] of stats.api) {
-      const p95 = histPercentile(e.h, 0.95);
+      // El histograma agrupa «1-3 s» en un solo cubo y histPercentile devuelve el BORDE del cubo (3000): con un maximo de 1,8 s salia «p95<=3,0 s» y se avisaba de lentitud
+      // aunque ninguna peticion llegara a 3 s (Asador el Gallo, 13-dic-2026). La cifra que se muestra nunca pasa del maximo real.
+      const p95 = Math.min(histPercentile(e.h, 0.95), Math.round(e.h.max));
       const over3s = histOver(e.h, 3000);
       apiN += e.h.n;
       apiOver3s += over3s;
@@ -160,7 +162,7 @@
     const reasons = [];
     if (lagOver1s >= BAD_LAG_OVER_1S || lagOver500 >= BAD_LAG_OVER_500) reasons.push("bloqueos");
     if (taps.over500 >= BAD_TAPS_OVER_500) reasons.push("toques");
-    const slowApi = apiRows.filter((r) => r.n >= BAD_API_MIN_CALLS && r.p95 >= BAD_API_P95_MS).sort((a, b) => b.p95 - a.p95 || b.max - a.max);
+    const slowApi = apiRows.filter((r) => r.n >= BAD_API_MIN_CALLS && r.over3s > Math.floor(r.n * 0.05)).sort((a, b) => b.p95 - a.p95 || b.max - a.max);
     if (slowApi.length) reasons.push("servidor");
 
     // Texto compacto. OJO: el servidor guarda como mucho 240 caracteres de todo el detalle (auditSanitizeValue), asi que el detalle entero

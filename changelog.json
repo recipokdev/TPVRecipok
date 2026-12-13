@@ -5,7 +5,9 @@
       "version": "actual",
       "date": "",
       "title": "",
-      "changes": []
+      "changes": [
+        "ARREGLO: Avisos de diagnostico falsos hacia el servidor: el de «contador de cobros distinto» ya no sale cuando hay otro equipo vendiendo en la misma caja (es lo esperado), y el de «TPV lento: servidor» ya no sale con peticiones de 1 a 3 segundos que no llegaban a ser lentas. No cambia nada de lo que ve el cajero."
+      ]
     },
     {
       "version": "0.2.90",

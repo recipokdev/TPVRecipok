@@ -76,6 +76,14 @@ function calm(env, n) { for (let i = 0; i < n; i++) beat(env, 500); }
   for (let i = 0; i < 50; i++) PM.apiAdd(slowApi, "tpv:list-parked-reservations", 200, true);
   s = PM.summarize(slowApi, 30);
   check("Una peticion que tarda mas de 3 s de forma repetida (5 de 5) = lento («servidor») y se nombra cual", s.bad && s.reasons.includes("servidor") && s.slowApi.join() === "fs:facturaclientes", s);
+  // Fallo real (Asador el Gallo, 13-dic-2026): peticiones de 1-1,9 s caian en el cubo «1-3 s», se tomaba su borde (3000) como p95 y se avisaba de «TPV lento: servidor».
+  const midApi = st(); for (let i = 0; i < 20; i++) PM.apiAdd(midApi, "fs:crearFacturaClient", 1100 + (i % 8) * 100, true);
+  s = PM.summarize(midApi, 30);
+  check("Peticiones de 1 a 1,8 s (ninguna llega a 3 s) NO son «servidor lento» y el p95 mostrado no pasa del maximo", !s.bad && !s.reasons.includes("servidor") && !/p95<=3\.0s/.test(s.diag) && /max 1\.8s/.test(s.diag), s);
+  const mixApi = st(); for (let i = 0; i < 20; i++) PM.apiAdd(mixApi, "fs:crearFacturaClient", i < 4 ? 3500 : 1200, true);
+  check("Si mas del 5 % de las peticiones llegan a 3 s (4 de 20) SI es «servidor lento»", PM.summarize(mixApi, 30).reasons.includes("servidor"));
+  const oneApi = st(); for (let i = 0; i < 40; i++) PM.apiAdd(oneApi, "fs:crearFacturaClient", i === 0 ? 3500 : 1200, true);
+  check("Una sola peticion de 3,5 s entre 40 (2,5 %) no es lentitud", !PM.summarize(oneApi, 30).reasons.includes("servidor"));
   const fewApi = st(); for (let i = 0; i < 3; i++) PM.apiAdd(fewApi, "fs:facturaclientes", 9000, true);
   check("Con solo 3 peticiones lentas (muestra pequeña) no se avisa", !PM.summarize(fewApi, 30).bad);
 

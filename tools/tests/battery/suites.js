@@ -205,6 +205,11 @@ const SUITES = [
     args: ["tools/tests/run-aparcado-cobro-412-demo.js"], timeoutMs: 300000,
   },
   {
+    id: "cobro-contador-otro-equipo", area: B, level: "full", demo: true, title: "Contador de cobros: sin aviso falso cuando otro equipo vende en la misma caja",
+    what: "Contra la demo (solo lee): con otro equipo vivo y el servidor con mas cobros que el local no se avisa de «contador distinto»; sin otros equipos, o con el local por delante, si se avisa.",
+    args: ["tools/tests/run-cobro-contador-otro-equipo-demo.js"], timeoutMs: 240000,
+  },
+  {
     id: "caja-devoluciones", area: B, level: "full", demo: true, title: "Caja y devoluciones: movimientos, ventas, devoluciones y cierre",
     what: "Con el TPV real: movimientos de caja (entrada y salida), una venta en efectivo y otra con tarjeta, devolución parcial de una y total de la otra por la pantalla de Tickets. Comprueba que efectivo, total de ventas, nº de tickets y total esperado de caja suben y bajan lo justo (y que el cuadro de «Cerrar caja» muestra lo mismo), que las rectificativas quedan bien y que el stock cuadra.",
     args: ["tools/tests/run-caja-devoluciones.js"], timeoutMs: 450000,

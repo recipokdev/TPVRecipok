@@ -30666,11 +30666,15 @@ async function hydratePaymentsByMethodForClose(
   // Solo se compara si el contador local ya se sincronizo con el servidor en ESTA caja: tras reiniciar el TPV con la caja abierta empieza de cero.
   try {
     const localMap = cashSession.paymentsByMethod || {};
+    // Con OTRO equipo vivo (dos TPV fisicos sobre el mismo terminal) u otros terminales en la misma caja, los cobros del otro no estan en el contador en vivo de ESTE
+    // hasta este calculo: que el servidor lleve mas cobros que el local es lo esperado y no se avisa (74 avisos en un domingo en una tienda con 2 equipos, 13-dic-2026).
+    // Si el local lleva MAS que el servidor, o si no hay otros equipos, si es una anomalia y se sigue avisando.
+    const otherSellers = (typeof hasOtherLiveMachinesRecently === "function" && hasOtherLiveMachinesRecently()) || (typeof isMultiTerminalCompany === "function" && isMultiTerminalCompany());
     const diffs = [];
     for (const code of new Set([...Object.keys(localMap), ...Object.keys(map)])) {
       const lc = Number(localMap[code]?.count || 0);
       const sc = Number(map[code]?.count || 0);
-      if (lc > 0 && lc !== sc) diffs.push(`${code}:${lc}/${sc}`);
+      if (lc > 0 && lc !== sc && !(otherSellers && lc < sc)) diffs.push(`${code}:${lc}/${sc}`);
     }
     if (cashSession.__payCountsSyncedCaja !== Number(idcaja)) diffs.length = 0;
     if (diffs.length) {
