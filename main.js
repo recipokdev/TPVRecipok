@@ -91,15 +91,19 @@ if (IS_POST_UPDATE_SPLASH) {
   return;
 }
 
+// Las actualizaciones y la politica de actualizacion salen de repositorios PUBLICOS que solo contienen los
+// instaladores y los JSON de politica (sin codigo fuente), para poder hacer privados los repositorios del codigo.
+// Ver docs/migracion-repos-privados.md. Mantener en sintonia con "publish" en electron-builder.*.json y con
+// build/channel-*.json.
 const DEFAULT_UPDATE_POLICY_URLS = {
   stable:
-    "https://raw.githubusercontent.com/recipokdev/TPVRecipok/main/build/update-policy.stable.json",
-  beta: "https://raw.githubusercontent.com/recipokdev/TPVRecipok/main/build/update-policy.beta.json",
+    "https://raw.githubusercontent.com/recipokdev/TPVRecipok-Releases/main/build/update-policy.stable.json",
+  beta: "https://raw.githubusercontent.com/recipokdev/TPVRecipok-Beta-Releases/main/build/update-policy.beta.json",
 };
 
 const GITHUB_UPDATE_REPOS = {
-  stable: "recipokdev/TPVRecipok",
-  beta: "recipokdev/TPVRecipok-Beta",
+  stable: "recipokdev/TPVRecipok-Releases",
+  beta: "recipokdev/TPVRecipok-Beta-Releases",
 };
 
 async function triggerUpdateCheckIfSafe(reason = "manual") {

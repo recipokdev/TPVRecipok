@@ -86,7 +86,8 @@
     "name": "RecipokDev",
     "email": "recipokdev@gmail.com"
   },
-  "license": "ISC",
+  "license": "UNLICENSED",
+  "private": true,
   "type": "commonjs",
   "devDependencies": {
     "@eslint/js": "^9.39.2",
