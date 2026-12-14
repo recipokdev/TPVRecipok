@@ -47,6 +47,15 @@ function serverLimitsOk(obj) {
     installDir: "C:\\Users\\Maria Lopez\\AppData\\Local\\Programs\\tpvrecipok", locale: "es", tz: "Europe/Madrid", drawer: big,
   });
   check("La foto cumple los limites del servidor (textos <= 240 y <= 25 claves) aunque los datos sean enormes", serverLimitsOk(snap) && Object.keys(snap).length <= 20, `${Object.keys(snap).length} claves`); // 20 con printerIssues (1-dic-2026; el informe del boton suma 5 mas = 25, el tope); el informe del boton llega a 24 de las 25 que admite el servidor: una de margen
+  {
+    // Componentes del equipo (Lumi, 13-dic-2026: bloqueos de pantalla sin saber si el PC era flojo)
+    const hw = dg.describeHardware({ cpuModel: "Intel(R) Celeron(R) CPU J1900 @ 1.99GHz", cpus: 4, mhz: 1992, gpu: "Intel(R) HD Graphics", hwAccel: true, disks: "HDD SATA 500GB Healthy", power: "Equilibrado", appMemMb: 812.4, procs: 6 });
+    check("Componentes: procesador (sin (R)/(TM)), nucleos, GPU, tipo de disco, plan de energia y memoria del TPV en un texto corto", /^CPU Intel Celeron J1900 @ 1\.99GHz 4n 2GHz \| GPU Intel\(R\) HD Graphics \| disco HDD SATA 500GB Healthy \| energia Equilibrado \| TPV 812MB\/6p$/.test(hw), hw);
+    check("Componentes: sin aceleracion grafica se dice; sin ningun dato no falla y no inventa", /sin aceleracion/.test(dg.describeHardware({ hwAccel: false })) && dg.describeHardware({}) === "CPU ? ? | GPU ? | disco ? | energia ? | TPV ?/?p" && dg.describeHardware() === dg.describeHardware({}));
+    check("Componentes: aunque los textos sean enormes cabe en el limite del servidor", dg.describeHardware({ cpuModel: "x".repeat(900), gpu: "g".repeat(900), disks: "d".repeat(900), power: "p".repeat(900) }).length <= 240);
+    const withHw = dg.buildSnapshot({ appVersion: "0.2.91", hw: { cpuModel: "Intel(R) Core(TM) i3-8100 CPU @ 3.60GHz", cpus: 4, mhz: 3600, gpu: "UHD 630", disks: "SSD NVMe 256GB Healthy", power: "Alto rendimiento", appMemMb: 500, procs: 5 } });
+    check("La foto con datos del equipo lleva «hw» y sigue con 20 claves como mucho (el informe del boton le suma 5 y el servidor admite 25)", /^CPU Intel Core i3-8100 @ 3\.60GHz 4n 3\.6GHz \| GPU UHD 630/.test(withHw.hw) && Object.keys(withHw).length <= 20 && serverLimitsOk(withHw), `${withHw.hw} / ${Object.keys(withHw).length}`);
+  }
   const reportShape = { ...snap, log: Array.from({ length: 18 }, () => "l".repeat(230)), events: Array.from({ length: 10 }, () => "e".repeat(230)), slug: "x", currentVersion: "0.2.69", requestIp: "1.2.3.4" };
   check("El informe del boton (foto + registro + avisos + campos del servidor) tambien cabe: <= 25 claves y textos <= 240", serverLimitsOk(reportShape) && Object.keys(reportShape).length <= 25, `${Object.keys(reportShape).length} claves`);
   {

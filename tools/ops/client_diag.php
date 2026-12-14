@@ -30,6 +30,7 @@ foreach ($rows as $r) {
     $seen[$key] = true;
     echo "  {$r['created_at']}  {$r['slug']} (" . ($c['requestIp'] ?? '?') . ") v" . ($c['appVersion'] ?? '?') . " [" . ($c['reason'] ?? '?') . "]\n";
     echo "      Windows: " . ($c['os'] ?? '?') . " | encendido hace " . ($c['uptimeH'] ?? '?') . " h | RAM " . ($c['ramFreeGb'] ?? '?') . "/" . ($c['ramGb'] ?? '?') . " GB | disco libre " . ($c['diskFreeGb'] ?? '?') . " GB (temp " . ($c['tempFreeGb'] ?? '?') . ")\n";
+    echo "      Equipo: " . ($c['hw'] ?? '(la foto es de una version sin datos de componentes)') . "\n";
     echo "      Antivirus: " . ($c['av'] ?? '?') . " | pantallas: " . ($c['displays'] ?? '?') . " | kiosco: " . (!empty($c['kiosk']) ? 'si' : 'no') . "\n";
     echo "      Impresoras: " . ($c['printers'] ?? '?') . "\n";
     echo "      Programas del cajon: " . ($c['helpers'] ?? '?') . "\n";

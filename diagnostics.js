@@ -109,12 +109,28 @@ function describePrinterIssues(list) {
   return clip(bad.slice(0, 6).map((x) => `${clip(x.p.name, 26)}:${x.probs.join("+")}`).join(" | "), MAX_TEXT);
 }
 
+// Componentes del equipo en UN solo texto (la foto no puede tener mas de 20 claves: el informe del boton le suma 5 y el servidor admite 25).
+// Caso real (Lumi, 13-dic-2026): bloqueos de pantalla de hasta 4 s en Modo Mesas sin saber si el PC era flojo. Se quiere ver procesador, memoria
+// libre, tarjeta grafica (y si esta acelerada), tipo de disco, plan de energia y lo que gasta el propio TPV. Nada de nombre de equipo ni de usuario.
+// i: {cpuModel, cpus, mhz, gpu, hwAccel, disks, power, appMemMb, procs}
+function describeHardware(i) {
+  i = i || {};
+  const cpuName = clip(String(i.cpuModel || "").replace(/\((R|TM)\)/gi, "").replace(/\s+CPU\b/i, ""), 42);
+  const parts = [];
+  parts.push(`CPU ${cpuName || "?"} ${Number.isFinite(i.cpus) && i.cpus > 0 ? i.cpus + "n" : "?"}${Number(i.mhz) > 0 ? " " + (Math.round(Number(i.mhz) / 100) / 10) + "GHz" : ""}`);
+  parts.push(`GPU ${clip(i.gpu || "?", 34)}${i.hwAccel === false ? " (sin aceleracion)" : ""}`);
+  parts.push(`disco ${clip(i.disks || "?", 40)}`);
+  parts.push(`energia ${clip(i.power || "?", 20)}`);
+  parts.push(`TPV ${Number.isFinite(i.appMemMb) ? Math.round(i.appMemMb) + "MB" : "?"}/${Number.isFinite(i.procs) ? i.procs : "?"}p`);
+  return clip(parts.join(" | "), MAX_TEXT);
+}
+
 function buildSnapshot(i) {
   return {
     reason: clip(i.reason || "arranque", 40),
     appVersion: clip(i.appVersion, 20),
     electron: clip(i.electron, 20),
-    packaged: !!i.packaged,
+    hw: describeHardware(i.hw),
     os: clip(i.os, 60),
     uptimeH: Number.isFinite(i.uptimeSec) ? Math.round(i.uptimeSec / 360) / 10 : null,
     ramGb: gb(i.totalMem),
@@ -208,6 +224,7 @@ module.exports = {
   describePrinters,
   describePrinterIssues,
   buildSnapshot,
+  describeHardware,
   parseSmartAppControlState,
   shouldSendSnapshot,
   makeThrottle,

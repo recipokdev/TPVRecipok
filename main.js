@@ -2102,6 +2102,65 @@ function listWindowsPrinterDetails() {
   });
 }
 
+// Componentes del equipo para la foto (ver diagnostics.describeHardware). Solo lectura; cada consulta tiene su tiempo maximo y si falla queda en «?».
+function execText(file, args, timeoutMs) {
+  return new Promise((resolve) => {
+    try {
+      execFile(file, args, { timeout: timeoutMs, windowsHide: true, maxBuffer: 256 * 1024 }, (err, stdout) => resolve(err ? "" : String(stdout || "")));
+    } catch (_) {
+      resolve("");
+    }
+  });
+}
+// full=false (boton «Enviar diagnostico», lo espera una persona): solo lo rapido (procesador, aceleracion, memoria del TPV) y, si ya se consultaron
+// en una foto automatica, la grafica, el disco y la energia de entonces. full=true (foto automatica): todo, con PowerShell y GPU (hasta ~6 s).
+let hardwareInfoCache = null;
+async function collectHardwareInfo(full = true) {
+  const out = hardwareInfoCache && !full ? { ...hardwareInfoCache } : {};
+  try {
+    const c = os.cpus() || [];
+    out.cpuModel = c[0] && c[0].model;
+    out.cpus = c.length;
+    out.mhz = c[0] && c[0].speed;
+  } catch (_) {}
+  try {
+    out.hwAccel = app.isHardwareAccelerationEnabled();
+  } catch (_) {}
+  try {
+    const m = app.getAppMetrics() || [];
+    out.procs = m.length;
+    out.appMemMb = m.reduce((a, p) => a + Number((p.memory && p.memory.workingSetSize) || 0), 0) / 1024;
+  } catch (_) {}
+  if (!full) return out;
+  const gpuP = (async () => {
+    try {
+      const info = await Promise.race([app.getGPUInfo("basic"), new Promise((r) => setTimeout(() => r(null), 2500))]);
+      const d = info && Array.isArray(info.gpuDevice) ? info.gpuDevice.find((x) => x.active) || info.gpuDevice[0] : null;
+      if (d) out.gpu = String(d.deviceString || "").trim() || `${Number(d.vendorId || 0).toString(16)}:${Number(d.deviceId || 0).toString(16)}`;
+    } catch (_) {}
+  })();
+  const diskP = (async () => {
+    if (process.platform !== "win32") return;
+    const t = await execText(
+      "powershell.exe",
+      ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command",
+        "$ErrorActionPreference='SilentlyContinue';Get-PhysicalDisk | ForEach-Object { '{0} {1} {2}GB {3}' -f $_.MediaType,$_.BusType,[math]::Round($_.Size/1GB),$_.HealthStatus }"],
+      6000,
+    );
+    const lines = t.split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
+    if (lines.length) out.disks = lines.slice(0, 2).join(" + ");
+  })();
+  const powerP = (async () => {
+    if (process.platform !== "win32") return;
+    const t = await execText("powercfg.exe", ["/getactivescheme"], 3000);
+    const m = /\(([^)]+)\)\s*$/.exec(t.trim());
+    if (m) out.power = m[1];
+  })();
+  await Promise.all([gpuP, diskP, powerP]);
+  hardwareInfoCache = { gpu: out.gpu, disks: out.disks, power: out.power };
+  return out;
+}
+
 async function collectDiagSnapshot(reason) {
   let printers = [];
   try {
@@ -2142,7 +2201,7 @@ async function collectDiagSnapshot(reason) {
     reason,
     appVersion: app.getVersion(),
     electron: process.versions.electron,
-    packaged: app.isPackaged,
+    hw: await collectHardwareInfo(reason !== "manual"),
     drawer: drawerStatsText(),
     os: `${os.release()} ${os.arch()}`,
     uptimeSec: os.uptime(),

@@ -105,6 +105,11 @@ mustContain(
   "El aviso de contador distinto no sale cuando otro equipo vende y el servidor lleva mas cobros",
 );
 mustContain(
+  fs.readFileSync(path.join(root, "diagnostics.js"), "utf8"),
+  "function describeHardware(i)",
+  "La foto del equipo lleva los componentes (procesador, GPU, disco, energia)",
+);
+mustContain(
   renderer,
   "cashSession.__payLiveSeq",
   "El resumen de caja no pisa un cobro que entra mientras calcula (contador en vivo)",

@@ -6,7 +6,8 @@
       "date": "",
       "title": "",
       "changes": [
-        "ARREGLO: Avisos de diagnostico falsos hacia el servidor: el de «contador de cobros distinto» ya no sale cuando hay otro equipo vendiendo en la misma caja (es lo esperado), y el de «TPV lento: servidor» ya no sale con peticiones de 1 a 3 segundos que no llegaban a ser lentas. No cambia nada de lo que ve el cajero."
+        "ARREGLO: Avisos de diagnostico falsos hacia el servidor: el de «contador de cobros distinto» ya no sale cuando hay otro equipo vendiendo en la misma caja (es lo esperado), y el de «TPV lento: servidor» ya no sale con peticiones de 1 a 3 segundos que no llegaban a ser lentas. No cambia nada de lo que ve el cajero.",
+        "MEJORA: La foto semanal del equipo que el TPV manda a soporte ahora incluye los componentes (procesador, tarjeta grafica, tipo de disco, plan de energia y memoria que usa el TPV) para poder saber si una lentitud viene de un equipo flojo. No lleva nombre del equipo ni del usuario y no cambia nada de lo que ve el cajero."
       ]
     },
     {
