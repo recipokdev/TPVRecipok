@@ -57,14 +57,28 @@ jobs:
           };
           EOF
 
+      # Publica en el repositorio publico solo-instaladores (TPVRecipok-Releases / TPVRecipok-Beta-Releases) y,
+      # durante la transicion, tambien en el repositorio antiguo. El GITHUB_TOKEN de Actions solo puede escribir en
+      # ESTE repositorio, asi que hace falta un token propio con permiso "Contents: Read and write" sobre los
+      # repositorios de destino. Ver docs/migracion-repos-privados.md.
+      - name: Check RELEASES_TOKEN
+        shell: bash
+        env:
+          RELEASES_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: |
+          if [ -z "$RELEASES_TOKEN" ]; then
+            echo "::error::Falta el secret RELEASES_TOKEN (token con permiso de escritura en los repositorios de instaladores). Ver docs/migracion-repos-privados.md."
+            exit 1
+          fi
+
       - name: Build & Publish (Windows - Stable)
         if: matrix.os == 'windows-2022' && !contains(github.ref_name, '-beta.')
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
         run: npm run publish:win
 
       - name: Build & Publish (Windows - Beta)
         if: matrix.os == 'windows-2022' && contains(github.ref_name, '-beta.')
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
         run: npm run publish:win:beta

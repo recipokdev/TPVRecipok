@@ -7,6 +7,12 @@
     {
       "provider": "github",
       "owner": "recipokdev",
+      "repo": "TPVRecipok-Beta-Releases",
+      "releaseType": "release"
+    },
+    {
+      "provider": "github",
+      "owner": "recipokdev",
       "repo": "TPVRecipok-Beta",
       "releaseType": "release"
     }

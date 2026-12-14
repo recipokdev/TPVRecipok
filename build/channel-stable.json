@@ -1,4 +1,4 @@
 {
   "channel": "stable",
-  "updatePolicyUrl": "https://raw.githubusercontent.com/recipokdev/TPVRecipok/main/build/update-policy.stable.json"
+  "updatePolicyUrl": "https://raw.githubusercontent.com/recipokdev/TPVRecipok-Releases/main/build/update-policy.stable.json"
 }

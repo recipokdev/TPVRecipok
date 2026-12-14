@@ -6,6 +6,12 @@
     {
       "provider": "github",
       "owner": "recipokdev",
+      "repo": "TPVRecipok-Releases",
+      "releaseType": "release"
+    },
+    {
+      "provider": "github",
+      "owner": "recipokdev",
       "repo": "TPVRecipok",
       "releaseType": "release"
     }

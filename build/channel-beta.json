@@ -1,4 +1,4 @@
 {
   "channel": "beta",
-  "updatePolicyUrl": "https://raw.githubusercontent.com/recipokdev/TPVRecipok/main/build/update-policy.beta.json"
+  "updatePolicyUrl": "https://raw.githubusercontent.com/recipokdev/TPVRecipok-Beta-Releases/main/build/update-policy.beta.json"
 }
