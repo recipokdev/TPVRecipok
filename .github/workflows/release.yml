@@ -70,6 +70,21 @@ jobs:
             echo "::error::Falta el secret RELEASES_TOKEN (token con permiso de escritura en los repositorios de instaladores). Ver docs/migracion-repos-privados.md."
             exit 1
           fi
+          # Comprueba YA (antes de compilar y de publicar nada) que el token puede escribir en los dos destinos del canal;
+          # un token sin permiso o caducado fallaria a medias, con la release publicada solo en uno de los repositorios.
+          if [[ "${GITHUB_REF_NAME}" == *-beta.* ]]; then REPOS="TPVRecipok-Beta-Releases TPVRecipok-Beta"; else REPOS="TPVRecipok-Releases TPVRecipok"; fi
+          for r in $REPOS; do
+            code="$(curl -sS -o /tmp/repo_check.json -w "%{http_code}" -H "Authorization: Bearer $RELEASES_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/recipokdev/$r" || echo 000)"
+            if [ "$code" != "200" ]; then
+              echo "::error::RELEASES_TOKEN no llega a recipokdev/$r (HTTP $code: token caducado o repositorio no incluido en el token). No se publica nada."
+              exit 1
+            fi
+            if grep -Eq '"push": *false' /tmp/repo_check.json; then
+              echo "::error::RELEASES_TOKEN solo puede LEER recipokdev/$r (falta 'Contents: Read and write'). No se publica nada."
+              exit 1
+            fi
+            echo "RELEASES_TOKEN llega a recipokdev/$r"
+          done
 
       - name: Build & Publish (Windows - Stable)
         if: matrix.os == 'windows-2022' && !contains(github.ref_name, '-beta.')

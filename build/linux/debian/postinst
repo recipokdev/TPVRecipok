@@ -57,7 +57,7 @@ fi
 APP_DIR="${REAL_HOME}/.local/share/${APP_ID}"
 APPIMAGE_ASSET="TPV-Recipok.AppImage"
 APPIMAGE_PATH="${APP_DIR}/${APPIMAGE_ASSET}"
-APPIMAGE_URL="https://github.com/recipokdev/TPVRecipok/releases/latest/download/${APPIMAGE_ASSET}"
+APPIMAGE_URL="https://github.com/recipokdev/TPVRecipok-Releases/releases/latest/download/${APPIMAGE_ASSET}"
 
 mkdir -p "$APP_DIR"
 

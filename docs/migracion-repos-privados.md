@@ -115,3 +115,12 @@ programa. No contiene código fuente.
 
 Copyright (c) 2025-2026 Recipok. Todos los derechos reservados.
 ```
+
+## Estado (14-dic-2026)
+
+- Repositorios `TPVRecipok-Releases` y `TPVRecipok-Beta-Releases` creados (publicos, con README y politica); `RELEASES_TOKEN` guardado.
+- Scripts locales de `tools/release/` adaptados (no estan en git): `releases-repos.js` y `publish-policy.js` escriben la politica en el repositorio de
+  instaladores; `policy-incident-auto.js` / `policy-recover-auto.js` la escriben en los dos sitios y borran la release mala en los dos;
+  `policy-doctor.js` avisa si las dos politicas difieren. Primera subida a mano: `node tools/release/publish-policy.js --channel stable`.
+- La CI comprueba al empezar que el token puede escribir en los dos repositorios del canal; si no puede, no compila ni publica nada.
+- `build/linux/debian/postinst` descarga el AppImage de `TPVRecipok-Releases`.
