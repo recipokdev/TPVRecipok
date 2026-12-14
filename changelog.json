@@ -5,7 +5,9 @@
       "version": "actual",
       "date": "",
       "title": "",
-      "changes": []
+      "changes": [
+        "MEJORA: Cambio interno en el lugar desde el que el TPV busca y descarga las actualizaciones (pasa a un repositorio solo de instaladores). No cambia nada de lo que ve el cajero y las actualizaciones siguen funcionando igual."
+      ]
     },
     {
       "version": "0.2.91",
