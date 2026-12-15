@@ -13741,3 +13741,9 @@ body.theme-dark .enc-item-route.is-in {
 #parkedToolbar .parked-summary-action-btn:disabled { opacity: 0.65; cursor: not-allowed; }
 
 #parkedToolbar #parkedWebSubWrap { justify-content: flex-end; padding-left: 0 !important; }
+
+/* Fila de pedido web: dos lineas fijas (insignia + fecha / cliente); el cliente ocupa hasta 2 lineas y solo corta entre palabras */
+.parked-web-order .parked-web-sub { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.parked-web-order .parked-web-sub-top { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.parked-web-order .parked-web-sub-top .parked-web-state { margin-right: 0; }
+.parked-web-order .parked-web-sub-client { overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; max-width: 100%; line-height: 1.25; }

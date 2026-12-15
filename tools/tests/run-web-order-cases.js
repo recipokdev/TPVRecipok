@@ -18,7 +18,7 @@ const LINES = {
   103: [{ referencia: "POLLO", descripcion: "Pollo asado", cantidad: 3 }],
 };
 const ALL_FACT = [
-  { idfactura: 103, codigo: "FAC103", observaciones: "Pedido web #1043", nombrecliente: "Cliente de ejemplo C", fecha: dmy(TODAY), hora: "13:20:00", total: 28.5 },
+  { idfactura: 103, codigo: "FAC103", observaciones: "Pedido web #1043", nombrecliente: "Maria del Carmen Rodriguez de la Fuente y Hermanos Sociedad Limitada", fecha: dmy(TODAY), hora: "13:20:00", total: 28.5 },
   { idfactura: 102, codigo: "FAC102", observaciones: "Pedido web #1042", nombrecliente: "Cliente de ejemplo B", fecha: dmy(TODAY), hora: "13:05:00", total: 19.4 },
   { idfactura: 101, codigo: "FAC101", observaciones: "Pedido web #1041", nombrecliente: "Cliente de ejemplo A", fecha: dmy(TODAY), hora: "12:40:00", total: 27.5 },
 ];

@@ -24028,7 +24028,10 @@ function buildWebOrderCard(o, isDone, rerender) {
         <span class="ticket-badge parked-web-badge">WEB</span>
         ${escapeHtml(`Pedido web #${o.num}`)}
       </div>
-      <div class="pt-sub">${isDone ? '<span class="ticket-badge ticket-badge-ok parked-web-state">✔ ENTREGADO</span>' : '<span class="ticket-badge ticket-badge-partial parked-web-state">POR ENTREGAR</span>'} ${escapeHtml([o.fecha, hora].filter(Boolean).join(" "))} · ${escapeHtml(o.clientName || "Cliente")} · ${escapeHtml(o.codigo || "")}</div>
+      <div class="pt-sub parked-web-sub">
+        <div class="parked-web-sub-top">${isDone ? '<span class="ticket-badge ticket-badge-ok parked-web-state">✔ ENTREGADO</span>' : '<span class="ticket-badge ticket-badge-partial parked-web-state">POR ENTREGAR</span>'}<span>${escapeHtml([hora || o.fecha, o.codigo].filter(Boolean).join(" · "))}</span></div>
+        <div class="parked-web-sub-client" title="${escapeHtml(o.clientName || "Cliente")}"><strong>${escapeHtml(o.clientName || "Cliente")}</strong></div>
+      </div>
     </div>
     <div class="pt-mid">
       <div class="pt-items">${escapeHtml(preview)}</div>
@@ -24538,7 +24541,7 @@ function syncParkedToolbarUI() {
   if (parkedFilterTabs) {
     parkedFilterTabs.classList.toggle("hidden", mesaScoped);
   }
-  // Subvistas de «Web» (Todos los pedidos / Por entregar / Entregados): en la barra, justo encima de «Sync al dia», alineadas a la derecha bajo el boton «Web».
+  // Subvistas de «Web» (Todos web / Por entregar / Entregados): en la barra, justo encima de «Sync al dia», alineadas a la derecha bajo el boton «Web».
   const parkedWebSubWrap = document.getElementById("parkedWebSubWrap");
   if (parkedWebSubWrap) {
     const showWebSub = webHasAny && parkedViewState.filter === "web";
@@ -24547,7 +24550,7 @@ function syncParkedToolbarUI() {
       const nPend = __webOrdersState.pending.length;
       const nDone = __webOrdersState.done.length;
       const defs = [
-        { key: "all", label: `Todos los pedidos (${nPend + nDone})` },
+        { key: "all", label: `Todos web (${nPend + nDone})` },
         { key: "pending", label: `Por entregar (${nPend})` },
         { key: "done", label: `Entregados (${nDone})` },
       ];
