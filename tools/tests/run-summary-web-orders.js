@@ -3,6 +3,8 @@
 // «Cobrados» y la pestaña nueva «Web» (no en «Sin cobrar»), se suman por REFERENCIA y cada producto muestra «TPV x · Web y».
 // Parte 1 (solo Node): la logica pura de js/tpv/summary-web-orders.js. Parte 2: el TPV real (perfil aislado, sin escrituras) contra un servidor falso
 // local que imita a FacturaScripts (facturaclientes con el filtro _like, lineafacturaclientes por factura); el resumen se abre con el boton de verdad.
+// 16-dic-2026 (respuesta del jefe: para preparar cuenta SOLO lo pendiente de entregar): pestaña nueva «Por entregar» (aparcados sin cobrar + pedidos web por
+// entregar + encargos de hoy por recoger, con «TPV x · Web y · Encargos z»); es la que se abre por defecto cuando hay pedidos web o encargos.
 // Uso: node tools/tests/run-summary-web-orders.js [--shot=ruta.png]
 process.env.TPV_RUN_BACKGROUND = "1";
 const path = require("path"), os = require("os"), https = require("https"), fs = require("fs");
@@ -41,6 +43,13 @@ const agg = W.aggregateWebLines([
   { referencia: "", descripcion: "Linea sin referencia", cantidad: 3 }, { referencia: "X", descripcion: "Cero", cantidad: 0 },
 ]);
 check("P1 las lineas se suman por REFERENCIA (sin mirar mayusculas) y se ignoran «Gastos de envío», las sin referencia y las de cantidad 0", agg.length === 2 && agg.find((x) => x.ref === "POLLO")?.qty === 3.5 && agg.find((x) => x.ref === "PAT")?.qty === 1, agg);
+
+const encAgg = W.productsOfEncargos([
+  { lines: [{ name: "Pollo asado", referencia: "POLLO", qty: 2 }, { name: "Tarta", referencia: "", qty: 1 }, { name: "Vacio", referencia: "", qty: 0 }] },
+  { lines: [{ name: "Pollo asado", referencia: "pollo", qty: 1.5 }, { name: "tarta", referencia: "", qty: 2 }] }, null,
+]);
+check("P2 los encargos se suman por REFERENCIA y, sin referencia, por nombre (sin mirar mayusculas); las lineas a 0 no cuentan", encAgg.length === 2 && encAgg.find((x) => x.ref === "POLLO")?.qty === 3.5 && encAgg.find((x) => x.name.toLowerCase() === "tarta")?.qty === 3, encAgg);
+check("P2 el texto corto de un encargo dice «2 x Pollo asado, 1 x Tarta» y recorta con «y N mas»", W.describeEncargoLines([{ name: "Pollo asado", referencia: "P", qty: 2 }, { name: "Tarta", referencia: "", qty: 1 }]) === "2 x Pollo asado, 1 x Tarta" && /y 1 mas$/.test(W.describeEncargoLines([{ name: "A", qty: 1 }, { name: "B", qty: 1 }], 1)), W.describeEncargoLines([{ name: "A", qty: 1 }, { name: "B", qty: 1 }], 1));
 
 // ---------- Parte 2: el TPV real contra un servidor falso
 const LINES = {
@@ -157,14 +166,47 @@ const server = https.createServer({ key: fs.readFileSync(path.join(FIX, "mock-ap
       const tabs = Array.from(document.querySelectorAll(".parked-summary-dialog [data-summary-tab]")).map((b) => b.textContent.trim().replace(/\s*\(.*$/, ""));
       const sections = {};
       document.querySelectorAll(".parked-summary-dialog [data-summary-section]").forEach((s) => { sections[s.getAttribute("data-summary-section")] = s.textContent.replace(/\s+/g, " ").trim(); });
-      return { tabs, sections, btnDisabled: !!document.getElementById("parkedSummaryBtn")?.disabled };
+      const active = document.querySelector(".parked-summary-dialog [data-summary-tab].is-active")?.getAttribute("data-summary-tab") || "";
+      const labels = Array.from(document.querySelectorAll(".parked-summary-dialog [data-summary-tab]")).map((b) => b.textContent.replace(/\s+/g, " ").trim());
+      return { tabs, labels, active, sections, btnDisabled: !!document.getElementById("parkedSummaryBtn")?.disabled };
     }, TICKETS);
     out.clickHits = mock.hits.facturaclientes || 0;
     if (SHOT) { await sleep(500); await win.screenshot({ path: SHOT }); }
 
+    // Encargos de hoy en «Por entregar» (se simula Encargos activado con dos encargos pendientes de hoy)
+    const ENC = [
+      { id: 1, code: "ENC-1", orderLabel: "1", customerName: "Marta", pickupAt: `${TODAY} 18:30`, lines: [{ name: "Pollo asado", referencia: "POLLO", qty: 2 }, { name: "Tarta", referencia: "", qty: 1 }] },
+      { id: 2, code: "ENC-2", orderLabel: "2", customerName: "Luis", pickupAt: `${TODAY} 20:00`, lines: [{ name: "Patatas", referencia: "PAT", qty: 2 }] },
+    ];
+    await win.evaluate(() => { try { document.getElementById("msgCancelBtn")?.click(); document.getElementById("msgOkBtn")?.click(); } catch {} });
+    await sleep(400);
+    const closeSummary = async () => { await win.evaluate(() => { try { document.getElementById("msgCancelBtn")?.click(); document.getElementById("msgOkBtn")?.click(); } catch {} document.querySelectorAll(".parked-summary-dialog").forEach((d) => d.remove()); }); await sleep(500); };
+    const openSummary = async (T, E, failEnc) => { await closeSummary(); return win.evaluate(async ({ T, E, failEnc }) => {
+      window.TPV_ENCARGOS.isEnabled = () => true;
+      window.TPV_ENCARGOS.fetchPendingForDay = async () => { if (failEnc) throw new Error("caido"); return E; };
+      parkedTickets = T;
+      parkedViewState.filter = "all";
+      document.getElementById("parkedSummaryBtn")?.click();
+      for (let i = 0; i < 80; i++) { if (document.querySelector(".parked-summary-dialog [data-summary-tab]")) break; await new Promise((r) => setTimeout(r, 100)); }
+      const labels = Array.from(document.querySelectorAll(".parked-summary-dialog [data-summary-tab]")).map((b) => b.textContent.replace(/\s+/g, " ").trim());
+      const active = document.querySelector(".parked-summary-dialog [data-summary-tab].is-active")?.getAttribute("data-summary-tab") || "";
+      const sections = {};
+      document.querySelectorAll(".parked-summary-dialog [data-summary-section]").forEach((s) => { sections[s.getAttribute("data-summary-section")] = s.textContent.replace(/\s+/g, " ").trim(); });
+      const toast = Array.from(document.querySelectorAll("#toastContainer .toast")).map((t) => t.textContent.replace(/\s+/g, " ").trim()).join(" | ");
+      return { labels, active, sections, toast, encRows: document.querySelectorAll(".parked-summary-dialog [data-summary-section='todeliver'] [data-enc-order-row]").length };
+    }, { T, E, failEnc }); };
+    out.encOn = await openSummary(TICKETS, ENC, false);
+    if (SHOT) { await sleep(400); await win.screenshot({ path: SHOT.replace(/(\.png)?$/, "-encargos.png") }); }
+    mock.mode = "fail"; // sin pedidos web (FacturaScripts caido) pero con encargos
+    out.encOnly = await openSummary(TICKETS, ENC, false);
+    mock.mode = "ok";
+    out.encFail = await openSummary(TICKETS, ENC, true);
+    await closeSummary();
+
     // Si FacturaScripts falla, el Resumen sale igual (sin pestaña Web)
     await win.evaluate(() => { try { document.getElementById("msgCancelBtn")?.click(); document.getElementById("msgOkBtn")?.click(); } catch {} });
     await sleep(500);
+    await win.evaluate(() => { window.TPV_ENCARGOS.isEnabled = () => false; });
     mock.mode = "fail";
     out.failure = await win.evaluate(async () => {
       try { await fetchTodayWebOrdersForSummary(); return { threw: false }; } catch (e) { return { threw: true, message: String(e.message || e).slice(0, 120) }; }
@@ -195,14 +237,24 @@ const server = https.createServer({ key: fs.readFileSync(path.join(FIX, "mock-ap
     check("W3 «Cobrados»: lleva los pedidos web con los cobrados del TPV (pollo 2 + 3 = 5)", paid.hasWeb === true && prod(paid, "Pollo asado") && prod(paid, "Pollo asado").qty === 5 && prod(paid, "Pollo asado").tpv === 2 && prod(paid, "Pollo asado").web === 3, paid);
     check("W4 pestaña «Web»: solo lo de la web (2 pedidos, 3 pollos, 1 patatas, sin refresco ni TPV)", web.orders === 2 && web.tickets === 0 && prod(web, "Pollo asado") && prod(web, "Pollo asado").qty === 3 && prod(web, "Pollo asado").tpv === 0 && prod(web, "Patatas") && !prod(web, "Refresco") && Math.abs(web.amount - 40) < 0.001, web);
     check("W4 el texto de la pestaña «Web» habla de pedidos web de hoy", /Pedidos web de hoy/.test(cw.textWeb || "") && !/TPV \d/.test(cw.textWeb || ""), cw.textWeb);
-    check("W5 con la funcion activa hay 4 pestañas (Todos, Sin cobrar, Cobrados, Web); sin pedidos web siguen las 3 de siempre", JSON.stringify(cw.tabLabels) === JSON.stringify(["Todos", "Sin cobrar", "Cobrados", "Web"]) && JSON.stringify(cw.tabLabelsSin) === JSON.stringify(["Todos", "Sin cobrar", "Cobrados"]), { con: cw.tabLabels, sin: cw.tabLabelsSin });
+    check("W5 con la funcion activa hay 5 pestañas (Por entregar, Todos, Sin cobrar, Cobrados, Web); sin pedidos web siguen las 3 de siempre", JSON.stringify(cw.tabLabels) === JSON.stringify(["Por entregar", "Todos", "Sin cobrar", "Cobrados", "Web"]) && JSON.stringify(cw.tabLabelsSin) === JSON.stringify(["Todos", "Sin cobrar", "Cobrados"]), { con: cw.tabLabels, sin: cw.tabLabelsSin });
     check("W6 sin pedidos web (resto de clientes) el Resumen no cambia: agrupa por NOMBRE y no muestra «TPV · Web»", sw.length === 3 && sw.every((s) => !s.hasWeb) && (prod(sw[0], "Pollo asado") || {}).qty === 2 && (prod(sw[0], "Pollo asado (cocina)") || {}).qty === 1, sw[0]);
     const cl = out.click || {};
-    check("W7 el boton «Resumen» lee los pedidos web y abre el cuadro con las 4 pestañas y el desglose TPV · Web", JSON.stringify(cl.tabs) === JSON.stringify(["Todos", "Sin cobrar", "Cobrados", "Web"]) && out.clickHits >= 1 && /TPV 3 · Web 3/.test((cl.sections || {}).all || "") && /Pedidos web de hoy/.test((cl.sections || {}).web || ""), { tabs: cl.tabs, hits: out.clickHits, all: ((cl.sections || {}).all || "").slice(0, 200) });
+    check("W7 el boton «Resumen» lee los pedidos web y abre el cuadro con las 5 pestañas, «Por entregar» por defecto y el desglose TPV · Web", JSON.stringify(cl.tabs) === JSON.stringify(["Por entregar", "Todos", "Sin cobrar", "Cobrados", "Web"]) && cl.active === "todeliver" && out.clickHits >= 1 && /TPV 3 · Web 3/.test((cl.sections || {}).all || "") && /Pedidos web de hoy/.test((cl.sections || {}).web || ""), { tabs: cl.tabs, hits: out.clickHits, all: ((cl.sections || {}).all || "").slice(0, 200) });
     check("W7 el boton vuelve a quedar activo tras cargar", cl.btnDisabled === false, cl);
     check("W8 si FacturaScripts falla, leer los pedidos web da error", (out.failure || {}).threw === true, out.failure);
     const cf = out.clickFail || {};
     check("W8 y el boton avisa, abre el Resumen igual con las 3 pestañas de siempre (sin «Web») y queda activo", JSON.stringify(cf.tabs) === JSON.stringify(["Todos", "Sin cobrar", "Cobrados"]) && /pedidos web/i.test(cf.toast || "") && cf.btnDisabled === false, cf);
+    const eo = out.encOn || {}, ey = out.encOnly || {}, ef = out.encFail || {};
+    const norm1 = (t) => String(t || "").replace(/\s+/g, " ");
+    check("E1 con encargos de hoy sale «Por entregar (5)» (1 aparcado sin cobrar + 2 pedidos web + 2 encargos), abierta por defecto", (eo.labels || [])[0] === "Por entregar (5)" && eo.active === "todeliver", { labels: eo.labels, active: eo.active });
+    const td = norm1((eo.sections || {}).todeliver);
+    check("E1 el pollo suma TPV 1 · Web 3 · Encargos 2 = 6; la tarta (sin referencia) solo encargos; las patatas Web 1 · Encargos 2", /Pollo asado(?: \(cocina\))? x 6 TPV 1 · Web 3 · Encargos 2/.test(td) && /Tarta x 1 TPV 0 · Web 0 · Encargos 1/.test(td) && /Patatas x 3 TPV 0 · Web 1 · Encargos 2/.test(td), td.slice(0, 500));
+    check("E1 «Por entregar» cuenta solo lo pendiente: el aparcado cobrado (T1) no suma (refresco solo 2 del T2)", /Refresco x 2 TPV 2 · Web 0 · Encargos 0/.test(td) && /Aparcados sin cobrar1/.test(td) && /Encargos de hoy por recoger2/.test(td), td.slice(0, 300));
+    check("E1 lista los encargos de hoy (hora, cliente, lo que llevan) solo para mirar", eo.encRows === 2 && /18:30 · Marta/.test(td) && /2 x Pollo asado, 1 x Tarta/.test(td) && /20:00 · Luis/.test(td), { rows: eo.encRows });
+    check("E2 las demas pestañas no cuentan los encargos (siguen con su «TPV x · Web y»)", !/Encargos/.test(norm1((eo.sections || {}).all)) && !/Encargos/.test(norm1((eo.sections || {}).pending)) && !/Encargos/.test(norm1((eo.sections || {}).paid)) && !/Encargos/.test(norm1((eo.sections || {}).web)), Object.keys(eo.sections || {}));
+    check("E3 sin pedidos web (FacturaScripts caido) pero con encargos, «Por entregar» sale igual con TPV y Encargos y sin «Web»", (ey.labels || [])[0] === "Por entregar (3)" && !(ey.labels || []).some((l) => /^Web/.test(l)) && /Pollo asado(?: \(cocina\))? x 3 TPV 1 · Encargos 2/.test(norm1((ey.sections || {}).todeliver)), { labels: ey.labels });
+    check("E4 si los encargos no se pueden leer, avisa y el Resumen sale igual con los pedidos web (sin «Encargos»)", /encargos de hoy/i.test(ef.toast || "") && (ef.labels || [])[0] === "Por entregar (3)" && !/Encargos/.test(norm1((ef.sections || {}).todeliver)), { toast: ef.toast, labels: ef.labels });
     const guard = fs.readFileSync(path.join(ROOT, "renderer.js"), "utf8");
     check("W9 el modulo esta cargado en index.html antes de renderer.js", (() => { const h = fs.readFileSync(path.join(ROOT, "index.html"), "utf8"); const a = h.indexOf("js/tpv/summary-web-orders.js"), b = h.indexOf('src="renderer.js"'); return a > 0 && b > a; })());
     check("W9 el Resumen no pide pedidos web desde «Sin cobrar»", /summaryMode !== "pending" && window\.TPV_SUMMARY_WEB\?\.isEnabledForSlug\(getCurrentSlugForReservations\(\)\)/.test(guard));

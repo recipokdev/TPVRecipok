@@ -8786,6 +8786,17 @@ mustContain(
   "If FacturaScripts fails the Resumen still opens, without web orders, and warns instead of blocking",
 );
 
+// Resumen «Por entregar» (16-dic-2026, respuesta del jefe): para preparar cuenta solo lo pendiente; los encargos de hoy cuentan. Comportamiento: run-summary-web-orders.js y run-encargos-resumen-dia.js.
+mustContain(
+  renderer,
+  "const isToDeliver = normalizedMode === \"todeliver\";",
+  "The Resumen has a 'Por entregar' mode (unpaid parked + pending web orders + today's pending encargos): only what is still to be delivered counts for preparing",
+);
+mustContain(
+  renderer,
+  "enc = await fetchTodayEncargosForSummary();",
+  "The Resumen reads today's pending encargos (and still opens, warning, if they cannot be read)",
+);
 // Pedidos web «Entregado» (Asador, 15-dic-2026). La prueba de comportamiento es run-web-order-delivered.js (bateria, standard).
 mustContain(
   renderer,

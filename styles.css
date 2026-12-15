@@ -4312,7 +4312,7 @@ body.theme-dark .enc-close-table th {
 }
 .enc-search {
   flex: 1;
-  min-width: 220px;
+  min-width: 150px;
   font: inherit;
   font-size: 16px;
   padding: 10px 14px;

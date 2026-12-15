@@ -361,7 +361,7 @@ const SUITES = [
   },
   {
     id: "resumen-pedidos-web", area: B, level: "standard", title: "Resumen de aparcados con pedidos web (Asador): pestaña «Web» y «TPV · Web» por producto",
-    what: "Contra un servidor falso local (sin red ni demo) que imita a FacturaScripts: las facturas «Pedido web #NNNN» que se preparan HOY (el «Preparar:» manda sobre la fecha) entran en el Resumen de aparcados con sus lineas sumadas por REFERENCIA (sin «Gastos de envío» ni lineas sin referencia); cuentan en «Todos», «Cobrados» y la pestaña nueva «Web» pero no en «Sin cobrar», y cada producto muestra «TPV 3 · Web 3». Se abre con el boton Resumen de verdad. Si FacturaScripts falla, avisa y el Resumen sale igual sin ellos; en los clientes sin la funcion el Resumen no cambia (agrupa por nombre).",
+    what: "Contra un servidor falso local (sin red ni demo) que imita a FacturaScripts: las facturas «Pedido web #NNNN» que se preparan HOY (el «Preparar:» manda sobre la fecha) entran en el Resumen de aparcados con sus lineas sumadas por REFERENCIA (sin «Gastos de envío» ni lineas sin referencia); cuentan en «Todos», «Cobrados» y la pestaña nueva «Web» pero no en «Sin cobrar», y cada producto muestra «TPV 3 · Web 3». Pestaña nueva «Por entregar» (la que se abre por defecto): solo lo pendiente = aparcados sin cobrar + pedidos web por entregar + encargos de hoy por recoger, con «TPV x · Web y · Encargos z», la lista de encargos de hoy, y sin encargos si no se pueden leer (avisa). Se abre con el boton Resumen de verdad. Si FacturaScripts falla, avisa y el Resumen sale igual sin ellos; en los clientes sin la funcion el Resumen no cambia (agrupa por nombre).",
     args: ["tools/tests/run-summary-web-orders.js"], timeoutMs: 200000,
   },
   {
@@ -458,6 +458,11 @@ const SUITES = [
     id: "encargos-dias-plegables", area: F, level: "standard", title: "Encargos: los días de la lista son menús desplegables",
     what: "Con un servidor falso: por recogida salen abiertos hoy y los vencidos y plegados los demás, con contador; pulsar la cabecera abre/pliega; buscando se despliega todo; por creación solo se ve abierto hoy.",
     args: ["tools/tests/run-encargos-grupos.js"], timeoutMs: 150000,
+  },
+  {
+    id: "encargos-resumen-dia", area: F, level: "standard", title: "Encargos: «Resumen por día» (cuánto preparar cada día)",
+    what: "Con un servidor falso: el botón «Resumen por día» de la lista suma por referencia (y por nombre si no la hay) los encargos PENDIENTES de cada día (vencidos, hoy y próximos días), marca Vencido / Hoy / Mañana, no cuenta los ya recogidos, ordena de más a menos cantidad, imprime un ticket sin precios con «Imprimir», Cancelar no imprime y sin pendientes avisa.",
+    args: ["tools/tests/run-encargos-resumen-dia.js"], timeoutMs: 170000,
   },
   {
     id: "encargos-filtro-fechas", area: F, level: "standard", title: "Encargos: filtro por fechas e impresión de hoy, mañana y lo filtrado",

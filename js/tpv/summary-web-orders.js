@@ -6,7 +6,8 @@
 //   - sumar sus lineas por REFERENCIA (no por nombre), ignorando «Gastos de envio» y las lineas sin referencia.
 // La lectura de FacturaScripts y la pantalla estan en renderer.js (fetchTodayWebOrdersForSummary / buildParkedSummary*).
 // «Entregado» (15-dic-2026): marca guardada en el servidor del TPV, por tienda; los entregados no cuentan en el Resumen.
-// Pendiente (a la espera de respuestas del jefe): medios (linkedstockref/factor) y pantalla de cocina.
+// Respuesta del jefe (16-dic): para preparar cuenta SOLO lo pendiente de entregar (aparcados sin cobrar + pedidos web por entregar + encargos de hoy por recoger).
+// Pendiente (a la espera del jefe): medios (linkedstockref/factor) y pantalla de cocina.
 (function (root, factory) {
   if (typeof module === "object" && module.exports) module.exports = factory();
   else root.TPV_SUMMARY_WEB = factory();
@@ -138,8 +139,45 @@
     return parts.length > limit ? `${parts.slice(0, limit).join(", ")} y ${parts.length - limit} mas` : parts.join(", ");
   }
 
+  // Encargos (16-dic-2026, respuesta del jefe): los encargos PENDIENTES que se recogen hoy tambien cuentan en el Resumen («TPV x · Web y · Encargos z»).
+  // Sus lineas guardadas son { name, referencia, qty }. Se suman por REFERENCIA y, si una linea no la trae, por nombre (un encargo a mano puede no tener
+  // referencia y no por eso deja de prepararse). Los componentes de un pack no se desglosan: se cuenta la linea del pack, como en los aparcados.
+  function aggregateEncargoLines(lines) {
+    const map = new Map();
+    (Array.isArray(lines) ? lines : []).forEach((l) => {
+      if (!l) return;
+      const qty = Number(l.qty ?? l.cantidad ?? 0);
+      if (!Number.isFinite(qty) || qty === 0) return;
+      const ref = String(l.referencia || "").trim();
+      const name = String(l.name || l.descripcion || ref || "").trim();
+      if (!ref && !name) return;
+      const key = ref ? norm(ref) : "n:" + norm(name);
+      const prev = map.get(key) || { key, ref, name: name || ref, qty: 0 };
+      prev.qty += qty;
+      map.set(key, prev);
+    });
+    return Array.from(map.values());
+  }
+
+  // Productos (sumados) de una lista de encargos que llevan sus lineas en `lines`.
+  function productsOfEncargos(orders) {
+    const lines = [];
+    (Array.isArray(orders) ? orders : []).forEach((o) => {
+      if (o && Array.isArray(o.lines)) lines.push(...o.lines);
+    });
+    return aggregateEncargoLines(lines);
+  }
+
+  // Texto corto de lo que lleva un encargo: «2 x Pollo asado, 1 x Patatas».
+  function describeEncargoLines(lines, max) {
+    const fmt = (n) => (Number.isInteger(n) ? String(n) : String(Math.round(n * 100) / 100).replace(".", ","));
+    const parts = aggregateEncargoLines(lines).map((p) => `${fmt(p.qty)} x ${p.name}`);
+    const limit = Number(max) > 0 ? Number(max) : parts.length;
+    return parts.length > limit ? `${parts.slice(0, limit).join(", ")} y ${parts.length - limit} mas` : parts.join(", ");
+  }
+
   return {
     ENABLED_SLUGS, norm, isEnabledForSlug, todayIso, fsDateToIso, parseWebOrder, selectTodayWebOrders, isIgnoredWebLine, aggregateWebLines,
-    partitionDelivered, productsOfOrders, describeOrderLines,
+    partitionDelivered, productsOfOrders, describeOrderLines, aggregateEncargoLines, productsOfEncargos, describeEncargoLines,
   };
 });

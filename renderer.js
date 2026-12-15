@@ -23538,19 +23538,25 @@ function buildParkedDiscountSummarySnapshot(items) {
   };
 }
 
-function buildParkedSummaryStats(sourceTickets, mode = "pending", web = null) {
+function buildParkedSummaryStats(sourceTickets, mode = "pending", web = null, enc = null) {
   const list = Array.isArray(sourceTickets) ? sourceTickets : [];
   const normalizedMode = String(mode || "pending")
     .trim()
     .toLowerCase();
   const isWebMode = normalizedMode === "web";
+  // «Por entregar» (16-dic-2026, respuesta del jefe: para preparar cuenta SOLO lo pendiente de entregar): aparcados sin cobrar + pedidos web por entregar
+  // + encargos de hoy por recoger. Es el unico modo que cuenta los encargos.
+  const isToDeliver = normalizedMode === "todeliver";
   const includePaid = normalizedMode === "paid" || normalizedMode === "all";
   const includePending = normalizedMode !== "paid";
   // Pedidos web (Asador, 4-dic-2026; ver js/tpv/summary-web-orders.js): ya vienen pagados, asi que cuentan en «Todos», «Cobrados» y «Web», no en «Sin cobrar».
   // Con ellos activos los productos se agrupan por REFERENCIA (no por nombre) para poder sumar lo del TPV y lo de la web.
   const hasWebFeature = !!(web && Array.isArray(web.products));
+  const hasEncFeature = !!(enc && Array.isArray(enc.products));
+  const includeEnc = hasEncFeature && isToDeliver;
+  const groupByRef = hasWebFeature || hasEncFeature;
   const includeWeb =
-    hasWebFeature && (isWebMode || normalizedMode === "all" || normalizedMode === "paid");
+    hasWebFeature && (isWebMode || isToDeliver || normalizedMode === "all" || normalizedMode === "paid");
   const scopedList = isWebMode
     ? []
     : list.filter((t) => {
@@ -23581,13 +23587,13 @@ function buildParkedSummaryStats(sourceTickets, mode = "pending", web = null) {
       unitsTotal += qty;
 
       const productName = parkedBuildItemDisplayName(it);
-      const itemRef = hasWebFeature ? String(it?.referencia || "").trim() : "";
+      const itemRef = groupByRef ? String(it?.referencia || "").trim() : "";
       const productKey = itemRef
         ? `ref:${normalizeSearchText(itemRef)}`
         : productName.toLowerCase();
       if (!productKey) return;
 
-      const prev = productsMap.get(productKey) || { name: productName, qty: 0, tpv: 0, web: 0 };
+      const prev = productsMap.get(productKey) || { name: productName, qty: 0, tpv: 0, web: 0, enc: 0 };
       prev.qty += qty;
       prev.tpv += qty;
       productsMap.set(productKey, prev);
@@ -23609,6 +23615,7 @@ function buildParkedSummaryStats(sourceTickets, mode = "pending", web = null) {
         qty: 0,
         tpv: 0,
         web: 0,
+        enc: 0,
       };
       prev.qty += qty;
       prev.web += qty;
@@ -23617,6 +23624,24 @@ function buildParkedSummaryStats(sourceTickets, mode = "pending", web = null) {
     });
     amountPending += webAmount;
     amountAll += webAmount;
+  }
+
+  let encOrdersCount = 0;
+  if (includeEnc) {
+    const encOrders = Array.isArray(enc.orders) ? enc.orders : [];
+    encOrdersCount = encOrders.length;
+    enc.products.forEach((ep) => {
+      const qty = Number(ep?.qty || 0) || 0;
+      if (!qty) return;
+      // Misma clave que las lineas de los aparcados («ref:...»); una linea sin referencia se junta por nombre, como en los aparcados.
+      const key = ep.ref ? `ref:${normalizeSearchText(ep.ref)}` : String(ep.name || "").toLowerCase();
+      if (!key) return;
+      const prev = productsMap.get(key) || { name: String(ep.name || ep.ref || "Producto"), qty: 0, tpv: 0, web: 0, enc: 0 };
+      prev.qty += qty;
+      prev.enc += qty;
+      productsMap.set(key, prev);
+      unitsTotal += qty;
+    });
   }
 
   const paidCount = scopedList.filter((t) => !!t?.paid).length;
@@ -23638,6 +23663,11 @@ function buildParkedSummaryStats(sourceTickets, mode = "pending", web = null) {
     amountPending,
     amountAll,
     hasWeb: includeWeb,
+    hasEnc: includeEnc,
+    encOrdersCount,
+    encOrdersList: includeEnc && Array.isArray(enc.orders) ? enc.orders : [],
+    // Entregas pendientes en total (para el numero de la pestaña «Por entregar»): aparcados sin cobrar + pedidos web + encargos.
+    deliveriesTotal: scopedList.length + webOrdersCount + encOrdersCount,
     webOrdersCount,
     webOrdersList: includeWeb && Array.isArray(web.orders) ? web.orders : [],
     webDoneList: includeWeb && Array.isArray(web.done) ? web.done : [],
@@ -23673,6 +23703,7 @@ function buildParkedSummaryHtml(stats, mode = "pending") {
   const normalizedMode = String(mode || "pending")
     .trim()
     .toLowerCase();
+  const isToDeliver = normalizedMode === "todeliver";
   const ticketsLabel =
     normalizedMode === "paid"
       ? "Tickets cobrados"
@@ -23680,7 +23711,9 @@ function buildParkedSummaryHtml(stats, mode = "pending") {
         ? "Tickets totales"
         : normalizedMode === "web"
           ? "Pedidos web de hoy"
-          : "Tickets sin cobrar";
+          : isToDeliver
+            ? "Aparcados sin cobrar"
+            : "Tickets sin cobrar";
   const amountLabel =
     normalizedMode === "paid"
       ? "Importe total cobrado"
@@ -23696,7 +23729,9 @@ function buildParkedSummaryHtml(stats, mode = "pending") {
         ? "Productos"
         : normalizedMode === "web"
           ? "Productos de los pedidos web"
-          : "Productos aparcados";
+          : isToDeliver
+            ? "Productos por entregar"
+            : "Productos aparcados";
   const emptyLabel =
     normalizedMode === "paid"
       ? "No hay productos cobrados en esta vista."
@@ -23704,7 +23739,9 @@ function buildParkedSummaryHtml(stats, mode = "pending") {
         ? "No hay productos en esta vista."
         : normalizedMode === "web"
           ? "No hay pedidos web para hoy."
-          : "No hay productos aparcados en esta vista.";
+          : isToDeliver
+            ? "No hay nada pendiente de entregar."
+            : "No hay productos aparcados en esta vista.";
 
   const fmtQty = (value) => {
     const n = Number(value || 0);
@@ -23721,9 +23758,18 @@ function buildParkedSummaryHtml(stats, mode = "pending") {
       <div class="parked-summary-product-row">
         <span class="parked-summary-product-name">${escapeHtmlForModal(p?.name || "Producto")}</span>
         <strong class="parked-summary-product-qty">x ${escapeHtmlForModal(fmtQty(p?.qty))}${
-          stats.hasWeb && normalizedMode !== "web"
-            ? ` <span class="parked-summary-product-split">TPV ${escapeHtmlForModal(fmtQty(p?.tpv))} · Web ${escapeHtmlForModal(fmtQty(p?.web))}</span>`
-            : ""
+          isToDeliver
+            ? ` <span class="parked-summary-product-split">${[
+                `TPV ${fmtQty(p?.tpv)}`,
+                stats.hasWeb ? `Web ${fmtQty(p?.web)}` : "",
+                stats.hasEnc ? `Encargos ${fmtQty(p?.enc)}` : "",
+              ]
+                .filter(Boolean)
+                .map(escapeHtmlForModal)
+                .join(" · ")}</span>`
+            : stats.hasWeb && normalizedMode !== "web"
+              ? ` <span class="parked-summary-product-split">TPV ${escapeHtmlForModal(fmtQty(p?.tpv))} · Web ${escapeHtmlForModal(fmtQty(p?.web))}</span>`
+              : ""
         }</strong>
       </div>
     `,
@@ -23733,12 +23779,14 @@ function buildParkedSummaryHtml(stats, mode = "pending") {
   return `
     <div class="parked-summary-wrap">
       ${row(ticketsLabel, normalizedMode === "web" ? stats.webOrdersCount : stats.ticketsTotal)}
-      ${stats.hasWeb && normalizedMode !== "web" ? row("Pedidos web", stats.webOrdersCount) : ""}
-      ${row(amountLabel, formatParkedAuditAmount(stats.amountPending))}
+      ${stats.hasWeb && normalizedMode !== "web" ? row(isToDeliver ? "Pedidos web por entregar" : "Pedidos web", stats.webOrdersCount) : ""}
+      ${stats.hasEnc ? row("Encargos de hoy por recoger", stats.encOrdersCount) : ""}
+      ${isToDeliver ? "" : row(amountLabel, formatParkedAuditAmount(stats.amountPending))}
       ${row("Productos distintos", stats.productsDistinct)}
-      ${row("Líneas de producto", stats.linesTotal)}
+      ${isToDeliver ? "" : row("Líneas de producto", stats.linesTotal)}
       ${row("Unidades totales", Number(stats.unitsTotal).toFixed(2))}
       ${normalizedMode === "web" ? buildParkedSummaryWebOrdersHtml(stats) : ""}
+      ${stats.hasEnc ? buildParkedSummaryEncargosHtml(stats) : ""}
 
       <div class="parked-summary-products">
         <div class="parked-summary-products-title">${escapeHtmlForModal(productsLabel)}</div>
@@ -23753,30 +23801,63 @@ function buildParkedSummaryHtml(stats, mode = "pending") {
   `;
 }
 
+// Encargos de hoy por recoger, en la pestaña «Por entregar» del Resumen: solo para mirar (recoger/cobrar se hace en Encargos).
+function buildParkedSummaryEncargosHtml(stats) {
+  const W = window.TPV_SUMMARY_WEB;
+  const list = Array.isArray(stats.encOrdersList) ? stats.encOrdersList : [];
+  if (!list.length) return "";
+  const rows = list
+    .map((o) => {
+      const hora = String(o.pickupAt || "").slice(11, 16);
+      const label = String(o.orderLabel || "").trim();
+      const what = W.describeEncargoLines(o.lines, 4);
+      return `<div class="parked-summary-web-order" data-enc-order-row="${escapeHtmlForModal(String(o.id || o.code || ""))}">
+        <span class="parked-summary-web-order-main"><strong>${hora ? escapeHtmlForModal(hora) + " · " : ""}${escapeHtmlForModal(String(o.customerName || "Encargo"))}</strong>${label ? ` <small>· Nº ${escapeHtmlForModal(label)}</small>` : ""}${what ? `<br><small>${escapeHtmlForModal(what)}</small>` : ""}</span>
+      </div>`;
+    })
+    .join("");
+  return `<div class="parked-summary-products">
+      <div class="parked-summary-products-title">Encargos de hoy por recoger</div>
+      <div class="parked-summary-products-list">${rows}</div>
+    </div>`;
+}
+
 // Resumen con pestañas Todos / Sin cobrar / Cobrados. Se usa cuando el resumen
 // se abre desde la pestaña "Todos", para que el cliente pueda separar de un
 // vistazo (antes salían todos mezclados y confundía). Desde "Sin cobrar" o
 // "Cobrados" se sigue mostrando solo ese modo (buildParkedSummaryHtml directo).
-function buildParkedSummaryTabsHtml(scoped, defaultMode = "all", web = null) {
+function buildParkedSummaryTabsHtml(scoped, defaultMode = "all", web = null, enc = null) {
   const modes = [
     { key: "all", label: "Todos" },
     { key: "pending", label: "Sin cobrar" },
     { key: "paid", label: "Cobrados" },
   ];
   if (web && Array.isArray(web.products)) modes.push({ key: "web", label: "Web" });
-  const def = modes.some((m) => m.key === defaultMode) ? defaultMode : "all";
+  // «Por entregar»: lo unico que cuenta para preparar (respuesta del jefe, 16-dic-2026). Solo sale si hay pedidos web o encargos de hoy; pasa a ser
+  // la pestaña con la que se abre el Resumen desde «Todos».
+  const hasToDeliver = !!((web && Array.isArray(web.products)) || (enc && Array.isArray(enc.products)));
+  if (hasToDeliver) modes.unshift({ key: "todeliver", label: "Por entregar" });
+  // defaultMode "auto" = el de siempre ("Todos") o, si hay pedidos web / encargos, «Por entregar»; cualquier otro valor es una pestaña pedida a proposito.
+  const def =
+    defaultMode === "auto"
+      ? hasToDeliver
+        ? "todeliver"
+        : "all"
+      : modes.some((m) => m.key === defaultMode)
+        ? defaultMode
+        : "all";
 
   const tabsHtml = modes
     .map((m) => {
-      const stats = buildParkedSummaryStats(scoped, m.key, web);
+      const stats = buildParkedSummaryStats(scoped, m.key, web, enc);
       const active = m.key === def;
-      return `<button type="button" class="parked-summary-tab${active ? " is-active" : ""}" data-summary-tab="${m.key}" aria-selected="${active ? "true" : "false"}">${escapeHtmlForModal(m.label)} (${m.key === "web" ? stats.webOrdersCount : stats.ticketsTotal})</button>`;
+      return `<button type="button" class="parked-summary-tab${active ? " is-active" : ""}" data-summary-tab="${m.key}" aria-selected="${active ? "true" : "false"}">${escapeHtmlForModal(m.label)} (${m.key === "web" ? stats.webOrdersCount : m.key === "todeliver" ? stats.deliveriesTotal : stats.ticketsTotal})</button>`;
     })
     .join("");
 
   const sectionsHtml = modes
     .map((m) => {
-      const stats = buildParkedSummaryStats(scoped, m.key, web);
+      const stats = buildParkedSummaryStats(scoped, m.key, web, enc);
       const active = m.key === def;
       return `<div class="parked-summary-section" data-summary-section="${m.key}" style="display:${active ? "block" : "none"};">${buildParkedSummaryHtml(stats, m.key)}</div>`;
     })
@@ -23819,7 +23900,7 @@ function bindParkedSummaryTabs(ctx = null) {
     }
     const activeKey = wrap.querySelector("[data-summary-tab].is-active")?.getAttribute("data-summary-tab") || "web";
     const tmp = document.createElement("div");
-    tmp.innerHTML = buildParkedSummaryTabsHtml(ctx.scoped, activeKey, ctx.web);
+    tmp.innerHTML = buildParkedSummaryTabsHtml(ctx.scoped, activeKey, ctx.web, ctx.enc);
     const fresh = tmp.querySelector("[data-parked-summary-tabs]");
     if (fresh) wrap.innerHTML = fresh.innerHTML;
     if (typeof refreshWebOrdersForParkedList === "function") void refreshWebOrdersForParkedList();
@@ -24005,6 +24086,17 @@ async function fetchTodayWebOrdersForSummary(opts = {}) {
   } finally {
     clearTimeout(timer);
   }
+}
+
+// Encargos de HOY por recoger para el Resumen (respuesta del jefe, 16-dic-2026). Solo con la funcion activa (mismos clientes que los pedidos web) y con
+// Encargos encendido. -> { orders, products } o null si no hay ninguno hoy.
+async function fetchTodayEncargosForSummary() {
+  const W = window.TPV_SUMMARY_WEB;
+  const E = window.TPV_ENCARGOS;
+  if (!W || !E?.fetchPendingForDay || !E.isEnabled?.()) return null;
+  const orders = await E.fetchPendingForDay();
+  if (!orders.length) return null;
+  return { orders, products: W.productsOfEncargos(orders) };
 }
 
 // --- Lista de aparcados: una fila por pedido web de hoy (junto a los aparcados) con «Entregado» e imprimir (15-dic-2026).
@@ -25219,6 +25311,7 @@ function ensureParkedToolbar() {
     const useTabs = summaryMode === "all";
     // Pedidos web de hoy (solo clientes con la funcion; no cuentan en «Sin cobrar»). Si no se pueden leer, el Resumen sale igual, sin ellos.
     let web = null;
+    let enc = null;
     if (summaryMode !== "pending" && window.TPV_SUMMARY_WEB?.isEnabledForSlug(getCurrentSlugForReservations())) {
       parkedSummaryBtn.dataset.loading = "1";
       parkedSummaryBtn.disabled = true;
@@ -25229,6 +25322,15 @@ function ensureParkedToolbar() {
         try {
           reportClientEvent("other", "resumen-web-error", "No se pudieron leer los pedidos web del Resumen", String(e?.message || e).slice(0, 150), "warn");
         } catch {}
+      }
+      // Encargos de hoy por recoger (cuentan en «Por entregar»). Si no se pueden leer, el Resumen sale igual, sin ellos.
+      try {
+        enc = await fetchTodayEncargosForSummary();
+      } catch (e) {
+        toast("No se pudieron leer los encargos de hoy: el Resumen sale sin ellos.", "warn", "Resumen");
+        try {
+          reportClientEvent("other", "resumen-encargos-error", "No se pudieron leer los encargos del Resumen", String(e?.message || e).slice(0, 150), "warn");
+        } catch {}
       } finally {
         parkedSummaryBtn.disabled = false;
         delete parkedSummaryBtn.dataset.loading;
@@ -25237,7 +25339,7 @@ function ensureParkedToolbar() {
     // Sin ningun pedido web hoy (ni por entregar ni entregado) el Resumen sale como el de siempre: sin pestaña Web ni «TPV · Web».
     if (web && !(Array.isArray(web.orders) && web.orders.length) && !(Array.isArray(web.done) && web.done.length)) web = null;
     const html = useTabs
-      ? buildParkedSummaryTabsHtml(scoped, parkedViewState.filter === "web" ? "web" : "all", web)
+      ? buildParkedSummaryTabsHtml(scoped, parkedViewState.filter === "web" ? "web" : "auto", web, enc)
       : buildParkedSummaryHtml(
           buildParkedSummaryStats(scoped, summaryMode, web),
           summaryMode,
@@ -25253,7 +25355,7 @@ function ensureParkedToolbar() {
       dialogClassName: "parked-summary-dialog",
     });
 
-    if (useTabs) bindParkedSummaryTabs({ scoped, web });
+    if (useTabs) bindParkedSummaryTabs({ scoped, web, enc });
 
     await modalPromise;
   });

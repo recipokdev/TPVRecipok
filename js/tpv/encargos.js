@@ -3065,6 +3065,90 @@
   }
   const printTodayList = () => printOrdersList("today");
 
+  // ------------------------------------------------------------------ resumen por dia
+
+  // «Resumen por dia» (respuesta del jefe, 16-dic-2026): cuanto hay que preparar cada dia con los encargos PENDIENTES (vencidos, hoy y proximos dias),
+  // para planificar («¿cuantos pollos hago para el 24?»). Es de TODA la tienda (scope=reserva): sirve para preparar, no solo para lo que se entrega aqui.
+  async function loadDaySummary() {
+    const W = window.TPV_SUMMARY_WEB;
+    if (!W?.productsOfEncargos) throw new Error("Falta el modulo del Resumen");
+    const r = await call("list-customer-orders", { query: { status: "pendiente", withLines: "1", limit: "500", scope: "reserva" } });
+    if (!r.ok) throw new Error("No se pudieron leer los encargos");
+    const rows = Array.isArray(r.json?.data) ? r.json.data : [];
+    const byDay = new Map();
+    for (const o of rows) {
+      const day = String(o?.pickupAt || "").slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) continue;
+      if (!byDay.has(day)) byDay.set(day, []);
+      byDay.get(day).push(o);
+    }
+    const today = dateKey(new Date());
+    const days = Array.from(byDay.keys())
+      .sort()
+      .map((day) => {
+        const orders = byDay.get(day).sort((a, b) => String(a.pickupAt).localeCompare(String(b.pickupAt)));
+        const products = W.productsOfEncargos(orders).sort((a, b) => b.qty - a.qty || String(a.name).localeCompare(String(b.name), "es"));
+        return { day, late: day < today, orders, products };
+      });
+    return { today, days };
+  }
+
+  function daySummaryTitle(d, today) {
+    const base = dayLabelLong(d.day);
+    const tomorrow = dateKey(new Date(Date.now() + 86400000));
+    const tag = d.late ? "Vencido · " : d.day === today ? "Hoy · " : d.day === tomorrow ? "Mañana · " : "";
+    return `${tag}${base}`;
+  }
+
+  async function openDaySummary() {
+    if (!isEnabled()) return;
+    let data;
+    try {
+      data = await loadDaySummary();
+    } catch {
+      return toast("No se pudo cargar el resumen por día.", "warn", "Encargos");
+    }
+    if (!data.days.length) return toast("No hay encargos pendientes.", "info", "Encargos");
+    const esc = escapeHtml;
+    const q = (n) => (Number.isInteger(n) ? String(n) : String(Math.round(n * 100) / 100).replace(".", ","));
+    const body = data.days
+      .map((d) => {
+        const rows = d.products
+          .map((p) => `<div class="parked-summary-product-row"><span class="parked-summary-product-name">${esc(p.name)}</span><strong class="parked-summary-product-qty">x ${esc(q(p.qty))}</strong></div>`)
+          .join("");
+        const n = d.orders.length;
+        return `<div class="parked-summary-products">
+          <div class="parked-summary-products-title">${esc(daySummaryTitle(d, data.today))} · ${n} encargo${n === 1 ? "" : "s"}</div>
+          <div class="parked-summary-products-list">${rows || '<div class="parked-summary-empty">Sin productos.</div>'}</div>
+        </div>`;
+      })
+      .join("");
+    const ok = await confirmModal("Resumen de encargos por día", `<div class="parked-summary-wrap">${body}</div>`, {
+      isHtml: true,
+      textClassName: "parked-summary-text",
+      dialogClassName: "parked-summary-dialog",
+      okButtonText: "🖨 Imprimir",
+    });
+    if (ok) await printDaySummary(data);
+  }
+
+  async function printDaySummary(data) {
+    const esc = escapeHtml;
+    const q = (n) => (Number.isInteger(n) ? String(n) : String(Math.round(n * 100) / 100).replace(".", ","));
+    const body = data.days
+      .map((d) => {
+        const n = d.orders.length;
+        return (
+          `<div class="sep"></div><div class="b" style="font-size:14px">${esc(daySummaryTitle(d, data.today).toUpperCase())}</div>` +
+          `<div class="s">${n} encargo${n === 1 ? "" : "s"}</div>` +
+          d.products.map((p) => `<div>${esc(q(p.qty))} x ${esc(p.name)}</div>`).join("")
+        );
+      })
+      .join("");
+    const html = ticketShell(`<div class="c b" style="font-size:16px">ENCARGOS POR DÍA</div><div class="c s">${esc(formatDateTimeEs(Date.now()))}</div>` + body);
+    await printHtml(html);
+  }
+
   // ------------------------------------------------------------------ tiempo real
 
   let realtimeTimer = null;
@@ -3151,6 +3235,7 @@
     printItem("encListPrintBtn", "today");
     printItem("encListPrintTomorrowBtn", "tomorrow");
     printItem("encListPrintRangeBtn", "range");
+    $("encListDaySummaryBtn")?.addEventListener("click", () => { openDaySummary().catch(() => {}); });
     // Filtro por dias de recogida: un boton con un cuadrito (un dia; «+ Hasta otro dia» enseña la segunda fecha). Sin «Hasta», solo cuenta el dia de inicio.
     const setRange = (from, to) => { list.from = from; list.to = to; list.groupOpenF = {}; if (!to && !from) list.toOpen = false; loadList().catch(() => {}); };
     $("encListDateBtn")?.addEventListener("click", (e) => {
@@ -4593,6 +4678,19 @@
       .catch(() => {});
   }
 
+  // Encargos PENDIENTES de la tienda con recogida el dia `day` (AAAA-MM-DD; hoy si no se dice), con sus lineas completas. Los lee el Resumen de
+  // aparcados (respuesta del jefe, 16-dic-2026: los encargos de hoy cuentan en el Resumen). Es de TODA la tienda (scope=reserva), no solo lo que se
+  // entrega en este terminal, porque el Resumen sirve para saber cuanto preparar. Sin Encargos activado devuelve []; si el servidor no responde, lanza.
+  async function fetchPendingForDay(day) {
+    if (!isEnabled()) return [];
+    const key = String(day || "").trim() || dateKey(new Date());
+    const r = await call("list-customer-orders", { query: { status: "pendiente", from: key, to: key, withLines: "1", limit: "500", scope: "reserva" } });
+    if (!r.ok) throw new Error("No se pudieron leer los encargos");
+    return (Array.isArray(r.json?.data) ? r.json.data : [])
+      .filter((o) => String(o?.pickupAt || "").slice(0, 10) === key)
+      .sort((a, b) => String(a.pickupAt).localeCompare(String(b.pickupAt)));
+  }
+
   window.TPV_ENCARGOS = {
     init,
     isEnabled,
@@ -4608,9 +4706,12 @@
     postWithRetry,
     openWizard,
     openList,
+    openDaySummary,
+    loadDaySummary,
     openDetail,
     openAdvanceDialog,
     getReservedQty,
+    fetchPendingForDay,
     buildReceiptEmailHtml,
     maybeShowTodayPrompt,
     startEdit,

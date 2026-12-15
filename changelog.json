@@ -7,7 +7,9 @@
       "title": "",
       "changes": [
         "NUEVO: Los pedidos que llegan de la web del cliente se ven ahora en la lista de aparcados (en un botón «Web» aparte, con su contador, que solo aparece si hay pedidos web y se destaca mientras quede alguno por entregar; dentro: «Todos web», «Por entregar» y «Entregados»; «Todos», «Sin cobrar» y «Cobrados» no cambian), con el botón «Entregado» y el de imprimir. Al marcarlos como entregados salen de la lista y del Resumen (pestaña «Web», que tiene los mismos botones). Se pueden desmarcar si se pulsó sin querer, y la marca la ven todos los TPV y se guarda aparte, sin tocar la factura.",
-        "MEJORA: Modo noche revisado en todas las ventanas: Encargos (lista, detalle, nuevo encargo, notas y botones), Caja (contadores y botones), teclados numerico y de letras, botones de Cancelar/Salir/Entendido de los avisos, botones redondos del buscador, Recargar de Tickets y panel de Mesas ya no se ven blancos sobre fondo oscuro."
+        "MEJORA: Modo noche revisado en todas las ventanas: Encargos (lista, detalle, nuevo encargo, notas y botones), Caja (contadores y botones), teclados numerico y de letras, botones de Cancelar/Salir/Entendido de los avisos, botones redondos del buscador, Recargar de Tickets y panel de Mesas ya no se ven blancos sobre fondo oscuro.",
+        "NUEVO: En Encargos hay un botón «Resumen por día»: dice cuántos productos hay que preparar cada día con los encargos pendientes (vencidos, hoy y los próximos días), sumados por producto, y se puede imprimir.",
+        "NUEVO: En el Resumen de aparcados (en los clientes con pedidos web) hay una pestaña «Por entregar», que es la que se abre por defecto: cuenta solo lo que falta por entregar (aparcados sin cobrar, pedidos web sin entregar y encargos que se recogen hoy) con el desglose «TPV · Web · Encargos» de cada producto y la lista de los encargos de hoy."
       ]
     },
     {
