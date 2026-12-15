@@ -23770,7 +23770,7 @@ function buildParkedSummaryTabsHtml(scoped, defaultMode = "all", web = null) {
     .map((m) => {
       const stats = buildParkedSummaryStats(scoped, m.key, web);
       const active = m.key === def;
-      return `<button type="button" class="parked-summary-tab${active ? " is-active" : ""}" data-summary-tab="${m.key}" aria-selected="${active ? "true" : "false"}">${escapeHtmlForModal(m.label)} (${m.key === "web" ? stats.webOrdersCount : stats.ticketsTotal + (stats.hasWeb ? stats.webOrdersCount : 0)})</button>`;
+      return `<button type="button" class="parked-summary-tab${active ? " is-active" : ""}" data-summary-tab="${m.key}" aria-selected="${active ? "true" : "false"}">${escapeHtmlForModal(m.label)} (${m.key === "web" ? stats.webOrdersCount : stats.ticketsTotal})</button>`;
     })
     .join("");
 
@@ -23850,7 +23850,7 @@ const WEB_ORDERS_FS_TTL_MS = 45000;
 let __webOrdersFsCache = { at: 0, orders: null };
 let __webOrdersFsInFlight = null;
 let __webOrdersState = null; // ultimo { pending, done } calculado, para pintar la lista sin esperar a la red
-let __webOrdersShowDone = false; // la lista de aparcados enseña tambien los entregados (para poder desmarcar)
+let __webOrdersSubView = "pending"; // vista «Web» de la lista de aparcados: "pending" (por entregar), "done" (entregados) o "all"
 
 function isWebOrdersFeatureOn() {
   try {
@@ -24064,12 +24064,12 @@ function buildWebOrderCard(o, isDone, rerender) {
   return div;
 }
 
-// Pinta los pedidos web en la lista y devuelve cuantas filas ha puesto. Un pedido web ya esta PAGADO (en la web): sale en «Todos», «Cobrados» y su boton «Web»,
-// nunca en «Sin cobrar» (asi Todos = Sin cobrar + Cobrados). Fuera de las mesas. Los ya entregados salen del conteo y se ven en un desplegable.
+// Pinta la vista «Web» de la lista de aparcados (solo ahi: «Todos», «Sin cobrar» y «Cobrados» son solo aparcados) y devuelve cuantas filas ha puesto.
+// Un pedido web ya esta PAGADO en la web; lo unico que importa es si esta por entregar o entregado, asi que tiene sus propias subvistas.
 function renderParkedWebOrdersSection(listEl, term) {
+  if (parkedViewState.filter !== "web") return 0;
   if (!isWebOrdersFeatureOn() || !__webOrdersState) return 0;
   if (String(parkedViewState.tableUid || "").trim()) return 0;
-  if (parkedViewState.filter === "pending") return 0; // «Sin cobrar» son solo aparcados: un pedido web ya esta pagado
   const W = window.TPV_SUMMARY_WEB;
   const matches = (o) => {
     if (!term) return true;
@@ -24078,41 +24078,54 @@ function renderParkedWebOrdersSection(listEl, term) {
   };
   const pending = __webOrdersState.pending.filter(matches);
   const done = __webOrdersState.done.filter(matches);
-  if (!pending.length && !done.length) return 0;
   const rerender = () => renderParkedTicketsModal();
+
+  const bar = document.createElement("div");
+  bar.className = "parked-web-subtabs";
+  [
+    { key: "pending", label: `Por entregar (${pending.length})` },
+    { key: "done", label: `Entregados (${done.length})` },
+    { key: "all", label: `Todos (${pending.length + done.length})` },
+  ].forEach((t) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = `cart-btn tickets-tab-btn parked-web-subtab${__webOrdersSubView === t.key ? " is-active" : ""}`;
+    b.dataset.webSub = t.key;
+    b.textContent = t.label;
+    b.onclick = () => {
+      __webOrdersSubView = t.key;
+      rerender();
+    };
+    bar.appendChild(b);
+  });
+  listEl.appendChild(bar);
+
+  const showPending = __webOrdersSubView !== "done";
+  const showDone = __webOrdersSubView !== "pending";
   let count = 0;
-  if (!pending.length && done.length && parkedViewState.filter === "web") {
-    const none = document.createElement("div");
-    none.className = "parked-ticket-empty";
-    none.textContent = "No queda ningún pedido web por entregar.";
-    listEl.appendChild(none);
-  }
-  if (pending.length) {
-    const hdr = document.createElement("div");
-    hdr.className = "parked-group-room";
-    hdr.textContent = `Pedidos web de hoy (${pending.length})`;
-    listEl.appendChild(hdr);
+  if (showPending) {
     pending.forEach((o) => {
       listEl.appendChild(buildWebOrderCard(o, false, rerender));
       count += 1;
     });
   }
-  if (done.length) {
-    const toggle = document.createElement("button");
-    toggle.type = "button";
-    toggle.className = "parked-web-done-toggle";
-    toggle.textContent = `${__webOrdersShowDone ? "▾" : "▸"} Pedidos web entregados (${done.length})`;
-    toggle.onclick = () => {
-      __webOrdersShowDone = !__webOrdersShowDone;
-      rerender();
-    };
-    listEl.appendChild(toggle);
-    if (__webOrdersShowDone) {
-      done.forEach((o) => {
-        listEl.appendChild(buildWebOrderCard(o, true, rerender));
-        count += 1;
-      });
-    }
+  if (showDone) {
+    done.forEach((o) => {
+      listEl.appendChild(buildWebOrderCard(o, true, rerender));
+      count += 1;
+    });
+  }
+  if (!count) {
+    const none = document.createElement("div");
+    none.className = "parked-ticket-empty";
+    none.textContent = term
+      ? "No hay pedidos web para esa busqueda."
+      : __webOrdersSubView === "done"
+        ? "Todavia no se ha entregado ningun pedido web hoy."
+        : __webOrdersSubView === "pending"
+          ? "No queda ningún pedido web por entregar."
+          : "No hay pedidos web hoy.";
+    listEl.appendChild(none);
   }
   return Math.max(count, 1);
 }
@@ -24492,13 +24505,13 @@ function syncParkedToolbarUI() {
   const docTypeFiltered = source.filter((t) => !isPedidoTpvTicket(t));
   const isPendingByTicketType = (t) => !t?.paid;
 
-  // Pedidos web por entregar (Asador): cuentan en «Todos» y en su propio boton «Web»; «Sin cobrar» y «Cobrados» son solo aparcados.
+  // Pedidos web por entregar (Asador): solo en su propio boton «Web»; «Todos», «Sin cobrar» y «Cobrados» son solo aparcados.
   const webOn = isWebOrdersFeatureOn() && !mesaScoped;
   const webPendingCount = webOn && __webOrdersState ? __webOrdersState.pending.length : 0;
   // El boton «Web» solo sale si hoy hay algun pedido web (por entregar o ya entregado): sin ninguno, la lista queda como la de siempre.
   const webHasAny = webOn && !!__webOrdersState && __webOrdersState.pending.length + __webOrdersState.done.length > 0;
   if (!webHasAny && parkedViewState.filter === "web") parkedViewState.filter = "all";
-  const allCount = docTypeFiltered.length + webPendingCount; // los pedidos web (pagados en la web) cuentan en «Todos» y en «Cobrados»
+  const allCount = docTypeFiltered.length;
   const pendingList = docTypeFiltered.filter((t) => isPendingByTicketType(t));
   const paidList = docTypeFiltered.filter((t) => !isPendingByTicketType(t));
   const pendingCount = pendingList.length;
@@ -24531,13 +24544,15 @@ function syncParkedToolbarUI() {
   }
 
   if (parkedFilterPaid) {
-    parkedFilterPaid.textContent = `Cobrados (${paidCount + webPendingCount})`;
+    parkedFilterPaid.textContent = `Cobrados (${paidCount})`;
   }
 
   if (parkedFilterWeb) {
     parkedFilterWeb.classList.toggle("hidden", !webHasAny);
     parkedFilterWeb.classList.toggle("is-active", parkedViewState.filter === "web");
     parkedFilterWeb.textContent = `Web (${webPendingCount})`;
+    // Mientras quede algun pedido por entregar el boton se destaca (para que no se olvide aunque se este en otra vista).
+    parkedFilterWeb.classList.toggle("has-pending", webPendingCount > 0);
   }
 
   if (parkedFilterTabs) {
@@ -24654,9 +24669,8 @@ function syncParkedToolbarUI() {
   const allOlderCount = Math.max(0, docTypeFiltered.length - allTodayCount);
   const hasOlderByCurrentFilter =
     parkedViewState.filter === "all" ? allOlderCount > 0 : hasOlderPending;
-  // Los pedidos web por entregar son siempre de hoy: en «Todos» suman al «Hoy».
   const scopeTodayCount =
-    parkedViewState.filter === "all" ? allTodayCount + webPendingCount : pendingTodayCount;
+    parkedViewState.filter === "all" ? allTodayCount : pendingTodayCount;
   const scopeOlderCount =
     parkedViewState.filter === "all" ? allOlderCount : pendingOlderCount;
 
@@ -25152,6 +25166,7 @@ function ensureParkedToolbar() {
 
   document.getElementById("parkedFilterWeb")?.addEventListener("click", () => {
     parkedViewState.filter = "web";
+    __webOrdersSubView = "pending";
     syncParkedToolbarUI();
     renderParkedTicketsModal();
   });

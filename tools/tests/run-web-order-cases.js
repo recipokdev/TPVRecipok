@@ -93,7 +93,8 @@ const server = https.createServer({ key: fs.readFileSync(path.join(FIX, "mock-ap
     const LIST = "#parkedTicketsOverlay .parked-modal, #parkedTicketsOverlay > div";
     const observe = () => win.evaluate(() => ({
       botones: Array.from(document.querySelectorAll("#parkedFilterTabs button")).filter((b) => !b.classList.contains("hidden")).map((b) => b.textContent.trim().replace(/\s+/g, " ") + (b.classList.contains("is-active") ? " *" : "")),
-      cabeceras: Array.from(document.querySelectorAll("#parkedTicketsList .parked-group-room, #parkedTicketsList .parked-web-done-toggle")).map((h) => h.textContent.trim()),
+      subvistas: Array.from(document.querySelectorAll("#parkedTicketsList .parked-web-subtab")).map((b) => b.textContent.trim() + (b.classList.contains("is-active") ? " *" : "")),
+      webDestacado: document.getElementById("parkedFilterWeb")?.classList.contains("has-pending") || false,
       filasWeb: Array.from(document.querySelectorAll("#parkedTicketsList .parked-web-order")).map((d) => ({
         pedido: (d.querySelector(".pt-title")?.textContent || "").replace(/\s+/g, " ").trim(),
         boton: d.querySelector(".parked-web-deliver-btn")?.textContent.trim(),
@@ -123,14 +124,16 @@ const server = https.createServer({ key: fs.readFileSync(path.join(FIX, "mock-ap
 
     // Cada caso: pedidos web que sirve FacturaScripts (ids), cuales estan ya entregados, aparcados, vista, tienda y si se mira el Resumen.
     const CASES = [
-      { n: 1, nombre: "Sin pedidos web hoy (Asador, dia tranquilo): la lista queda como la de siempre, sin boton Web", web: [], done: [], parked: PARKED_MIX, view: "all", resumen: true },
-      { n: 2, nombre: "Solo pedidos web por entregar y ningun aparcado", web: [101, 102, 103], done: [], parked: [], view: "all", resumen: true },
-      { n: 3, nombre: "Mezcla en «Todos»: 2 aparcados sin cobrar, 1 cobrado, 2 web por entregar y 1 web entregado (desplegable abierto)", web: [101, 102, 103], done: [101], parked: PARKED_MIX, view: "all", openDone: true, resumen: true },
-      { n: 4, nombre: "Vista «Sin cobrar» con pedidos web hoy: solo aparcados sin cobrar (un pedido web ya esta pagado); el boton Web (2) avisa", web: [101, 102, 103], done: [101], parked: PARKED_MIX, view: "pending" },
-      { n: 5, nombre: "Vista «Cobrados»: aparcados cobrados + pedidos web por entregar (ya pagados en la web); los entregados en el desplegable", web: [101, 102, 103], done: [101], parked: PARKED_MIX, view: "paid" },
-      { n: 6, nombre: "Vista «Web»: solo pedidos web (por entregar arriba, entregados en el desplegable)", web: [101, 102, 103], done: [101], parked: PARKED_MIX, view: "web", openDone: true, resumen: true },
-      { n: 7, nombre: "Todos los pedidos web ya entregados: el boton queda «Web (0)» y la vista Web avisa de que no queda ninguno por entregar", web: [101, 102], done: [101, 102], parked: PARKED_MIX, view: "web" },
-      { n: 8, nombre: "Otra tienda (sin la funcion de pedidos web): ni boton ni filas ni cambios en los contadores", web: [101, 102, 103], done: [], parked: PARKED_MIX, view: "all", slug: "otra_tienda", resumen: true },
+      { n: 1, nombre: "Sin pedidos web hoy (Asador, dia tranquilo): la lista queda como la de siempre, sin boton Web ni pestaña Web en el Resumen", web: [], done: [], parked: PARKED_MIX, view: "all", resumen: true },
+      { n: 2, nombre: "Hay pedidos web pero ningun aparcado: «Todos» vacio, el boton Web (3) destacado avisa", web: [101, 102, 103], done: [], parked: [], view: "all" },
+      { n: 3, nombre: "Mezcla en «Todos»: solo aparcados (3); el boton Web (2) destacado avisa de los pedidos por entregar", web: [101, 102, 103], done: [101], parked: PARKED_MIX, view: "all", resumen: true },
+      { n: 4, nombre: "«Sin cobrar» con pedidos web hoy: igual que siempre", web: [101, 102, 103], done: [101], parked: PARKED_MIX, view: "pending" },
+      { n: 5, nombre: "«Cobrados» con pedidos web hoy: igual que siempre", web: [101, 102, 103], done: [101], parked: PARKED_MIX, view: "paid" },
+      { n: 6, nombre: "Vista «Web» · subvista «Por entregar» (la que se abre por defecto)", web: [101, 102, 103], done: [101], parked: PARKED_MIX, view: "web", sub: "pending", resumen: true },
+      { n: 7, nombre: "Vista «Web» · subvista «Entregados» (con «Desmarcar»)", web: [101, 102, 103], done: [101], parked: PARKED_MIX, view: "web", sub: "done" },
+      { n: 8, nombre: "Vista «Web» · subvista «Todos» (por entregar y entregados juntos)", web: [101, 102, 103], done: [101], parked: PARKED_MIX, view: "web", sub: "all" },
+      { n: 9, nombre: "Todos los pedidos web ya entregados: el boton queda «Web (0)» sin destacar y «Por entregar» avisa de que no queda ninguno", web: [101, 102], done: [101, 102], parked: PARKED_MIX, view: "web", sub: "pending" },
+      { n: 10, nombre: "Otra tienda (sin la funcion de pedidos web): ni boton ni filas ni cambios en los contadores", web: [101, 102, 103], done: [], parked: PARKED_MIX, view: "all", slug: "otra_tienda", resumen: true },
     ];
     for (const c of CASES) {
       ACTIVE.clear(); c.web.forEach((id) => ACTIVE.add(id));
@@ -143,16 +146,16 @@ const server = https.createServer({ key: fs.readFileSync(path.join(FIX, "mock-ap
         try { document.querySelectorAll(".parked-summary-dialog").forEach((d) => d.remove()); closeParkedModal(); } catch {}
       }, { slug: c.slug || "demo", parked: c.parked, done: c.done });
       await sleep(300);
-      await win.evaluate(async ({ view, openDone }) => {
+      await win.evaluate(async ({ view, sub }) => {
         TPV_STATE.offline = false;
-        __webOrdersShowDone = !!openDone;
+        __webOrdersSubView = sub || "pending";
         parkedViewState.filter = view === "web" ? "all" : view;
         openParkedModal();
         await refreshWebOrdersForParkedList({ force: true });
         parkedViewState.filter = view;
         syncParkedToolbarUI();
         renderParkedTicketsModal();
-      }, { view: c.view, openDone: c.openDone });
+      }, { view: c.view, sub: c.sub });
       await sleep(900);
       const obs = await observe();
       await shotModal(`caso-${c.n}-lista.png`, LIST);
@@ -161,7 +164,7 @@ const server = https.createServer({ key: fs.readFileSync(path.join(FIX, "mock-ap
         entry.resumen = await observeSummary();
         await sleep(300);
         await shotModal(`caso-${c.n}-resumen.png`, ".parked-summary-dialog");
-        if (c.n === 3 || c.n === 6) {
+        if (c.n === 6) {
           await win.evaluate(() => document.querySelector('.parked-summary-dialog [data-summary-tab="web"]')?.click());
           await sleep(300);
           await shotModal(`caso-${c.n}-resumen-web.png`, ".parked-summary-dialog");

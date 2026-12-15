@@ -136,20 +136,21 @@ const server = https.createServer({ key: fs.readFileSync(path.join(FIX, "mock-ap
     await win.evaluate(() => { TPV_STATE.offline = false; openParkedModal(); parkedViewState.filter = "pending"; renderParkedTicketsModal(); });
     await waitFor(() => /Web \(2\)/.test(document.getElementById("parkedFilterWeb")?.textContent || ""));
     const tabsTxt = () => win.evaluate(() => Array.from(document.querySelectorAll("#parkedFilterTabs button")).filter((b) => !b.classList.contains("hidden")).map((b) => b.textContent.trim().replace(/\s+/g, " ")));
+    const subTxt = () => win.evaluate(() => Array.from(document.querySelectorAll("#parkedTicketsList .parked-web-subtab")).map((b) => b.textContent.trim()));
     out.pendingView = await cards();
     out.tabsPending = await tabsTxt();
     await win.evaluate(() => { parkedViewState.filter = "paid"; renderParkedTicketsModal(); });
     out.paidView = await cards();
+    await win.evaluate(() => { parkedViewState.filter = "all"; renderParkedTicketsModal(); });
+    out.allView = await cards();
+    out.webBtnHighlight = await win.evaluate(() => document.getElementById("parkedFilterWeb").classList.contains("has-pending"));
     await win.evaluate(() => document.getElementById("parkedFilterWeb").click());
     await waitFor(() => document.querySelectorAll("#parkedTicketsList .parked-web-order").length >= 2);
     out.webView = await cards();
     out.tabsWeb = await tabsTxt();
     out.webViewActive = await win.evaluate(() => document.getElementById("parkedFilterWeb").classList.contains("is-active"));
     out.webViewTickets = await win.evaluate(() => document.querySelectorAll("#parkedTicketsList .parked-ticket-item:not(.parked-web-order)").length);
-    await win.evaluate(async () => { parkedViewState.filter = "all"; await refreshWebOrdersForParkedList({ force: true }); renderParkedTicketsModal(); });
-    await waitFor(() => document.querySelectorAll("#parkedTicketsList .parked-web-order").length >= 2);
-    out.allView = await cards();
-    out.header = await win.evaluate(() => Array.from(document.querySelectorAll("#parkedTicketsList .parked-group-room")).map((h) => h.textContent.trim()));
+    out.subs0 = await subTxt();
     if (SHOT) { await sleep(400); await win.screenshot({ path: SHOT }); }
 
     // --- Imprimir una fila
@@ -161,7 +162,7 @@ const server = https.createServer({ key: fs.readFileSync(path.join(FIX, "mock-ap
     await win.evaluate(() => document.querySelector('#parkedTicketsList [data-web-order="101"] .parked-web-deliver-btn').click());
     await waitFor(() => document.querySelectorAll("#parkedTicketsList .parked-web-order").length === 1);
     out.afterMark = await cards();
-    out.header2 = await win.evaluate(() => Array.from(document.querySelectorAll("#parkedTicketsList .parked-group-room, #parkedTicketsList .parked-web-done-toggle")).map((h) => h.textContent.trim()));
+    out.subs1 = await subTxt();
     out.post1 = await win.evaluate(() => window.__srv.posts[0]);
 
     // --- Resumen: lo entregado no cuenta
@@ -172,11 +173,14 @@ const server = https.createServer({ key: fs.readFileSync(path.join(FIX, "mock-ap
     });
 
     // --- Ver entregados y desmarcar
-    await win.evaluate(() => document.querySelector("#parkedTicketsList .parked-web-done-toggle").click());
+    await win.evaluate(() => document.querySelector('#parkedTicketsList [data-web-sub="done"]').click());
+    await waitFor(() => document.querySelectorAll("#parkedTicketsList .parked-web-order").length === 1);
+    out.onlyDone = await cards();
+    await win.evaluate(() => document.querySelector('#parkedTicketsList [data-web-sub="all"]').click());
     await waitFor(() => document.querySelectorAll("#parkedTicketsList .parked-web-order").length === 2);
     out.showDone = await cards();
     await win.evaluate(() => document.querySelector('#parkedTicketsList [data-web-order="101"] .parked-web-deliver-btn').click());
-    await waitFor(() => document.querySelectorAll("#parkedTicketsList .parked-web-done-toggle").length === 0);
+    await waitFor(() => /Entregados \(0\)/.test(document.querySelector('#parkedTicketsList [data-web-sub="done"]')?.textContent || ""));
     out.afterUnmark = await cards();
     out.post2 = await win.evaluate(() => window.__srv.posts[1]);
 
@@ -192,7 +196,7 @@ const server = https.createServer({ key: fs.readFileSync(path.join(FIX, "mock-ap
     await win.evaluate(() => refreshWebOrdersForParkedList());
     await waitFor(() => document.querySelectorAll("#parkedTicketsList .parked-web-order").length === 1);
     out.otherTpv = await cards();
-    out.otherToggle = await win.evaluate(() => Array.from(document.querySelectorAll("#parkedTicketsList .parked-web-done-toggle")).map((h) => h.textContent.trim()));
+    out.otherToggle = await subTxt();
     await win.evaluate(() => { window.__srv.items = []; });
 
     // --- Si el servidor no da la lista de entregados, se ven todos (ninguno escondido)
@@ -252,20 +256,20 @@ const server = https.createServer({ key: fs.readFileSync(path.join(FIX, "mock-ap
     try { server.close(); } catch {}
     const ids = (a) => (a || []).map((c) => c.id).join(",");
     check("La prueba del TPV terminó sin errores", !out.ERROR, out.ERROR || "");
-    check("D1 un pedido web esta PAGADO en la web: NO sale en «Sin cobrar» (0 filas), SI en «Cobrados» (2 filas) y el boton «Web (2)» lo avisa; «Todos (2)» = Sin cobrar (0) + Cobrados (2)", out.pendingView.length === 0 && ids(out.paidView).split(",").sort().join() === "101,102" && JSON.stringify(out.tabsPending) === JSON.stringify(["Todos (2)", "Sin cobrar (0)", "Cobrados (2)", "Web (2)"]), { p: out.pendingView.length, c: ids(out.paidView), t: out.tabsPending });
-    check("D1 el boton «Web» lleva SOLO los pedidos web (2 filas, ningun aparcado), queda marcado y sin el selector Hoy/Dias anteriores", ids(out.webView).split(",").sort().join() === "101,102" && out.webViewTickets === 0 && out.webViewActive === true, { w: ids(out.webView), t: out.webViewTickets, a: out.webViewActive });
-    const all = out.allView || [];
-    check("D1 en «Todos» salen los 2 pedidos web de hoy, cada uno con su cliente, lo que lleva, el importe y el boton «Entregado»", ids(all).split(",").sort().join() === "101,102" && all.every((c) => c.btn === "Entregado") && /Juan Pérez/.test((all.find((c) => c.id === "101") || {}).text || "") && /2 x Pollo asado, 1 x Patatas/.test((all.find((c) => c.id === "101") || {}).text || "") && !/Gastos/.test((all.find((c) => c.id === "101") || {}).text || "") && /Pedido web #1002/.test((all.find((c) => c.id === "102") || {}).text || ""), all);
-    check("D1 (todos) la cabecera dice «Pedidos web de hoy (2)»", (out.header || []).includes("Pedidos web de hoy (2)"), out.header);
+    check("D1 «Todos», «Sin cobrar» y «Cobrados» son solo aparcados: ninguna fila web en ellos y sus contadores no cuentan pedidos web; el boton «Web (2)» aparece aparte", out.pendingView.length === 0 && out.paidView.length === 0 && out.allView.length === 0 && JSON.stringify(out.tabsPending) === JSON.stringify(["Todos (0)", "Sin cobrar (0)", "Cobrados (0)", "Web (2)"]), { p: out.pendingView.length, c: out.paidView.length, a: out.allView.length, t: out.tabsPending });
+    check("D1 el boton «Web» se destaca (has-pending) mientras hay pedidos por entregar", out.webBtnHighlight === true, out.webBtnHighlight);
+    const all = out.webView || [];
+    check("D1 la vista «Web» lleva SOLO los pedidos web (ningun aparcado), queda marcada, y abre en «Por entregar (2) / Entregados (0) / Todos (2)»", ids(all).split(",").sort().join() === "101,102" && out.webViewTickets === 0 && out.webViewActive === true && JSON.stringify(out.subs0) === JSON.stringify(["Por entregar (2)", "Entregados (0)", "Todos (2)"]), { w: ids(all), t: out.webViewTickets, a: out.webViewActive, s: out.subs0 });
+    check("D1 en la vista «Web» cada pedido sale con su cliente, lo que lleva, el importe y el boton «Entregado»", all.every((c) => c.btn === "Entregado") && /Juan Pérez/.test((all.find((c) => c.id === "101") || {}).text || "") && /2 x Pollo asado, 1 x Patatas/.test((all.find((c) => c.id === "101") || {}).text || "") && !/Gastos/.test((all.find((c) => c.id === "101") || {}).text || "") && /Pagado · Por entregar/i.test((all.find((c) => c.id === "101") || {}).text || ""), all);
     check("D2 el boton de imprimir de una fila imprime ESA factura", JSON.stringify(out.printed) === "[101]", out.printed);
     check("D3 «Entregado» manda al servidor la factura, el nº de pedido, la tienda, el terminal y el usuario (y sin delivered=false)", out.post1 && out.post1.idfactura === 101 && out.post1.orderNum === "1001" && out.post1.delivered === true && out.post1.slug === "demo" && "terminalId" in out.post1 && "terminalName" in out.post1 && "user" in out.post1 && "codalmacen" in out.post1, out.post1);
-    check("D3 tras marcarlo el pedido sale de la lista (queda 1) y aparece «Pedidos web entregados (1)»", ids(out.afterMark) === "102" && (out.header2 || []).includes("Pedidos web de hoy (1)") && (out.header2 || []).some((h) => /Pedidos web entregados \(1\)/.test(h)), { after: out.afterMark, h: out.header2 });
+    check("D3 tras marcarlo el pedido sale de «Por entregar» (queda 1) y las subvistas pasan a «Por entregar (1) / Entregados (1) / Todos (2)»", ids(out.afterMark) === "102" && JSON.stringify(out.subs1) === JSON.stringify(["Por entregar (1)", "Entregados (1)", "Todos (2)"]), { after: out.afterMark, s: out.subs1 });
     const s1 = out.summary1 || {};
     check("D4 en el Resumen lo entregado ya no cuenta: 1 pedido web, 1 pollo y sin patatas; y viene en «done»", s1.orders === 1 && JSON.stringify(s1.products) === JSON.stringify([["Pollo asado", 1]]) && JSON.stringify(s1.done) === "[101]", s1);
-    check("D5 «Pedidos web entregados» muestra el entregado con «Desmarcar» y quien/cuando", ids(out.showDone).split(",").sort().join() === "101,102" && (out.showDone.find((c) => c.id === "101") || {}).btn === "Desmarcar" && (out.showDone.find((c) => c.id === "101") || {}).done === true && /Entregado a las/.test((out.showDone.find((c) => c.id === "101") || {}).text || ""), out.showDone);
-    check("D5 «Desmarcar» lo devuelve a pendientes (delivered=false al servidor) y desaparece el desplegable", ids(out.afterUnmark).split(",").sort().join() === "101,102" && (out.afterUnmark || []).every((c) => c.btn === "Entregado" && !c.done) && out.post2 && out.post2.delivered === false && out.post2.idfactura === 101, { a: out.afterUnmark, p: out.post2 });
+    check("D5 la subvista «Entregados» solo lleva el 101 y «Todos» los dos; el entregado muestra «Desmarcar» y quien/cuando", ids(out.onlyDone) === "101" && ids(out.showDone).split(",").sort().join() === "101,102" && (out.showDone.find((c) => c.id === "101") || {}).btn === "Desmarcar" && (out.showDone.find((c) => c.id === "101") || {}).done === true && /Entregado a las/.test((out.showDone.find((c) => c.id === "101") || {}).text || ""), { d: out.onlyDone, a: out.showDone });
+    check("D5 «Desmarcar» lo devuelve a pendientes (delivered=false al servidor) y «Entregados» vuelve a 0", ids(out.afterUnmark).split(",").sort().join() === "101,102" && (out.afterUnmark || []).every((c) => c.btn === "Entregado" && !c.done) && out.post2 && out.post2.delivered === false && out.post2.idfactura === 101, { a: out.afterUnmark, p: out.post2 });
     check("D6 si el servidor falla al marcar, el pedido sigue en la lista con su boton activo y se avisa", ids(out.afterFail).split(",").sort().join() === "101,102" && (out.afterFail || []).every((c) => c.btn === "Entregado") && /No se pudo guardar/.test(out.failToast || ""), { a: out.afterFail, t: out.failToast });
-    check("D7 si OTRO TPV marca un pedido, esta lista lo refleja al refrescar (el 102 pasa a entregado con quien/cuando y el 101 sigue pendiente)", (out.otherTpv || []).length === 2 && (out.otherTpv.find((c) => c.id === "101") || {}).done === false && (out.otherTpv.find((c) => c.id === "102") || {}).done === true && /Cocina · ana/.test((out.otherTpv.find((c) => c.id === "102") || {}).text || "") && (out.otherToggle || []).some((h) => /entregados \(1\)/.test(h)), { c: out.otherTpv, t: out.otherToggle });
+    check("D7 si OTRO TPV marca un pedido, esta lista lo refleja al refrescar (el 102 pasa a entregado con quien/cuando y el 101 sigue pendiente)", (out.otherTpv || []).length === 2 && (out.otherTpv.find((c) => c.id === "101") || {}).done === false && (out.otherTpv.find((c) => c.id === "102") || {}).done === true && /Cocina · ana/.test((out.otherTpv.find((c) => c.id === "102") || {}).text || "") && (out.otherToggle || []).some((h) => /Entregados \(1\)/.test(h)), { c: out.otherTpv, t: out.otherToggle });
     check("D8 si el servidor no da la lista de entregados, se ven todos los pedidos (no se esconde ninguno)", ids(out.getFail).split(",").sort().join() === "101,102", out.getFail);
     const w1 = out.sumWeb1 || {}, w2 = out.sumWeb2 || {}, w3 = out.sumWeb3 || {};
     check("D9 la pestaña «Web» del Resumen lista los 2 pedidos con «Entregado»", w1.rows === 2 && /Pedido web #1001/.test(w1.text || "") && /Pedido web #1002/.test(w1.text || "") && (w1.text.match(/Entregado/g) || []).length >= 2, w1);

@@ -8794,8 +8794,8 @@ mustContain(
 );
 mustContain(
   renderer,
-  "nunca en «Sin cobrar» (asi Todos = Sin cobrar + Cobrados)",
-  "Web orders are already paid on the web: they show under 'Todos', 'Cobrados' and their own 'Web (N)' button, never under 'Sin cobrar'",
+  "solo en su propio boton «Web»; «Todos», «Sin cobrar» y «Cobrados» son solo aparcados",
+  "Web orders live only under their own 'Web (N)' button (with 'Por entregar / Entregados / Todos' sub-views); 'Todos', 'Sin cobrar' and 'Cobrados' stay parked tickets only",
 );
 mustContain(
   renderer,

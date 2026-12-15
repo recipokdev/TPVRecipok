@@ -13726,3 +13726,7 @@ body.theme-dark .enc-item-route.is-in {
 }
 
 .parked-web-state { white-space: nowrap; margin-right: 6px; }
+
+#parkedFilterWeb.has-pending:not(.is-active) { background: #fff4e0; border-color: #e08a00; color: #9a5b00; }
+.parked-web-subtabs { display: flex; gap: 8px; margin: 4px 0 10px; flex-wrap: wrap; }
+.parked-web-subtab { font-size: 13px; padding: 6px 12px; }
