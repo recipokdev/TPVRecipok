@@ -365,6 +365,11 @@ const SUITES = [
     args: ["tools/tests/run-summary-web-orders.js"], timeoutMs: 200000,
   },
   {
+    id: "pedidos-web-entregado", area: B, level: "standard", title: "Pedidos web de Asador: boton «Entregado» en la lista de aparcados y en el Resumen, con «Desmarcar»",
+    what: "Contra un FacturaScripts falso local y un servidor del TPV simulado en la pagina (sin red ni demo): los pedidos web de hoy salen en la lista de aparcados («Todos» y «Cobrados», no en «Sin cobrar») con cliente, lo que llevan e importe; «Entregado» manda al servidor factura, nº de pedido, tienda, terminal y usuario y los saca de la lista y de las cifras del Resumen; «Desmarcar» los devuelve; imprimir usa esa factura; un fallo del servidor no pierde el pedido; si otro TPV marca uno, esta lista lo refleja; si el servidor no da la lista se ven todos; la pestaña «Web» del Resumen tiene los mismos botones y se rehace sin cambiar de pestaña; otras tiendas no ven nada.",
+    args: ["tools/tests/run-web-order-delivered.js"], timeoutMs: 240000,
+  },
+  {
     id: "cashlogy-cobro-en-un-paso", area: B, level: "standard", title: "Cobro: «Confirmar Pago» apagado hasta llegar al total, y Cashlogy en un paso (efectivo solo, mixto y cobro rápido)",
     what: "Con una máquina de mentira (sin red ni demo). Para todos los clientes: «Confirmar Pago» está apagado hasta que lo puesto entre todas las formas de pago llega al total o lo supera. Con el cajón automático conectado: ya no hay botón «Cashlogy» en la fila; «Confirmar Pago» dice cuánto cobrará la máquina y le manda SOLO la parte de efectivo (en un mixto de 10 € en efectivo + tarjeta, 10 €; con efectivo tecleado de más, solo el total); cobrado exacto, la venta se completa sola con sus formas de pago, el entregado y el cambio reales. Mientras la máquina cobra no se puede cerrar la ventana. Si el cobro se cancela en la máquina, la venta no se crea, se puede reintentar o «Cobrar el efectivo a mano». En el carrito «Cobrar» se parte en «Efectivo» (cobro rápido sin tocar nada más) y «Tarjeta / otros», y vuelve a ser un solo botón si el cajón se desconecta. Incluye el fallo real de Ochoa (4-dic-2026): las filas de pago reconstruidas a mitad del cobro ya no dan la ventana por cerrada.",
     args: ["tools/tests/run-cashlogy-pay-flow.js"], timeoutMs: 220000,

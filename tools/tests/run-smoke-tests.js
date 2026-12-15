@@ -8786,6 +8786,28 @@ mustContain(
   "If FacturaScripts fails the Resumen still opens, without web orders, and warns instead of blocking",
 );
 
+// Pedidos web «Entregado» (Asador, 15-dic-2026). La prueba de comportamiento es run-web-order-delivered.js (bateria, standard).
+mustContain(
+  renderer,
+  "action=set-web-order-delivered",
+  "The web-order 'Entregado' mark is saved on the TPV server (per store), never on the FacturaScripts invoice",
+);
+mustContain(
+  renderer,
+  "if (parkedViewState.filter === \"pending\") return 0;",
+  "Web orders in the parked list show in 'Todos' and 'Cobrados' only (they count as paid), never in 'Sin cobrar'",
+);
+mustContain(
+  renderer,
+  "const part = W.partitionDelivered(orders, delivered || []);",
+  "If the server cannot list the delivered web orders, all of them are shown (none is hidden by mistake)",
+);
+mustContain(
+  renderer,
+  'class="parked-web-deliver-btn${isDone ? " is-undo" : ""}" data-web-deliver=',
+  "A delivered web order can be un-marked ('Desmarcar') from the list in case it was pressed by mistake",
+);
+
 // Cashlogy (Ochoa, 4-dic-2026): las filas de pago se reconstruian cada ~10 s con la ventana de cobro abierta y el cobro del cajon
 // automatico tomaba la fila vieja por «ventana cerrada». Prueba de comportamiento: run-cashlogy-paymodal-rebuild.js (bateria, standard).
 mustContain(

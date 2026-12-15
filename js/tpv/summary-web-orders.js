@@ -5,7 +5,8 @@
 //   - quedarse con los de HOY,
 //   - sumar sus lineas por REFERENCIA (no por nombre), ignorando «Gastos de envio» y las lineas sin referencia.
 // La lectura de FacturaScripts y la pantalla estan en renderer.js (fetchTodayWebOrdersForSummary / buildParkedSummary*).
-// Pendiente (a la espera de respuestas del jefe): boton «Entregado», medios (linkedstockref/factor) y pantalla de cocina.
+// «Entregado» (15-dic-2026): marca guardada en el servidor del TPV, por tienda; los entregados no cuentan en el Resumen.
+// Pendiente (a la espera de respuestas del jefe): medios (linkedstockref/factor) y pantalla de cocina.
 (function (root, factory) {
   if (typeof module === "object" && module.exports) module.exports = factory();
   else root.TPV_SUMMARY_WEB = factory();
@@ -102,5 +103,43 @@
     return Array.from(map.values());
   }
 
-  return { ENABLED_SLUGS, norm, isEnabledForSlug, todayIso, fsDateToIso, parseWebOrder, selectTodayWebOrders, isIgnoredWebLine, aggregateWebLines };
+  // «Entregado» (15-dic-2026): la marca vive en el servidor del TPV (tabla web_orders_delivered), NO en la factura. `delivered` es la lista que devuelve
+  // el servidor ([{ idfactura, orderNum, deliveredAt, terminalName, user }]). -> { pending: [...], done: [...] } (cada pedido de `done` lleva su `delivered`).
+  function partitionDelivered(orders, delivered) {
+    const byId = new Map();
+    (Array.isArray(delivered) ? delivered : []).forEach((d) => {
+      const id = Number(d && d.idfactura);
+      if (id) byId.set(id, d);
+    });
+    const pending = [];
+    const done = [];
+    (Array.isArray(orders) ? orders : []).forEach((o) => {
+      const d = byId.get(Number(o && o.idfactura));
+      if (d) done.push({ ...o, delivered: d });
+      else pending.push(o);
+    });
+    return { pending, done };
+  }
+
+  // Productos (sumados por referencia) de una lista de pedidos que llevan sus lineas en `lines`.
+  function productsOfOrders(orders) {
+    const lines = [];
+    (Array.isArray(orders) ? orders : []).forEach((o) => {
+      if (o && Array.isArray(o.lines)) lines.push(...o.lines);
+    });
+    return aggregateWebLines(lines);
+  }
+
+  // Texto corto de lo que lleva un pedido: «2 x Pollo asado, 1 x Patatas» (sin envio ni lineas sin referencia).
+  function describeOrderLines(lines, max) {
+    const fmt = (n) => (Number.isInteger(n) ? String(n) : String(Math.round(n * 100) / 100).replace(".", ","));
+    const parts = aggregateWebLines(lines).map((p) => `${fmt(p.qty)} x ${p.name}`);
+    const limit = Number(max) > 0 ? Number(max) : parts.length;
+    return parts.length > limit ? `${parts.slice(0, limit).join(", ")} y ${parts.length - limit} mas` : parts.join(", ");
+  }
+
+  return {
+    ENABLED_SLUGS, norm, isEnabledForSlug, todayIso, fsDateToIso, parseWebOrder, selectTodayWebOrders, isIgnoredWebLine, aggregateWebLines,
+    partitionDelivered, productsOfOrders, describeOrderLines,
+  };
 });

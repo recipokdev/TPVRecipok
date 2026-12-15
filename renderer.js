@@ -23639,7 +23639,34 @@ function buildParkedSummaryStats(sourceTickets, mode = "pending", web = null) {
     amountAll,
     hasWeb: includeWeb,
     webOrdersCount,
+    webOrdersList: includeWeb && Array.isArray(web.orders) ? web.orders : [],
+    webDoneList: includeWeb && Array.isArray(web.done) ? web.done : [],
   };
+}
+
+// Pestaña «Web» del Resumen: cada pedido pendiente con su boton «Entregado» (y los entregados, con «Desmarcar», por si se pulso sin querer).
+function buildParkedSummaryWebOrdersHtml(stats) {
+  const W = window.TPV_SUMMARY_WEB;
+  const rowHtml = (o, isDone) => {
+    const d = o.delivered || null;
+    const when = d?.deliveredAt ? new Date(d.deliveredAt) : null;
+    const whenTxt = when && !Number.isNaN(when.getTime()) ? when.toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" }) : "";
+    const sub = isDone
+      ? `Entregado${whenTxt ? ` a las ${whenTxt}` : ""}${d?.terminalName ? ` · ${d.terminalName}` : ""}${d?.user ? ` · ${d.user}` : ""}`
+      : W.describeOrderLines(o.lines, 4);
+    return `<div class="parked-summary-web-order" data-web-order-row="${escapeHtmlForModal(String(o.idfactura))}">
+        <span class="parked-summary-web-order-main"><strong>Pedido web #${escapeHtmlForModal(String(o.num))}</strong>${o.clientName ? ` · ${escapeHtmlForModal(o.clientName)}` : ""}<br><small>${escapeHtmlForModal(sub || "")}</small></span>
+        <button type="button" class="parked-web-deliver-btn${isDone ? " is-undo" : ""}" data-web-deliver="${escapeHtmlForModal(String(o.idfactura))}" data-web-delivered="${isDone ? "1" : "0"}">${isDone ? "Desmarcar" : "Entregado"}</button>
+      </div>`;
+  };
+  const pending = (Array.isArray(stats.webOrdersList) ? stats.webOrdersList : []).map((o) => rowHtml(o, false)).join("");
+  const done = (Array.isArray(stats.webDoneList) ? stats.webDoneList : []).map((o) => rowHtml(o, true)).join("");
+  if (!pending && !done) return "";
+  return `<div class="parked-summary-products">
+      <div class="parked-summary-products-title">Pedidos por entregar</div>
+      <div class="parked-summary-products-list">${pending || '<div class="parked-summary-empty">No queda ninguno por entregar.</div>'}</div>
+      ${done ? `<div class="parked-summary-products-title" style="margin-top:10px;">Entregados hoy (${(stats.webDoneList || []).length})</div><div class="parked-summary-products-list">${done}</div>` : ""}
+    </div>`;
 }
 
 function buildParkedSummaryHtml(stats, mode = "pending") {
@@ -23711,6 +23738,7 @@ function buildParkedSummaryHtml(stats, mode = "pending") {
       ${row("Productos distintos", stats.productsDistinct)}
       ${row("Líneas de producto", stats.linesTotal)}
       ${row("Unidades totales", Number(stats.unitsTotal).toFixed(2))}
+      ${normalizedMode === "web" ? buildParkedSummaryWebOrdersHtml(stats) : ""}
 
       <div class="parked-summary-products">
         <div class="parked-summary-products-title">${escapeHtmlForModal(productsLabel)}</div>
@@ -23762,11 +23790,40 @@ function buildParkedSummaryTabsHtml(scoped, defaultMode = "all", web = null) {
   `;
 }
 
-function bindParkedSummaryTabs() {
+function bindParkedSummaryTabs(ctx = null) {
   const textEl = document.getElementById("msgText");
   if (!textEl) return;
   const wrap = textEl.querySelector("[data-parked-summary-tabs]");
   if (!wrap) return;
+
+  // «Entregado» / «Desmarcar» en la pestaña Web: se guarda en el servidor y el Resumen se rehace en el sitio (mismas pestañas, misma activa).
+  wrap.addEventListener("click", async (ev) => {
+    const dbtn = ev.target?.closest?.("[data-web-deliver]");
+    if (!dbtn || !wrap.contains(dbtn) || !ctx || dbtn.disabled) return;
+    const id = Number(dbtn.getAttribute("data-web-deliver") || 0);
+    const makeDelivered = dbtn.getAttribute("data-web-delivered") !== "1";
+    const all = [...(ctx.web?.orders || []), ...(ctx.web?.done || [])];
+    const order = all.find((o) => Number(o.idfactura) === id);
+    if (!order) return;
+    dbtn.disabled = true;
+    const ok = await setWebOrderDelivered(order, makeDelivered);
+    if (!ok) {
+      dbtn.disabled = false;
+      return;
+    }
+    try {
+      ctx.web = await fetchTodayWebOrdersForSummary({ force: false });
+    } catch {
+      dbtn.disabled = false;
+      return;
+    }
+    const activeKey = wrap.querySelector("[data-summary-tab].is-active")?.getAttribute("data-summary-tab") || "web";
+    const tmp = document.createElement("div");
+    tmp.innerHTML = buildParkedSummaryTabsHtml(ctx.scoped, activeKey, ctx.web);
+    const fresh = tmp.querySelector("[data-parked-summary-tabs]");
+    if (fresh) wrap.innerHTML = fresh.innerHTML;
+    if (typeof refreshWebOrdersForParkedList === "function") void refreshWebOrdersForParkedList();
+  });
 
   wrap.addEventListener("click", (ev) => {
     const btn = ev.target?.closest?.("[data-summary-tab]");
@@ -23786,19 +23843,46 @@ function bindParkedSummaryTabs() {
   });
 }
 
-// Pedidos web de HOY para el Resumen (js/tpv/summary-web-orders.js): facturas con observaciones «Pedido web #NNNN» cuyo dia de preparacion es hoy,
-// con sus lineas sumadas por referencia. Solo LEE de FacturaScripts. -> { orders: [...], products: [{ key, ref, name, qty }] }
-async function fetchTodayWebOrdersForSummary() {
+// Pedidos web de HOY (js/tpv/summary-web-orders.js): facturas con observaciones «Pedido web #NNNN» cuyo dia de preparacion es hoy, con sus lineas.
+// Solo LEE de FacturaScripts. Los usan el Resumen y la lista de aparcados (las dos con la misma marca «Entregado», que vive en el servidor del TPV).
+// Las facturas se leen de FS como mucho cada 45 s (las lineas son una peticion por pedido); la lista de entregados viene del servidor SIEMPRE fresca.
+const WEB_ORDERS_FS_TTL_MS = 45000;
+let __webOrdersFsCache = { at: 0, orders: null };
+let __webOrdersFsInFlight = null;
+let __webOrdersState = null; // ultimo { pending, done } calculado, para pintar la lista sin esperar a la red
+let __webOrdersShowDone = false; // la lista de aparcados enseña tambien los entregados (para poder desmarcar)
+
+function isWebOrdersFeatureOn() {
+  try {
+    return !!window.TPV_SUMMARY_WEB?.isEnabledForSlug(getCurrentSlugForReservations());
+  } catch {
+    return false;
+  }
+}
+
+async function readTodayWebOrdersFromFs(force) {
   const W = window.TPV_SUMMARY_WEB;
   if (!W) throw new Error("Modulo de pedidos web no cargado");
-  const task = (async () => {
+  if (!force && __webOrdersFsCache.orders && Date.now() - __webOrdersFsCache.at < WEB_ORDERS_FS_TTL_MS) return __webOrdersFsCache.orders;
+  if (__webOrdersFsInFlight) return __webOrdersFsInFlight;
+  __webOrdersFsInFlight = (async () => {
     const rows = await fetchApiResourceWithParams("facturaclientes", {
       "filter[observaciones_like]": "Pedido web #",
       limit: 200,
       "sort[idfactura]": "DESC",
     });
-    const orders = W.selectTodayWebOrders(rows, W.todayIso());
-    const lines = [];
+    const picked = W.selectTodayWebOrders(rows, W.todayIso());
+    const orders = picked.map((o) => ({
+      idfactura: o.idfactura,
+      num: o.num,
+      total: o.total,
+      codigo: o.codigo,
+      clientName: String(o.row?.nombrecliente || "").trim(),
+      fecha: String(o.row?.fecha || ""),
+      hora: String(o.row?.hora || ""),
+      row: o.row,
+      lines: [],
+    }));
     for (let i = 0; i < orders.length; i += 6) {
       const chunk = orders.slice(i, i + 6);
       const parts = await Promise.all(
@@ -23809,13 +23893,107 @@ async function fetchTodayWebOrdersForSummary() {
           }),
         ),
       );
-      parts.forEach((p) => {
-        if (Array.isArray(p)) lines.push(...p);
+      parts.forEach((p, k) => {
+        if (Array.isArray(p)) chunk[k].lines = p;
       });
     }
+    __webOrdersFsCache = { at: Date.now(), orders };
+    return orders;
+  })();
+  try {
+    return await __webOrdersFsInFlight;
+  } finally {
+    __webOrdersFsInFlight = null;
+  }
+}
+
+// Pedidos web entregados de esta tienda (los pone cualquier TPV). -> [{ idfactura, orderNum, deliveredAt, terminalName, user }]
+async function fetchWebOrdersDelivered() {
+  const slug = String(getCurrentSlugForReservations() || "").trim();
+  const q = new URLSearchParams({ action: "list-web-orders-delivered", slug, codalmacen: getCurrentWarehouseCode() });
+  const res = await fetchWithTimeout(
+    `${TPV_SYNC_API_URL}?${q.toString()}`,
+    { method: "GET", headers: { Accept: "application/json", "X-TPV-API-KEY": getTpvSyncApiKey() } },
+    8000,
+  );
+  if (!res.ok) throw new Error(`Servidor ${res.status}`);
+  const data = (await res.json().catch(() => null))?.data;
+  if (!Array.isArray(data)) throw new Error("Respuesta no valida");
+  return data;
+}
+
+// Estado de los pedidos web de hoy: { pending, done, deliveredKnown }. Si el servidor no contesta, se enseñan todos como pendientes (no se esconde ninguno).
+async function loadWebOrdersState(opts = {}) {
+  const W = window.TPV_SUMMARY_WEB;
+  const [orders, delivered] = await Promise.all([
+    readTodayWebOrdersFromFs(!!opts.force),
+    fetchWebOrdersDelivered().then(
+      (d) => d,
+      () => null,
+    ),
+  ]);
+  const part = W.partitionDelivered(orders, delivered || []);
+  __webOrdersState = { pending: part.pending, done: part.done, deliveredKnown: delivered !== null };
+  return __webOrdersState;
+}
+
+// Marca o desmarca un pedido web como entregado en el servidor. Devuelve true si quedo guardado.
+async function setWebOrderDelivered(order, delivered) {
+  if (TPV_STATE?.offline) {
+    toast("Sin conexión: no se puede marcar el pedido web ahora.", "warn", "Pedidos web");
+    return false;
+  }
+  try {
+    const res = await fetchWithTimeout(
+      `${TPV_SYNC_API_URL}?action=set-web-order-delivered`,
+      {
+        method: "POST",
+        headers: { Accept: "application/json", "Content-Type": "application/json", "X-TPV-API-KEY": getTpvSyncApiKey() },
+        body: JSON.stringify({
+          slug: String(getCurrentSlugForReservations() || "").trim(),
+          codalmacen: getCurrentWarehouseCode(),
+          idfactura: Number(order?.idfactura || 0),
+          orderNum: String(order?.num || ""),
+          delivered: !!delivered,
+          terminalId: String(currentTerminal?.id || "").trim(),
+          terminalName: String(currentTerminal?.name || "").trim(),
+          user: String(getLoginUser?.() || currentAgent?.name || "").slice(0, 60),
+        }),
+      },
+      8000,
+    );
+    const j = await res.json().catch(() => null);
+    if (!res.ok || !j?.ok) throw new Error(j?.error || `Servidor ${res.status}`);
+    return true;
+  } catch (e) {
+    toast(`No se pudo guardar: ${String(e?.message || e).slice(0, 80)}`, "err", "Pedidos web");
+    try {
+      reportClientEvent("other", "web-order-delivered-error", "No se pudo marcar un pedido web", String(e?.message || e).slice(0, 150), "warn");
+    } catch {}
+    return false;
+  }
+}
+
+async function printWebOrderTicket(order) {
+  try {
+    await imprimirFacturaHistorica(order.row);
+    toast(`Pedido web #${order.num} enviado a impresora.`, "ok", "Impresion");
+  } catch (err) {
+    toast("No se pudo imprimir el pedido web.", "err", "Impresion");
+  }
+}
+
+// Para el Resumen: los pedidos pendientes y sus productos sumados; `done` = los ya entregados (para poder desmarcar). Con tiempo maximo de 12 s.
+// Por defecto lee de FacturaScripts de nuevo (el cajero acaba de pulsar «Resumen»); `{ force: false }` aprovecha la lectura reciente (tras marcar un pedido).
+async function fetchTodayWebOrdersForSummary(opts = {}) {
+  const W = window.TPV_SUMMARY_WEB;
+  if (!W) throw new Error("Modulo de pedidos web no cargado");
+  const task = (async () => {
+    const st = await loadWebOrdersState({ force: opts.force !== false });
     return {
-      orders: orders.map((o) => ({ idfactura: o.idfactura, num: o.num, total: o.total, codigo: o.codigo })),
-      products: W.aggregateWebLines(lines),
+      orders: st.pending.map((o) => ({ idfactura: o.idfactura, num: o.num, total: o.total, codigo: o.codigo, clientName: o.clientName, lines: o.lines, row: o.row })),
+      products: W.productsOfOrders(st.pending),
+      done: st.done,
     };
   })();
   let timer = null;
@@ -23827,6 +24005,125 @@ async function fetchTodayWebOrdersForSummary() {
   } finally {
     clearTimeout(timer);
   }
+}
+
+// --- Lista de aparcados: una fila por pedido web de hoy (junto a los aparcados) con «Entregado» e imprimir (15-dic-2026).
+function buildWebOrderCard(o, isDone, rerender) {
+  const W = window.TPV_SUMMARY_WEB;
+  const div = document.createElement("div");
+  div.className = `parked-ticket-item parked-ticket-compact parked-web-order${isDone ? " parked-web-order-done" : ""}`;
+  div.dataset.webOrder = String(o.idfactura);
+  const hora = String(o.hora || "").slice(0, 5);
+  const preview = W.describeOrderLines(o.lines, 6) || "Sin productos";
+  const d = o.delivered || null;
+  let deliveredTxt = "";
+  if (isDone && d) {
+    const when = d.deliveredAt ? new Date(d.deliveredAt) : null;
+    const whenTxt = when && !Number.isNaN(when.getTime()) ? when.toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" }) : "";
+    deliveredTxt = `Entregado${whenTxt ? ` a las ${whenTxt}` : ""}${d.terminalName ? ` · ${d.terminalName}` : ""}${d.user ? ` · ${d.user}` : ""}`;
+  }
+  div.innerHTML = `
+    <div class="pt-left">
+      <div class="pt-title">
+        <span class="ticket-badge parked-web-badge">WEB</span>
+        ${isDone ? '<span class="ticket-badge ticket-badge-ok">✔ ENTREGADO</span>' : ""}
+        ${escapeHtml(`Pedido web #${o.num}`)}
+      </div>
+      <div class="pt-sub">${escapeHtml([o.fecha, hora].filter(Boolean).join(" "))} · ${escapeHtml(o.clientName || "Cliente")} · ${escapeHtml(o.codigo || "")}</div>
+    </div>
+    <div class="pt-mid">
+      <div class="pt-items">${escapeHtml(preview)}</div>
+      ${deliveredTxt ? `<div class="pt-items pt-items-paid">${escapeHtml(deliveredTxt)}</div>` : ""}
+    </div>
+    <div class="pt-right">
+      <div class="pt-right-top">
+        <div class="pt-total">${fmtMoney(Number(o.total || 0), { dot: true })}</div>
+        <button type="button" class="pt-print" title="Imprimir pedido web" aria-label="Imprimir">🖨</button>
+        <button type="button" class="parked-web-deliver-btn${isDone ? " is-undo" : ""}" data-web-deliver="${escapeHtml(String(o.idfactura))}">${isDone ? "Desmarcar" : "Entregado"}</button>
+      </div>
+    </div>
+  `;
+  div.querySelector(".pt-print").onclick = async (e) => {
+    e.stopPropagation();
+    await printWebOrderTicket(o);
+  };
+  const btn = div.querySelector(".parked-web-deliver-btn");
+  btn.onclick = async (e) => {
+    e.stopPropagation();
+    if (btn.disabled) return;
+    btn.disabled = true;
+    const ok = await setWebOrderDelivered(o, !isDone);
+    if (!ok) {
+      btn.disabled = false;
+      return;
+    }
+    try {
+      await loadWebOrdersState();
+    } catch {}
+    rerender();
+  };
+  return div;
+}
+
+// Pinta los pedidos web en la lista (solo en «Todos» y «Cobrados», fuera de las mesas) y devuelve cuantas filas ha puesto.
+function renderParkedWebOrdersSection(listEl, term) {
+  if (!isWebOrdersFeatureOn() || !__webOrdersState) return 0;
+  if (String(parkedViewState.tableUid || "").trim()) return 0;
+  if (parkedViewState.filter === "pending") return 0;
+  const W = window.TPV_SUMMARY_WEB;
+  const matches = (o) => {
+    if (!term) return true;
+    const hay = normalizeSearchText(`${o.num} ${o.clientName} ${o.codigo} web pedido ${W.describeOrderLines(o.lines)}`);
+    return hay.includes(normalizeSearchText(term));
+  };
+  const pending = __webOrdersState.pending.filter(matches);
+  const done = __webOrdersState.done.filter(matches);
+  if (!pending.length && !done.length) return 0;
+  const rerender = () => renderParkedTicketsModal();
+  let count = 0;
+  if (pending.length) {
+    const hdr = document.createElement("div");
+    hdr.className = "parked-group-room";
+    hdr.textContent = `Pedidos web de hoy (${pending.length})`;
+    listEl.appendChild(hdr);
+    pending.forEach((o) => {
+      listEl.appendChild(buildWebOrderCard(o, false, rerender));
+      count += 1;
+    });
+  }
+  if (done.length) {
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "parked-web-done-toggle";
+    toggle.textContent = `${__webOrdersShowDone ? "▾" : "▸"} Pedidos web entregados (${done.length})`;
+    toggle.onclick = () => {
+      __webOrdersShowDone = !__webOrdersShowDone;
+      rerender();
+    };
+    listEl.appendChild(toggle);
+    if (__webOrdersShowDone) {
+      done.forEach((o) => {
+        listEl.appendChild(buildWebOrderCard(o, true, rerender));
+        count += 1;
+      });
+    }
+  }
+  return Math.max(count, 1);
+}
+
+// Al abrir la lista y en cada sincronizacion automatica: relee los pedidos web (Asador) y repinta si la lista sigue abierta.
+async function refreshWebOrdersForParkedList(opts = {}) {
+  if (!isWebOrdersFeatureOn() || TPV_STATE?.offline) return;
+  const sigOf = (st) => (st ? `${st.pending.map((o) => o.idfactura).join(",")}|${st.done.map((o) => o.idfactura).join(",")}|${st.deliveredKnown ? 1 : 0}` : "");
+  const before = sigOf(__webOrdersState);
+  try {
+    await loadWebOrdersState(opts);
+  } catch (e) {
+    console.warn("Pedidos web de la lista:", e?.message || e);
+    return;
+  }
+  // Solo se repinta si ha cambiado algo (la sincronizacion automatica ya repinta la lista por su cuenta cada pocos segundos).
+  if (before !== sigOf(__webOrdersState) && parkedTicketsOverlay && !parkedTicketsOverlay.classList.contains("hidden")) renderParkedTicketsModal();
 }
 
 function parkedTicketMatchesSearch(t, term) {
@@ -24893,7 +25190,7 @@ function ensureParkedToolbar() {
       dialogClassName: "parked-summary-dialog",
     });
 
-    if (useTabs) bindParkedSummaryTabs();
+    if (useTabs) bindParkedSummaryTabs({ scoped, web });
 
     await modalPromise;
   });
@@ -25428,6 +25725,7 @@ function startParkedModalAutoSync() {
     try {
       // refreshRemoteParkedReservationsOnly sincroniza y re-renderiza el modal.
       await refreshRemoteParkedReservationsOnly();
+      await refreshWebOrdersForParkedList();
     } catch (e) {
       console.warn("Auto-sync del modal de aparcados fallo:", e?.message || e);
     } finally {
@@ -25483,6 +25781,9 @@ function openParkedModal(options = {}) {
       }
     })
     .catch(() => {});
+
+  // Pedidos web de hoy (solo Asador y la demo): aparecen en la lista junto a los aparcados.
+  void refreshWebOrdersForParkedList({ force: true });
 
   // Sincronizacion automatica cada 10s mientras el modal este abierto.
   startParkedModalAutoSync();
@@ -25789,7 +26090,10 @@ function renderParkedTicketsModal() {
 
   filtered.sort(compareParkedTicketsForList);
 
-  if (!filtered.length) {
+  // Pedidos web de hoy (Asador): van arriba, junto a los aparcados, con «Entregado» e imprimir.
+  const webRows = renderParkedWebOrdersSection(parkedTicketsList, term);
+
+  if (!filtered.length && !webRows) {
     const labels = getParkingLabels();
     const empty = document.createElement("div");
     empty.className = "parked-ticket-empty";
