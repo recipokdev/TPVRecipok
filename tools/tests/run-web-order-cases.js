@@ -59,9 +59,11 @@ const server = https.createServer({ key: fs.readFileSync(path.join(FIX, "mock-ap
     if (!win) throw new Error("No se encontro la ventana principal");
     await sleep(2000);
     await win.setViewportSize({ width: 1280, height: 860 }).catch(() => {});
-    await win.evaluate((mockBase) => {
+    await win.evaluate(([mockBase, dark]) => {
+      window.__DARK = dark;
       window.RECIPOK_API = Object.assign(window.RECIPOK_API || {}, { baseUrl: mockBase, apiKey: "K-PRUEBA" });
       reportClientEvent = () => {};
+      if (window.__DARK) applyThemeMode("dark", { persist: false });
       getCurrentSlugForReservations = () => "demo";
       try { localStorage.removeItem(API_MISSING_RESOURCES_CACHE_KEY); } catch {}
       apiMissingResourcesSet = new Set(); apiMissingResourcesBaseUrl = ""; apiResourcesCacheSet = null; apiResourcesCacheBaseUrl = "";
@@ -82,7 +84,7 @@ const server = https.createServer({ key: fs.readFileSync(path.join(FIX, "mock-ap
       };
       setInterval(() => { try { TPV_STATE.offline = false; } catch {} }, 100);
       try { startParkedModalAutoSync = () => {}; } catch {}
-    }, mockBase);
+    }, [mockBase, process.env.DARK === "1"]);
 
     const shotModal = async (name, sel) => {
       const box = await win.evaluate((s) => { const el = document.querySelector(s); if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; }, sel);

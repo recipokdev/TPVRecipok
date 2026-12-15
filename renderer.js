@@ -24079,8 +24079,11 @@ function renderParkedWebOrdersSection(listEl, term) {
     const hay = normalizeSearchText(`${o.num} ${o.clientName} ${o.codigo} web pedido ${W.describeOrderLines(o.lines)}`);
     return hay.includes(normalizeSearchText(term));
   };
-  const pending = __webOrdersState.pending.filter(matches);
-  const done = __webOrdersState.done.filter(matches);
+  // Por entregar: el que lleva mas tiempo esperando primero (los pedidos llegan por orden de factura). Entregados: el ultimo entregado primero.
+  const pending = __webOrdersState.pending.filter(matches).sort((a, b) => Number(a.idfactura || 0) - Number(b.idfactura || 0));
+  const done = __webOrdersState.done
+    .filter(matches)
+    .sort((a, b) => String(b.delivered?.deliveredAt || "").localeCompare(String(a.delivered?.deliveredAt || "")) || Number(b.idfactura || 0) - Number(a.idfactura || 0));
   const rerender = () => renderParkedTicketsModal();
 
   const showPending = __webOrdersSubView !== "done";
