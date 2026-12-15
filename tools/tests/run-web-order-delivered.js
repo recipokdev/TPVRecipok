@@ -133,8 +133,8 @@ const server = https.createServer({ key: fs.readFileSync(path.join(FIX, "mock-ap
     })));
 
     // --- Lista: «Sin cobrar» no lleva pedidos web; «Todos» si
-    await win.evaluate(() => { openParkedModal(); parkedViewState.filter = "pending"; renderParkedTicketsModal(); });
-    await sleep(1500);
+    await win.evaluate(() => { TPV_STATE.offline = false; openParkedModal(); parkedViewState.filter = "pending"; renderParkedTicketsModal(); });
+    await waitFor(() => document.querySelectorAll("#parkedTicketsList .parked-web-order").length >= 2);
     out.pendingView = await cards();
     await win.evaluate(async () => { parkedViewState.filter = "all"; await refreshWebOrdersForParkedList({ force: true }); renderParkedTicketsModal(); });
     await waitFor(() => document.querySelectorAll("#parkedTicketsList .parked-web-order").length >= 2);
@@ -241,7 +241,7 @@ const server = https.createServer({ key: fs.readFileSync(path.join(FIX, "mock-ap
     try { server.close(); } catch {}
     const ids = (a) => (a || []).map((c) => c.id).join(",");
     check("La prueba del TPV terminó sin errores", !out.ERROR, out.ERROR || "");
-    check("D1 en «Sin cobrar» no salen pedidos web (cuentan como cobrados)", Array.isArray(out.pendingView) && out.pendingView.length === 0, out.pendingView);
+    check("D1 en «Sin cobrar» TAMBIEN salen los pedidos web (no son un estado de cobro, son «por entregar»)", Array.isArray(out.pendingView) && out.pendingView.length === 2, out.pendingView);
     const all = out.allView || [];
     check("D1 en «Todos» salen los 2 pedidos web de hoy, cada uno con su cliente, lo que lleva, el importe y el boton «Entregado»", ids(all).split(",").sort().join() === "101,102" && all.every((c) => c.btn === "Entregado") && /Juan Pérez/.test((all.find((c) => c.id === "101") || {}).text || "") && /2 x Pollo asado, 1 x Patatas/.test((all.find((c) => c.id === "101") || {}).text || "") && !/Gastos/.test((all.find((c) => c.id === "101") || {}).text || "") && /Pedido web #1002/.test((all.find((c) => c.id === "102") || {}).text || ""), all);
     check("D1 la cabecera dice «Pedidos web de hoy (2)»", (out.header || []).includes("Pedidos web de hoy (2)"), out.header);

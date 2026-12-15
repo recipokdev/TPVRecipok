@@ -24065,11 +24065,10 @@ function buildWebOrderCard(o, isDone, rerender) {
   return div;
 }
 
-// Pinta los pedidos web en la lista (solo en «Todos» y «Cobrados», fuera de las mesas) y devuelve cuantas filas ha puesto.
+// Pinta los pedidos web en la lista (en las tres vistas: no son un estado de cobro sino «por entregar»; fuera de las mesas) y devuelve cuantas filas ha puesto.
 function renderParkedWebOrdersSection(listEl, term) {
   if (!isWebOrdersFeatureOn() || !__webOrdersState) return 0;
   if (String(parkedViewState.tableUid || "").trim()) return 0;
-  if (parkedViewState.filter === "pending") return 0;
   const W = window.TPV_SUMMARY_WEB;
   const matches = (o) => {
     if (!term) return true;

@@ -8794,8 +8794,8 @@ mustContain(
 );
 mustContain(
   renderer,
-  "if (parkedViewState.filter === \"pending\") return 0;",
-  "Web orders in the parked list show in 'Todos' and 'Cobrados' only (they count as paid), never in 'Sin cobrar'",
+  "(en las tres vistas: no son un estado de cobro sino «por entregar»",
+  "Web orders in the parked list show in all three views ('Todos', 'Sin cobrar', 'Cobrados'): they are 'to deliver', not a payment state",
 );
 mustContain(
   renderer,
