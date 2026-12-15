@@ -24538,7 +24538,7 @@ function syncParkedToolbarUI() {
   if (parkedFilterTabs) {
     parkedFilterTabs.classList.toggle("hidden", mesaScoped);
   }
-  // Subvistas de «Web» (Por entregar / Entregados / Todos): en la barra, justo encima de «Sync al dia», como Hoy / Dias anteriores.
+  // Subvistas de «Web» (Todos los pedidos / Por entregar / Entregados): en la barra, justo encima de «Sync al dia», alineadas a la derecha bajo el boton «Web».
   const parkedWebSubWrap = document.getElementById("parkedWebSubWrap");
   if (parkedWebSubWrap) {
     const showWebSub = webHasAny && parkedViewState.filter === "web";
@@ -24547,9 +24547,9 @@ function syncParkedToolbarUI() {
       const nPend = __webOrdersState.pending.length;
       const nDone = __webOrdersState.done.length;
       const defs = [
+        { key: "all", label: `Todos los pedidos (${nPend + nDone})` },
         { key: "pending", label: `Por entregar (${nPend})` },
         { key: "done", label: `Entregados (${nDone})` },
-        { key: "all", label: `Todos (${nPend + nDone})` },
       ];
       const sig = `${__webOrdersSubView}|${defs.map((d) => d.label).join("|")}`;
       if (parkedWebSubWrap.dataset.sig !== sig) {

@@ -6,7 +6,7 @@
       "date": "",
       "title": "",
       "changes": [
-        "NUEVO: Los pedidos que llegan de la web del cliente se ven ahora en la lista de aparcados (en un botón «Web» aparte, con su contador, que solo aparece si hay pedidos web y se destaca mientras quede alguno por entregar; dentro: «Por entregar», «Entregados» y «Todos»; «Todos», «Sin cobrar» y «Cobrados» no cambian), con el botón «Entregado» y el de imprimir. Al marcarlos como entregados salen de la lista y del Resumen (pestaña «Web», que tiene los mismos botones). Se pueden desmarcar si se pulsó sin querer, y la marca la ven todos los TPV y se guarda aparte, sin tocar la factura."
+        "NUEVO: Los pedidos que llegan de la web del cliente se ven ahora en la lista de aparcados (en un botón «Web» aparte, con su contador, que solo aparece si hay pedidos web y se destaca mientras quede alguno por entregar; dentro: «Todos los pedidos», «Por entregar» y «Entregados»; «Todos», «Sin cobrar» y «Cobrados» no cambian), con el botón «Entregado» y el de imprimir. Al marcarlos como entregados salen de la lista y del Resumen (pestaña «Web», que tiene los mismos botones). Se pueden desmarcar si se pulsó sin querer, y la marca la ven todos los TPV y se guarda aparte, sin tocar la factura."
       ]
     },
     {
