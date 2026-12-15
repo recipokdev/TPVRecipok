@@ -8794,8 +8794,8 @@ mustContain(
 );
 mustContain(
   renderer,
-  "(en las tres vistas: no son un estado de cobro sino «por entregar»",
-  "Web orders in the parked list show in all three views ('Todos', 'Sin cobrar', 'Cobrados'): they are 'to deliver', not a payment state",
+  "(solo en «Todos» y en su propio boton «Web»; «Sin cobrar» y «Cobrados» son solo aparcados",
+  "Web orders show in the parked list only under 'Todos' and their own 'Web (N)' button ('Sin cobrar' and 'Cobrados' are real parked tickets only), so the counters add up",
 );
 mustContain(
   renderer,

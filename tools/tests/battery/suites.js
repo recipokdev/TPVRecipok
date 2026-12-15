@@ -366,7 +366,7 @@ const SUITES = [
   },
   {
     id: "pedidos-web-entregado", area: B, level: "standard", title: "Pedidos web de Asador: boton «Entregado» en la lista de aparcados y en el Resumen, con «Desmarcar»",
-    what: "Contra un FacturaScripts falso local y un servidor del TPV simulado en la pagina (sin red ni demo): los pedidos web de hoy salen en la lista de aparcados (en las tres vistas) con cliente, lo que llevan e importe; «Entregado» manda al servidor factura, nº de pedido, tienda, terminal y usuario y los saca de la lista y de las cifras del Resumen; «Desmarcar» los devuelve; imprimir usa esa factura; un fallo del servidor no pierde el pedido; si otro TPV marca uno, esta lista lo refleja; si el servidor no da la lista se ven todos; la pestaña «Web» del Resumen tiene los mismos botones y se rehace sin cambiar de pestaña; otras tiendas no ven nada.",
+    what: "Contra un FacturaScripts falso local y un servidor del TPV simulado en la pagina (sin red ni demo): los pedidos web de hoy salen en la lista de aparcados («Todos» y un boton «Web (N)» con su contador; «Sin cobrar» y «Cobrados» son solo aparcados) con cliente, lo que llevan e importe; «Entregado» manda al servidor factura, nº de pedido, tienda, terminal y usuario y los saca de la lista y de las cifras del Resumen; «Desmarcar» los devuelve; imprimir usa esa factura; un fallo del servidor no pierde el pedido; si otro TPV marca uno, esta lista lo refleja; si el servidor no da la lista se ven todos; la pestaña «Web» del Resumen tiene los mismos botones y se rehace sin cambiar de pestaña; otras tiendas no ven nada.",
     args: ["tools/tests/run-web-order-delivered.js"], timeoutMs: 240000,
   },
   {

@@ -24065,10 +24065,11 @@ function buildWebOrderCard(o, isDone, rerender) {
   return div;
 }
 
-// Pinta los pedidos web en la lista (en las tres vistas: no son un estado de cobro sino «por entregar»; fuera de las mesas) y devuelve cuantas filas ha puesto.
+// Pinta los pedidos web en la lista (solo en «Todos» y en su propio boton «Web»; «Sin cobrar» y «Cobrados» son solo aparcados; fuera de las mesas) y devuelve cuantas filas ha puesto.
 function renderParkedWebOrdersSection(listEl, term) {
   if (!isWebOrdersFeatureOn() || !__webOrdersState) return 0;
   if (String(parkedViewState.tableUid || "").trim()) return 0;
+  if (parkedViewState.filter !== "all" && parkedViewState.filter !== "web") return 0;
   const W = window.TPV_SUMMARY_WEB;
   const matches = (o) => {
     if (!term) return true;
@@ -24208,7 +24209,7 @@ function parkedTicketPassesFilter(t, options = {}) {
   const ignorePendingScope = !!options?.ignorePendingScope;
   if (isPedidoTpvTicket(t)) return false;
 
-  if (parkedViewState.filter === "all") {
+  if (parkedViewState.filter === "all" || parkedViewState.filter === "web") {
     if (ignorePendingScope) return true;
     if (parkedViewState.pendingScope === "older") {
       return !isParkedTicketFromToday(t);
@@ -24436,6 +24437,7 @@ function syncParkedToolbarUI() {
   const parkedFilterAll = document.getElementById("parkedFilterAll");
   const parkedFilterPending = document.getElementById("parkedFilterPending");
   const parkedFilterPaid = document.getElementById("parkedFilterPaid");
+  const parkedFilterWeb = document.getElementById("parkedFilterWeb");
   const parkedPendingScopeWrap = document.getElementById(
     "parkedPendingScopeWrap",
   );
@@ -24484,7 +24486,11 @@ function syncParkedToolbarUI() {
   const docTypeFiltered = source.filter((t) => !isPedidoTpvTicket(t));
   const isPendingByTicketType = (t) => !t?.paid;
 
-  const allCount = docTypeFiltered.length;
+  // Pedidos web por entregar (Asador): cuentan en «Todos» y en su propio boton «Web»; «Sin cobrar» y «Cobrados» son solo aparcados.
+  const webOn = isWebOrdersFeatureOn() && !mesaScoped;
+  const webPendingCount = webOn && __webOrdersState ? __webOrdersState.pending.length : 0;
+  if (!webOn && parkedViewState.filter === "web") parkedViewState.filter = "all";
+  const allCount = docTypeFiltered.length + webPendingCount;
   const pendingList = docTypeFiltered.filter((t) => isPendingByTicketType(t));
   const paidList = docTypeFiltered.filter((t) => !isPendingByTicketType(t));
   const pendingCount = pendingList.length;
@@ -24518,6 +24524,12 @@ function syncParkedToolbarUI() {
 
   if (parkedFilterPaid) {
     parkedFilterPaid.textContent = `Cobrados (${paidCount})`;
+  }
+
+  if (parkedFilterWeb) {
+    parkedFilterWeb.classList.toggle("hidden", !webOn);
+    parkedFilterWeb.classList.toggle("is-active", parkedViewState.filter === "web");
+    parkedFilterWeb.textContent = `Web (${webPendingCount})`;
   }
 
   if (parkedFilterTabs) {
@@ -24634,8 +24646,9 @@ function syncParkedToolbarUI() {
   const allOlderCount = Math.max(0, docTypeFiltered.length - allTodayCount);
   const hasOlderByCurrentFilter =
     parkedViewState.filter === "all" ? allOlderCount > 0 : hasOlderPending;
+  // Los pedidos web por entregar son siempre de hoy: en «Todos» suman al «Hoy».
   const scopeTodayCount =
-    parkedViewState.filter === "all" ? allTodayCount : pendingTodayCount;
+    parkedViewState.filter === "all" ? allTodayCount + webPendingCount : pendingTodayCount;
   const scopeOlderCount =
     parkedViewState.filter === "all" ? allOlderCount : pendingOlderCount;
 
@@ -24644,8 +24657,8 @@ function syncParkedToolbarUI() {
     (showSummaryInLowerRow ||
       (parkedViewState.filter !== "paid" && hasOlderByCurrentFilter));
   parkedPendingScopeWrap?.classList.toggle("hidden", !shouldShowPendingScope);
-  parkedPendingScopeToday?.classList.toggle("hidden", showClearPaidInLowerRow);
-  parkedPendingScopeOlder?.classList.toggle("hidden", showClearPaidInLowerRow);
+  parkedPendingScopeToday?.classList.toggle("hidden", showClearPaidInLowerRow || parkedViewState.filter === "web");
+  parkedPendingScopeOlder?.classList.toggle("hidden", showClearPaidInLowerRow || parkedViewState.filter === "web");
   parkedPendingScopeToday?.classList.toggle(
     "is-active",
     parkedViewState.pendingScope !== "older",
@@ -25008,6 +25021,9 @@ function ensureParkedToolbar() {
       <button id="parkedFilterPaid" type="button" class="cart-btn tickets-tab-btn">
         Cobrados
       </button>
+      <button id="parkedFilterWeb" type="button" class="cart-btn tickets-tab-btn hidden">
+        Web
+      </button>
     </div>
 
     <div id="parkedPendingScopeWrap" class="tickets-tabs hidden" style="margin: 6px 0 0 0; flex-basis: 100%; padding-left: 10px;">
@@ -25126,6 +25142,12 @@ function ensureParkedToolbar() {
     renderParkedTicketsModal();
   });
 
+  document.getElementById("parkedFilterWeb")?.addEventListener("click", () => {
+    parkedViewState.filter = "web";
+    syncParkedToolbarUI();
+    renderParkedTicketsModal();
+  });
+
   parkedScopeSelect?.addEventListener("change", () => {
     parkedViewState.scope = String(parkedScopeSelect.value || "global");
     syncParkedToolbarUI();
@@ -25148,7 +25170,7 @@ function ensureParkedToolbar() {
     const summaryMode =
       parkedViewState.filter === "paid"
         ? "paid"
-        : parkedViewState.filter === "all"
+        : parkedViewState.filter === "all" || parkedViewState.filter === "web"
           ? "all"
           : "pending";
 
@@ -25173,7 +25195,7 @@ function ensureParkedToolbar() {
       }
     }
     const html = useTabs
-      ? buildParkedSummaryTabsHtml(scoped, "all", web)
+      ? buildParkedSummaryTabsHtml(scoped, parkedViewState.filter === "web" ? "web" : "all", web)
       : buildParkedSummaryHtml(
           buildParkedSummaryStats(scoped, summaryMode, web),
           summaryMode,
@@ -26081,6 +26103,7 @@ function renderParkedTicketsModal() {
   const source = getScopedAllParkedTickets(parkedTickets);
 
   const filtered = source.filter((t) => {
+    if (parkedViewState.filter === "web") return false; // la vista «Web» solo lleva los pedidos web
     return (
       parkedTicketPassesFilter(t, { ignorePendingScope }) &&
       parkedTicketMatchesSearch(t, term)
@@ -26096,6 +26119,11 @@ function renderParkedTicketsModal() {
     const labels = getParkingLabels();
     const empty = document.createElement("div");
     empty.className = "parked-ticket-empty";
+    if (parkedViewState.filter === "web") {
+      empty.textContent = term ? "No hay pedidos web para esa busqueda." : "No hay pedidos web por entregar.";
+      parkedTicketsList.appendChild(empty);
+      return;
+    }
     if (term) {
       empty.textContent = "No hay resultados para esa busqueda en esta vista.";
       parkedTicketsList.appendChild(empty);

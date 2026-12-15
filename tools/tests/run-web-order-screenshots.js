@@ -97,7 +97,7 @@ const server = https.createServer({ key: fs.readFileSync(path.join(FIX, "mock-ap
       console.log("captura", name);
     };
     const listSel = "#parkedTicketsOverlay .parked-modal, #parkedTicketsOverlay > div";
-    await win.evaluate(async () => { TPV_STATE.offline = false; openParkedModal(); parkedViewState.filter = "pending"; await refreshWebOrdersForParkedList({ force: true }); renderParkedTicketsModal(); });
+    await win.evaluate(async () => { TPV_STATE.offline = false; openParkedModal(); parkedViewState.filter = "all"; await refreshWebOrdersForParkedList({ force: true }); renderParkedTicketsModal(); });
     await win.evaluate(async () => { for (let i = 0; i < 80 && document.querySelectorAll("#parkedTicketsList .parked-web-order").length < 3; i++) await new Promise((r) => setTimeout(r, 100)); });
     await sleep(400);
     await shotModal("1-lista-de-aparcados-con-pedidos-web.png", listSel);
