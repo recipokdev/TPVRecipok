@@ -8794,8 +8794,13 @@ mustContain(
 );
 mustContain(
   renderer,
-  "(solo en «Todos» y en su propio boton «Web»; «Sin cobrar» y «Cobrados» son solo aparcados",
-  "Web orders show in the parked list only under 'Todos' and their own 'Web (N)' button ('Sin cobrar' and 'Cobrados' are real parked tickets only), so the counters add up",
+  "nunca en «Sin cobrar» (asi Todos = Sin cobrar + Cobrados)",
+  "Web orders are already paid on the web: they show under 'Todos', 'Cobrados' and their own 'Web (N)' button, never under 'Sin cobrar'",
+);
+mustContain(
+  renderer,
+  "El boton «Web» solo sale si hoy hay algun pedido web",
+  "The 'Web' button only shows when there is at least one web order today",
 );
 mustContain(
   renderer,

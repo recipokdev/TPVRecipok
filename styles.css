@@ -13724,3 +13724,5 @@ body.theme-dark .enc-item-route.is-in {
 .parked-summary-web-order small {
   color: #64748b;
 }
+
+.parked-web-state { white-space: nowrap; margin-right: 6px; }
