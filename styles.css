@@ -13742,3 +13742,120 @@ body.theme-dark .parked-summary-web-order small { color: #94a3b8; }
 body.theme-dark .parked-web-deliver-btn.is-undo { background: #334155; color: #e2e8f0; }
 body.theme-dark .parked-web-deliver-btn.is-undo:hover { background: #475569; }
 body.theme-dark #parkedSyncConflictsMiniLog { background: #3a2a12 !important; border-color: #7c5a1e !important; color: #fbbf6b !important; }
+
+/* ===== Modo noche: Encargos (detalle, tarjeta de cliente de la factura, pestañas de la lista y notas) ===== */
+body.theme-dark .enc-detail-modal { box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6); }
+body.theme-dark .enc-detail-modal .enc-head { background: #1f2937; color: #f9fafb; border-bottom-color: #374151; }
+body.theme-dark .enc-detail-modal .enc-head h2 { color: #f9fafb; }
+body.theme-dark .enc-detail-modal .enc-close { background: #374151; color: #d1d5db; }
+body.theme-dark .enc-detail-modal .enc-body { background: #111827; }
+body.theme-dark .enc-det-when { background: #3a2412; color: #fdba74; border-color: #7c3a12; }
+body.theme-dark .enc-det-tag { background: #374151; color: #d1d5db; }
+body.theme-dark .enc-det-tag.is-invoice { background: #1e3a5f; color: #93c5fd; }
+body.theme-dark .enc-det-notecard { background: #3a3312; border-color: #7c6a1e; color: #fde68a; }
+body.theme-dark .enc-detail-modal .enc-label { color: #9ca3af; }
+body.theme-dark .enc-detail-modal .enc-sum-detail { background: #1f2937; border-color: #374151; }
+body.theme-dark .enc-stat { background: #1f2937; border-color: #374151; color: #f3f4f6; }
+body.theme-dark .enc-stat small { color: #9ca3af; }
+body.theme-dark .enc-stat strong { color: #f3f4f6; }
+body.theme-dark .enc-stat.is-due { background: #3b1d1d; border-color: #7f1d1d; }
+body.theme-dark .enc-stat.is-due strong { color: #f87171; }
+body.theme-dark .enc-det-foot { background: #1f2937; }
+body.theme-dark .enc-act-end { border-top-color: #374151; }
+body.theme-dark .enc-act-soft { background: #374151; color: #f3f4f6; border-color: #4b5563; }
+body.theme-dark .enc-act-soft:active { background: #4b5563; }
+body.theme-dark .enc-act-ghost { color: #d1d5db; border-color: #4b5563; }
+body.theme-dark .enc-act-danger { background: transparent; color: #f87171; border-color: #7f1d1d; }
+body.theme-dark .enc-act-grey { background: #374151; color: #f3f4f6; }
+body.theme-dark .enc-invoice-card { background: #111827; border-color: #3b82f6; }
+body.theme-dark .enc-invoice-card input { background: #1f2937; }
+body.theme-dark .enc-chips#encListTabs { background: #111827; }
+body.theme-dark #encListTabs .enc-chip { background: transparent; color: #cbd5e1; }
+body.theme-dark #encListTabs .enc-chip.is-on { background: #1e7be8; color: #fff; box-shadow: none; }
+body.theme-dark .enc-item-note { background: #3a3312; border-color: #7c6a1e; color: #fde68a; }
+body.theme-dark .enc-group { color: #9ca3af; }
+body.theme-dark .enc-item-x { background: transparent; color: #f87171; border-color: #7f1d1d; }
+body.theme-dark .enc-mini-btn { background: #374151; color: #93c5fd; border-color: #4b5563; }
+body.theme-dark .enc-sec-title { color: #4ade80; }
+body.theme-dark .enc-item-pend.is-ok,
+body.theme-dark .enc-group.is-today,
+body.theme-dark .enc-res-stats .is-ok strong { color: #4ade80; }
+
+/* ===== Modo noche: ventanas y botones que seguían claros (revision general) ===== */
+/* Botones de ventana sin estilo propio (Cancelar, Salir, Entendido, Ahora no...): peso 0 para no pisar los de accion (azul, verde, rojo) */
+:where(body.theme-dark) :where(.dialog-actions, .email-actions, .service-suspended-actions, .cash-move-actions, .terminal-families-savecancel, .enc-res-actions) button {
+  background: #374151;
+  color: #f3f4f6;
+  border: 1px solid #4b5563;
+}
+body.theme-dark #ticketsReloadBtn,
+body.theme-dark #refundSelectAllBtn,
+body.theme-dark #refundSelectNoneBtn,
+body.theme-dark .small-btn,
+body.theme-dark #emailCfgPassToggle {
+  background: #374151;
+  color: #f3f4f6;
+  border-color: #4b5563;
+}
+body.theme-dark .family-icon-btn { background: #1f2937; border-color: #4b5563; }
+body.theme-dark .enc-res-btn { background: #374151; color: #f3f4f6; border-color: #4b5563; }
+
+/* Pantalla principal: pastillas y botones redondos del agente / terminal */
+body.theme-dark .agent-actions .agent-btn,
+body.theme-dark .agent-actions .agent-tile-cols {
+  background: #1f2937;
+  color: #e5e7eb;
+  border-color: #374151;
+}
+body.theme-dark .mesas-trans-terminal-name {
+  background: #1f2937;
+  background-image: none;
+  color: #e5e7eb;
+  border-color: #374151;
+}
+
+/* Caja: abrir/cerrar */
+body.theme-dark .cash-page-close { background: #374151; color: #f3f4f6; border-color: #4b5563; }
+body.theme-dark .cash-stepper-btn.minus { background: #4a2530; color: #fca5a5; }
+body.theme-dark .cash-stepper-btn.plus { background: #14442b; color: #86efac; }
+body.theme-dark .cash-hidden-input { background: #111827; color: #fde68a; border-color: #7c6a1e; }
+body.theme-dark .btn-cash-cancel,
+body.theme-dark .btn-cash-print { background: #374151; color: #f3f4f6; border-color: #4b5563; }
+
+/* Teclados: numerico, QWERTY y PIN del acceso */
+body.theme-dark .kb-drag-handle { background: #111827; color: #e5e7eb; }
+body.theme-dark .kb-window-btn { background: #374151; color: #f3f4f6; border-color: #4b5563; }
+body.theme-dark .num-pad-display { background: #111827; color: #f9fafb; border-color: #374151; }
+body.theme-dark .num-pad-btn { background: #374151; color: #f3f4f6; border-color: #4b5563; }
+body.theme-dark .num-pad-btn.op { background: #4a2530; color: #fca5a5; }
+body.theme-dark .q-key { background: #374151; color: #f3f4f6; border-color: #4b5563; }
+body.theme-dark .q-key.key-number { background: #1e3a5f; color: #dbeafe; }
+body.theme-dark .q-key.key-special { background: #4a2530; color: #fca5a5; }
+body.theme-dark .q-btn { background: #374151; color: #f3f4f6; border-color: #4b5563; }
+body.theme-dark .q-btn.q-caps { background: #1e3a5f; color: #dbeafe; }
+body.theme-dark .pin-key { background: #374151; color: #f3f4f6; border-color: #4b5563; }
+body.theme-dark .pin-key.pin-key-warn { background: #4a2530; color: #fca5a5; }
+body.theme-dark .pin-key.pin-key-fn { background: #1e3a5f; color: #dbeafe; }
+
+/* Modo noche: botones redondos del buscador, Recargar de Tickets, panel de Mesas, etiquetas de caja y familias */
+body.theme-dark .search-bar-actions .agent-drawer-btn,
+body.theme-dark .search-bar-actions .agent-refresh-btn,
+body.theme-dark .search-bar-actions .agent-families-layout-btn,
+body.theme-dark .search-bar-actions .agent-tables-btn,
+body.theme-dark .search-bar-actions .agent-tile-cols {
+  background: #1f2937;
+  color: #60a5fa;
+}
+body.theme-dark .search-bar-actions .agent-drawer-btn:hover,
+body.theme-dark .search-bar-actions .agent-refresh-btn:hover,
+body.theme-dark .search-bar-actions .agent-families-layout-btn:hover,
+body.theme-dark .search-bar-actions .agent-tables-btn:hover,
+body.theme-dark .search-bar-actions .agent-tile-cols .agent-btn:hover:not(:disabled) {
+  background: #374151;
+}
+body.theme-dark .search-bar-actions .agent-tile-cols-count { color: #e5e7eb; }
+body.theme-dark #ticketsOverlay .parked-modal-body button#ticketsReloadBtn { background: #374151; color: #f3f4f6; }
+body.theme-dark .mesas-inline-panel { background: #0f172a; border-color: #1e293b; }
+body.theme-dark .mesas-inline-panel-frame { background: #0f172a; }
+body.theme-dark .cash-direct-total-wrap label { color: #d1d5db; }
+body.theme-dark .family-color-wrap .family-icon-btn { background: #1f2937; border-color: #4b5563; color: #e5e7eb; }
