@@ -13737,3 +13737,8 @@ body.theme-dark .enc-item-route.is-in {
 body.theme-dark #parkedToolbar .parked-summary-action-btn { background: #14284a; border-color: #3b82f6; color: #bfdbfe; }
 body.theme-dark #parkedToolbar .parked-summary-action-btn:hover:not(:disabled) { background: #1b3664; border-color: #60a5fa; color: #dbeafe; }
 body.theme-dark #parkedFilterWeb.has-pending:not(.is-active) { background: #3a2a12; border-color: #e08a00; color: #fbbf6b; }
+body.theme-dark .parked-summary-web-order { border-bottom-color: #26354d; }
+body.theme-dark .parked-summary-web-order small { color: #94a3b8; }
+body.theme-dark .parked-web-deliver-btn.is-undo { background: #334155; color: #e2e8f0; }
+body.theme-dark .parked-web-deliver-btn.is-undo:hover { background: #475569; }
+body.theme-dark #parkedSyncConflictsMiniLog { background: #3a2a12 !important; border-color: #7c5a1e !important; color: #fbbf6b !important; }

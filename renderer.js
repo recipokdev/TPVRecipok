@@ -24634,27 +24634,20 @@ function syncParkedToolbarUI() {
 
     if (showHealth) {
       const health = getParkedSyncHealthSnapshot();
-      const colors =
-        health.level === "error"
-          ? {
-              bg: "#fdecec",
-              border: "#fecaca",
-              text: "#7f1d1d",
-              dot: "#ef4444",
-            }
-          : health.level === "warn"
-            ? {
-                bg: "#fff8e6",
-                border: "#fde68a",
-                text: "#78350f",
-                dot: "#f59e0b",
-              }
-            : {
-                bg: "#eaf8ef",
-                border: "#bbf7d0",
-                text: "#14532d",
-                dot: "#22c55e",
-              };
+      // En modo noche la caja usa tonos oscuros (los claros brillaban sobre el fondo negro).
+      const darkUi = document.body.classList.contains("theme-dark");
+      const PALETTE = darkUi
+        ? {
+            error: { bg: "#3b1414", border: "#7f1d1d", text: "#fecaca", dot: "#ef4444" },
+            warn: { bg: "#3a2a12", border: "#7c5a1e", text: "#fde68a", dot: "#f59e0b" },
+            ok: { bg: "#0f2a1c", border: "#14532d", text: "#bbf7d0", dot: "#22c55e" },
+          }
+        : {
+            error: { bg: "#fdecec", border: "#fecaca", text: "#7f1d1d", dot: "#ef4444" },
+            warn: { bg: "#fff8e6", border: "#fde68a", text: "#78350f", dot: "#f59e0b" },
+            ok: { bg: "#eaf8ef", border: "#bbf7d0", text: "#14532d", dot: "#22c55e" },
+          };
+      const colors = health.level === "error" ? PALETTE.error : health.level === "warn" ? PALETTE.warn : PALETTE.ok;
 
       parkedSyncHealthBadge.style.background = colors.bg;
       parkedSyncHealthBadge.style.borderColor = colors.border;
