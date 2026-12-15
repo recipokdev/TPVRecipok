@@ -24550,7 +24550,7 @@ function syncParkedToolbarUI() {
   if (parkedFilterWeb) {
     parkedFilterWeb.classList.toggle("hidden", !webHasAny);
     parkedFilterWeb.classList.toggle("is-active", parkedViewState.filter === "web");
-    parkedFilterWeb.textContent = `Web (${webPendingCount})`;
+    parkedFilterWeb.textContent = webPendingCount > 0 ? `Web (${webPendingCount})` : "Web";
     // Mientras quede algun pedido por entregar el boton se destaca (para que no se olvide aunque se este en otra vista).
     parkedFilterWeb.classList.toggle("has-pending", webPendingCount > 0);
   }
@@ -24562,7 +24562,7 @@ function syncParkedToolbarUI() {
     parkedDocTypeTabs.classList.add("hidden");
   }
 
-  const showSummaryInLowerRow = !mesaScoped;
+  const showSummaryBtn = !mesaScoped;
   const showClearPaidInLowerRow =
     !mesaScoped && parkedViewState.filter === "paid";
   // Admin-only: borra pendientes sin cobrar de forma permanente, sin registro
@@ -24641,7 +24641,7 @@ function syncParkedToolbarUI() {
     }
   }
   if (parkedSummaryBtn) {
-    parkedSummaryBtn.classList.toggle("hidden", !showSummaryInLowerRow);
+    parkedSummaryBtn.classList.toggle("hidden", !showSummaryBtn);
   }
   if (parkedClearPaidBtn) {
     parkedClearPaidBtn.classList.toggle("hidden", !showClearPaidInLowerRow);
@@ -24674,10 +24674,9 @@ function syncParkedToolbarUI() {
   const scopeOlderCount =
     parkedViewState.filter === "all" ? allOlderCount : pendingOlderCount;
 
+  // En la vista «Web» esta fila no pinta nada (solo aparece si hay incidencias de sync).
   const shouldShowPendingScope =
-    !mesaScoped &&
-    (showSummaryInLowerRow ||
-      (parkedViewState.filter !== "paid" && hasOlderByCurrentFilter));
+    !mesaScoped && (parkedViewState.filter !== "web" || syncConflictCount > 0);
   parkedPendingScopeWrap?.classList.toggle("hidden", !shouldShowPendingScope);
   parkedPendingScopeToday?.classList.toggle("hidden", showClearPaidInLowerRow || parkedViewState.filter === "web");
   parkedPendingScopeOlder?.classList.toggle("hidden", showClearPaidInLowerRow || parkedViewState.filter === "web");
@@ -25025,6 +25024,9 @@ function ensureParkedToolbar() {
     </div>
 
     <div id="parkedSyncTopWrap" class="tickets-tabs" style="margin-left: 10px;">
+      <button id="parkedSummaryBtn" type="button" class="cart-btn tickets-tab-btn hidden" style="font-size: 13px; padding: 6px 12px;" title="Resumen de aparcados y pedidos web: cuanto hay que preparar">
+        Resumen
+      </button>
       <button id="parkedSyncNowBtn" type="button" class="cart-btn tickets-tab-btn parked-sync-action-btn" style="font-size: 13px; padding: 6px 12px;" title="Forzar sincronizacion ahora">
         <span class="parked-sync-icon" aria-hidden="true">⟳</span><span>Sync</span>
       </button>
@@ -25058,9 +25060,7 @@ function ensureParkedToolbar() {
       <button id="parkedSyncConflictsBtn" type="button" class="cart-btn tickets-tab-btn hidden" style="font-size: 13px; padding: 6px 12px;" title="Incidencias de sincronizacion entre TPVs">
         Incidencias sync
       </button>
-      <button id="parkedSummaryBtn" type="button" class="cart-btn tickets-tab-btn hidden" style="font-size: 13px; padding: 6px 12px;" title="Resumen de aparcados">
-        Resumen
-      </button>
+
       <button id="parkedClearPaidBtn" type="button" class="cart-btn tickets-tab-btn hidden" style="font-size: 13px; padding: 6px 12px;" title="Limpiar historial de cobrados">
         Limpiar cobrados
       </button>

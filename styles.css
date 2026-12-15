@@ -13730,3 +13730,8 @@ body.theme-dark .enc-item-route.is-in {
 #parkedFilterWeb.has-pending:not(.is-active) { background: #fff4e0; border-color: #e08a00; color: #9a5b00; }
 .parked-web-subtabs { display: flex; gap: 8px; margin: 4px 0 10px; flex-wrap: wrap; }
 .parked-web-subtab { font-size: 13px; padding: 6px 12px; }
+
+/* Barra de aparcados: Resumen pequeño junto a Sync; filtros siempre en su propia fila a la izquierda y «Web» aparte, a la derecha */
+#parkedToolbar #parkedFilterTabs { flex-basis: 100%; }
+#parkedToolbar #parkedFilterWeb { margin-left: auto; }
+#parkedToolbar #parkedSummaryBtn { min-width: 0; }
