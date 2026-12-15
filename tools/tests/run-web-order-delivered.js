@@ -136,7 +136,7 @@ const server = https.createServer({ key: fs.readFileSync(path.join(FIX, "mock-ap
     await win.evaluate(() => { TPV_STATE.offline = false; openParkedModal(); parkedViewState.filter = "pending"; renderParkedTicketsModal(); });
     await waitFor(() => /Web \(2\)/.test(document.getElementById("parkedFilterWeb")?.textContent || ""));
     const tabsTxt = () => win.evaluate(() => Array.from(document.querySelectorAll("#parkedFilterTabs button")).filter((b) => !b.classList.contains("hidden")).map((b) => b.textContent.trim().replace(/\s+/g, " ")));
-    const subTxt = () => win.evaluate(() => Array.from(document.querySelectorAll("#parkedTicketsList .parked-web-subtab")).map((b) => b.textContent.trim()));
+    const subTxt = () => win.evaluate(() => Array.from(document.querySelectorAll("#parkedWebSubWrap [data-web-sub]")).map((b) => b.textContent.trim()));
     out.pendingView = await cards();
     out.tabsPending = await tabsTxt();
     await win.evaluate(() => { parkedViewState.filter = "paid"; renderParkedTicketsModal(); });
@@ -173,14 +173,14 @@ const server = https.createServer({ key: fs.readFileSync(path.join(FIX, "mock-ap
     });
 
     // --- Ver entregados y desmarcar
-    await win.evaluate(() => document.querySelector('#parkedTicketsList [data-web-sub="done"]').click());
+    await win.evaluate(() => document.querySelector('#parkedWebSubWrap [data-web-sub="done"]').click());
     await waitFor(() => document.querySelectorAll("#parkedTicketsList .parked-web-order").length === 1);
     out.onlyDone = await cards();
-    await win.evaluate(() => document.querySelector('#parkedTicketsList [data-web-sub="all"]').click());
+    await win.evaluate(() => document.querySelector('#parkedWebSubWrap [data-web-sub="all"]').click());
     await waitFor(() => document.querySelectorAll("#parkedTicketsList .parked-web-order").length === 2);
     out.showDone = await cards();
     await win.evaluate(() => document.querySelector('#parkedTicketsList [data-web-order="101"] .parked-web-deliver-btn').click());
-    await waitFor(() => /Entregados \(0\)/.test(document.querySelector('#parkedTicketsList [data-web-sub="done"]')?.textContent || ""));
+    await waitFor(() => /Entregados \(0\)/.test(document.querySelector('#parkedWebSubWrap [data-web-sub="done"]')?.textContent || ""));
     out.afterUnmark = await cards();
     out.post2 = await win.evaluate(() => window.__srv.posts[1]);
 
@@ -260,7 +260,7 @@ const server = https.createServer({ key: fs.readFileSync(path.join(FIX, "mock-ap
     check("D1 el boton «Web» se destaca (has-pending) mientras hay pedidos por entregar", out.webBtnHighlight === true, out.webBtnHighlight);
     const all = out.webView || [];
     check("D1 la vista «Web» lleva SOLO los pedidos web (ningun aparcado), queda marcada, y abre en «Por entregar (2) / Entregados (0) / Todos (2)»", ids(all).split(",").sort().join() === "101,102" && out.webViewTickets === 0 && out.webViewActive === true && JSON.stringify(out.subs0) === JSON.stringify(["Por entregar (2)", "Entregados (0)", "Todos (2)"]), { w: ids(all), t: out.webViewTickets, a: out.webViewActive, s: out.subs0 });
-    check("D1 en la vista «Web» cada pedido sale con su cliente, lo que lleva, el importe y el boton «Entregado»", all.every((c) => c.btn === "Entregado") && /Juan Pérez/.test((all.find((c) => c.id === "101") || {}).text || "") && /2 x Pollo asado, 1 x Patatas/.test((all.find((c) => c.id === "101") || {}).text || "") && !/Gastos/.test((all.find((c) => c.id === "101") || {}).text || "") && /Pagado · Por entregar/i.test((all.find((c) => c.id === "101") || {}).text || ""), all);
+    check("D1 en la vista «Web» cada pedido sale con su cliente, lo que lleva, el importe y el boton «Entregado»", all.every((c) => c.btn === "Entregado") && /Juan Pérez/.test((all.find((c) => c.id === "101") || {}).text || "") && /2 x Pollo asado, 1 x Patatas/.test((all.find((c) => c.id === "101") || {}).text || "") && !/Gastos/.test((all.find((c) => c.id === "101") || {}).text || "") && /Por entregar/i.test((all.find((c) => c.id === "101") || {}).text || ""), all);
     check("D2 el boton de imprimir de una fila imprime ESA factura", JSON.stringify(out.printed) === "[101]", out.printed);
     check("D3 «Entregado» manda al servidor la factura, el nº de pedido, la tienda, el terminal y el usuario (y sin delivered=false)", out.post1 && out.post1.idfactura === 101 && out.post1.orderNum === "1001" && out.post1.delivered === true && out.post1.slug === "demo" && "terminalId" in out.post1 && "terminalName" in out.post1 && "user" in out.post1 && "codalmacen" in out.post1, out.post1);
     check("D3 tras marcarlo el pedido sale de «Por entregar» (queda 1) y las subvistas pasan a «Por entregar (1) / Entregados (1) / Todos (2)»", ids(out.afterMark) === "102" && JSON.stringify(out.subs1) === JSON.stringify(["Por entregar (1)", "Entregados (1)", "Todos (2)"]), { after: out.afterMark, s: out.subs1 });

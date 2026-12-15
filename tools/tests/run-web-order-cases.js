@@ -93,7 +93,7 @@ const server = https.createServer({ key: fs.readFileSync(path.join(FIX, "mock-ap
     const LIST = "#parkedTicketsOverlay .parked-modal, #parkedTicketsOverlay > div";
     const observe = () => win.evaluate(() => ({
       botones: Array.from(document.querySelectorAll("#parkedFilterTabs button")).filter((b) => !b.classList.contains("hidden")).map((b) => b.textContent.trim().replace(/\s+/g, " ") + (b.classList.contains("is-active") ? " *" : "")),
-      subvistas: Array.from(document.querySelectorAll("#parkedTicketsList .parked-web-subtab")).map((b) => b.textContent.trim() + (b.classList.contains("is-active") ? " *" : "")),
+      subvistas: Array.from(document.querySelectorAll("#parkedWebSubWrap [data-web-sub]")).map((b) => b.textContent.trim() + (b.classList.contains("is-active") ? " *" : "")),
       webDestacado: document.getElementById("parkedFilterWeb")?.classList.contains("has-pending") || false,
       filasWeb: Array.from(document.querySelectorAll("#parkedTicketsList .parked-web-order")).map((d) => ({
         pedido: (d.querySelector(".pt-title")?.textContent || "").replace(/\s+/g, " ").trim(),

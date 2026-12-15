@@ -24028,7 +24028,7 @@ function buildWebOrderCard(o, isDone, rerender) {
         <span class="ticket-badge parked-web-badge">WEB</span>
         ${escapeHtml(`Pedido web #${o.num}`)}
       </div>
-      <div class="pt-sub">${isDone ? '<span class="ticket-badge ticket-badge-ok parked-web-state">✔ PAGADO · ENTREGADO</span>' : '<span class="ticket-badge ticket-badge-partial parked-web-state">✔ PAGADO · POR ENTREGAR</span>'} ${escapeHtml([o.fecha, hora].filter(Boolean).join(" "))} · ${escapeHtml(o.clientName || "Cliente")} · ${escapeHtml(o.codigo || "")}</div>
+      <div class="pt-sub">${isDone ? '<span class="ticket-badge ticket-badge-ok parked-web-state">✔ ENTREGADO</span>' : '<span class="ticket-badge ticket-badge-partial parked-web-state">POR ENTREGAR</span>'} ${escapeHtml([o.fecha, hora].filter(Boolean).join(" "))} · ${escapeHtml(o.clientName || "Cliente")} · ${escapeHtml(o.codigo || "")}</div>
     </div>
     <div class="pt-mid">
       <div class="pt-items">${escapeHtml(preview)}</div>
@@ -24079,26 +24079,6 @@ function renderParkedWebOrdersSection(listEl, term) {
   const pending = __webOrdersState.pending.filter(matches);
   const done = __webOrdersState.done.filter(matches);
   const rerender = () => renderParkedTicketsModal();
-
-  const bar = document.createElement("div");
-  bar.className = "parked-web-subtabs";
-  [
-    { key: "pending", label: `Por entregar (${pending.length})` },
-    { key: "done", label: `Entregados (${done.length})` },
-    { key: "all", label: `Todos (${pending.length + done.length})` },
-  ].forEach((t) => {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.className = `cart-btn tickets-tab-btn parked-web-subtab${__webOrdersSubView === t.key ? " is-active" : ""}`;
-    b.dataset.webSub = t.key;
-    b.textContent = t.label;
-    b.onclick = () => {
-      __webOrdersSubView = t.key;
-      rerender();
-    };
-    bar.appendChild(b);
-  });
-  listEl.appendChild(bar);
 
   const showPending = __webOrdersSubView !== "done";
   const showDone = __webOrdersSubView !== "pending";
@@ -24557,6 +24537,42 @@ function syncParkedToolbarUI() {
 
   if (parkedFilterTabs) {
     parkedFilterTabs.classList.toggle("hidden", mesaScoped);
+  }
+  // Subvistas de «Web» (Por entregar / Entregados / Todos): en la barra, justo encima de «Sync al dia», como Hoy / Dias anteriores.
+  const parkedWebSubWrap = document.getElementById("parkedWebSubWrap");
+  if (parkedWebSubWrap) {
+    const showWebSub = webHasAny && parkedViewState.filter === "web";
+    parkedWebSubWrap.classList.toggle("hidden", !showWebSub);
+    if (showWebSub) {
+      const nPend = __webOrdersState.pending.length;
+      const nDone = __webOrdersState.done.length;
+      const defs = [
+        { key: "pending", label: `Por entregar (${nPend})` },
+        { key: "done", label: `Entregados (${nDone})` },
+        { key: "all", label: `Todos (${nPend + nDone})` },
+      ];
+      const sig = `${__webOrdersSubView}|${defs.map((d) => d.label).join("|")}`;
+      if (parkedWebSubWrap.dataset.sig !== sig) {
+        parkedWebSubWrap.dataset.sig = sig;
+        parkedWebSubWrap.innerHTML = "";
+        defs.forEach((d) => {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = `cart-btn tickets-tab-btn${__webOrdersSubView === d.key ? " is-active" : ""}`;
+          b.style.cssText = "font-size: 13px; padding: 6px 12px;";
+          b.dataset.webSub = d.key;
+          b.textContent = d.label;
+          b.onclick = () => {
+            __webOrdersSubView = d.key;
+            syncParkedToolbarUI();
+            renderParkedTicketsModal();
+          };
+          parkedWebSubWrap.appendChild(b);
+        });
+      }
+    } else {
+      parkedWebSubWrap.dataset.sig = "";
+    }
   }
   if (parkedDocTypeTabs) {
     parkedDocTypeTabs.classList.add("hidden");
@@ -25024,7 +25040,7 @@ function ensureParkedToolbar() {
     </div>
 
     <div id="parkedSyncTopWrap" class="tickets-tabs" style="margin-left: 10px;">
-      <button id="parkedSummaryBtn" type="button" class="cart-btn tickets-tab-btn hidden" style="font-size: 13px; padding: 6px 12px;" title="Resumen de aparcados y pedidos web: cuanto hay que preparar">
+      <button id="parkedSummaryBtn" type="button" class="cart-btn tickets-tab-btn parked-summary-action-btn hidden" style="font-size: 13px; padding: 6px 12px;" title="Resumen de aparcados y pedidos web: cuanto hay que preparar">
         Resumen
       </button>
       <button id="parkedSyncNowBtn" type="button" class="cart-btn tickets-tab-btn parked-sync-action-btn" style="font-size: 13px; padding: 6px 12px;" title="Forzar sincronizacion ahora">
@@ -25068,6 +25084,8 @@ function ensureParkedToolbar() {
         Borrar pendientes
       </button>
     </div>
+
+    <div id="parkedWebSubWrap" class="tickets-tabs hidden" style="margin: 6px 0 0 0; flex-basis: 100%; padding-left: 10px;"></div>
 
     <div id="parkedSyncConflictsMiniLog" class="hidden" style="flex-basis: 100%; margin: 6px 0 0 10px; font-size: 12px; color: #7a2e00; background: #fff3e8; border: 1px solid #ffd4ad; border-radius: 8px; padding: 6px 10px;"></div>
     <div id="parkedSyncHealthBadge" style="flex-basis: 100%; margin: 6px 0 0 10px; font-size: 12px; color: #14532d; background: #eaf8ef; border: 1px solid #bbf7d0; border-radius: 8px; padding: 6px 10px;"></div>
