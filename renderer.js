@@ -23770,7 +23770,7 @@ function buildParkedSummaryTabsHtml(scoped, defaultMode = "all", web = null) {
     .map((m) => {
       const stats = buildParkedSummaryStats(scoped, m.key, web);
       const active = m.key === def;
-      return `<button type="button" class="parked-summary-tab${active ? " is-active" : ""}" data-summary-tab="${m.key}" aria-selected="${active ? "true" : "false"}">${escapeHtmlForModal(m.label)} (${stats.ticketsTotal})</button>`;
+      return `<button type="button" class="parked-summary-tab${active ? " is-active" : ""}" data-summary-tab="${m.key}" aria-selected="${active ? "true" : "false"}">${escapeHtmlForModal(m.label)} (${m.key === "web" ? stats.webOrdersCount : stats.ticketsTotal})</button>`;
     })
     .join("");
 

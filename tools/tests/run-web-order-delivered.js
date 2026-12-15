@@ -199,6 +199,7 @@ const server = https.createServer({ key: fs.readFileSync(path.join(FIX, "mock-ap
     await waitFor(() => document.querySelector(".parked-summary-dialog [data-summary-tab]"));
     await win.evaluate(() => document.querySelector('.parked-summary-dialog [data-summary-tab="web"]').click());
     out.sumWeb1 = await win.evaluate(() => ({
+      tabs: Array.from(document.querySelectorAll(".parked-summary-dialog [data-summary-tab]")).map((b) => b.textContent.trim()),
       rows: document.querySelectorAll('.parked-summary-dialog [data-web-order-row]').length,
       text: document.querySelector('.parked-summary-dialog [data-summary-section="web"]').textContent.replace(/\s+/g, " ").trim(),
     }));
@@ -258,6 +259,7 @@ const server = https.createServer({ key: fs.readFileSync(path.join(FIX, "mock-ap
     const w1 = out.sumWeb1 || {}, w2 = out.sumWeb2 || {}, w3 = out.sumWeb3 || {};
     check("D9 la pestaña «Web» del Resumen lista los 2 pedidos con «Entregado»", w1.rows === 2 && /Pedido web #1001/.test(w1.text || "") && /Pedido web #1002/.test(w1.text || "") && (w1.text.match(/Entregado/g) || []).length >= 2, w1);
     check("D9 marcar desde el Resumen guarda en el servidor, deja la pestaña «Web» activa, rehace las cifras (1 pedido) y ofrece «Desmarcar»", w2.activeTab === "web" && w2.post && w2.post.idfactura === 102 && w2.post.delivered === true && /Desmarcar/.test(w2.text || "") && /Entregados hoy \(1\)/.test(w2.text || "") && JSON.stringify(w2.tabs).includes("Web"), w2);
+    check("D9 la pestaña «Web» muestra cuantos pedidos quedan por entregar (no «Web (0)»): antes de marcar 2, tras marcar 1", (w1.tabs || []).some((x) => x === "Web (2)") && (w2.tabs || []).some((x) => x === "Web (1)"), { a: w1.tabs, b: w2.tabs });
     check("D9 «Desmarcar» en el Resumen vuelve a dejar los 2 pendientes", !/Desmarcar/.test(w3.text || "") && /Pedido web #1002/.test(w3.text || ""), w3);
     const rp = out.realPrint || {};
     check("D12 imprimir con la funcion real acepta la factura del pedido web tal como llega de FacturaScripts y manda a la impresora el numero, el total y sus lineas", rp.err === "" && /FAC101/.test(String(rp.numero || "")) && Number(rp.total) === 27.5 && (rp.lineas || []).length >= 2, rp);
