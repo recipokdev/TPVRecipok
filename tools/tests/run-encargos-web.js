@@ -132,11 +132,12 @@ function check(name, cond, extra) {
     const tm = await win.evaluate(() => [...document.querySelectorAll("#encListBody .enc-item")].map((e) => {
       const h = e.querySelector(".enc-item-time strong").getBoundingClientRect(), r = e.getBoundingClientRect(), mv = e.querySelectorAll(".enc-item-move .enc-item-mv");
       const cx = (b) => b.left + b.width / 2, cy = (b) => b.top + b.height / 2;
-      if (mv.length) { const mid = mv[1].getBoundingClientRect(), top = mv[0].getBoundingClientRect(); return { kind: "mv", dx: Math.round(cx(h) - cx(mid)), gap: Math.round(top.top - h.bottom) }; }
+      if (mv.length) { const mid = mv[1].getBoundingClientRect(), top = mv[0].getBoundingClientRect(); return { kind: "mv", dx: Math.round(cx(h) - cx(mid)), gap: Math.round(top.top - h.bottom), dy: Math.round((h.top + mid.bottom) / 2 - cy(r)) }; }
       return { kind: "solo", dy: Math.round(cy(h) - cy(r)) };
     }));
     check("sin flechas la hora queda centrada en vertical en toda la fila", tm.filter((t) => t.kind === "solo").length >= 2 && tm.filter((t) => t.kind === "solo").every((t) => Math.abs(t.dy) <= 6), tm);
     check("con flechas la hora queda justo encima, centrada sobre la flecha del medio (los dos puntos sobre la flecha), sin hueco", tm.filter((t) => t.kind === "mv").length >= 2 && tm.filter((t) => t.kind === "mv").every((t) => Math.abs(t.dx) <= 2 && t.gap >= 0 && t.gap <= 10), tm);
+    check("y el bloque hora + flechas queda centrado en vertical en toda la fila (tambien en las filas altas, con muchos productos)", tm.filter((t) => t.kind === "mv").every((t) => Math.abs(t.dy) <= 6), tm);
     check("en «Por recogida» no sobra la etiqueta de debajo de la hora (recogida/vencido/web)", await win.evaluate(() => !/\b(recogida|vencido)\b/.test(document.getElementById("encListBody").textContent.replace(/FALTA RECOGER|VENCIDO|PAGADO · RECOGER/g, ""))));
     check("en cada fila los importes y el estado quedan centrados a la misma altura (piso 1)", bal.length > 0 && bal.every((b) => Math.abs(b.t - b.m) <= 4 && Math.abs(b.m - b.c) <= 4), bal);
     if (SHOT) {

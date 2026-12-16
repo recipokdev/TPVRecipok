@@ -12711,10 +12711,6 @@ body.theme-dark .email-config-qrtext code {
   text-align: center;
   align-self: center;
 }
-.enc-item-time.has-mv {
-  align-self: start;
-  padding-top: 2px;
-}
 .enc-item-time .enc-item-move {
   margin-top: 2px;
   justify-content: center;
