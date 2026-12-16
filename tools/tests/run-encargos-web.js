@@ -135,6 +135,13 @@ function check(name, cond, extra) {
       if (mv.length) { const mid = mv[1].getBoundingClientRect(), top = mv[0].getBoundingClientRect(); return { kind: "mv", dx: Math.round(cx(h) - cx(mid)), gap: Math.round(top.top - h.bottom), dy: Math.round((h.top + mid.bottom) / 2 - cy(r)) }; }
       return { kind: "solo", dy: Math.round(cy(h) - cy(r)) };
     }));
+    const side = await win.evaluate(() => Object.fromEntries([...document.querySelectorAll("#encListBody .enc-item")].map((e) => {
+      const r = e.getBoundingClientRect(), m = e.querySelector(".enc-item-money").getBoundingClientRect();
+      const name = e.querySelector(".enc-item-main strong").textContent.replace(/\s+/g, " ").trim().replace(/^WEB /, "").replace(/^Nº \d+ /, "").slice(0, 12);
+      return [name, { dy: Math.round(m.top + m.height / 2 - (r.top + r.height / 2)), side: !!e.querySelector(".side-center") }];
+    })));
+    check("si los productos caben bajo el nombre, total/estado/botones se centran en vertical en toda la fila (Ana, Carlos, Marta, Luis)", ["Ana Web", "Carlos Web", "Marta", "Luis"].every((n) => side[n] && side[n].side && Math.abs(side[n].dy) <= 6), side);
+    check("si los productos llegan hasta el total (fila larga) esa parte se queda arriba y los productos usan todo el ancho", Object.entries(side).some(([n, v]) => /Maria del/.test(n) && !v.side && v.dy < -20), side);
     check("sin flechas la hora queda centrada en vertical en toda la fila", tm.filter((t) => t.kind === "solo").length >= 2 && tm.filter((t) => t.kind === "solo").every((t) => Math.abs(t.dy) <= 6), tm);
     check("con flechas la hora queda justo encima, centrada sobre la flecha del medio (los dos puntos sobre la flecha), sin hueco", tm.filter((t) => t.kind === "mv").length >= 2 && tm.filter((t) => t.kind === "mv").every((t) => Math.abs(t.dx) <= 2 && t.gap >= 0 && t.gap <= 10), tm);
     check("y el bloque hora + flechas queda centrado en vertical en toda la fila (tambien en las filas altas, con muchos productos)", tm.filter((t) => t.kind === "mv").every((t) => Math.abs(t.dy) <= 6), tm);

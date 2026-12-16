@@ -12700,6 +12700,7 @@ body.theme-dark .email-config-qrtext code {
 /* Dos pisos dentro del bloque de la derecha: arriba lo que se lee de un vistazo (nombre, importes, estado y botones); abajo los productos y la nota, empezando bajo el nombre.
    A la izquierda, aparte, la hora: centrada en toda la fila; si hay flechas de ordenar van justo debajo y la hora queda centrada sobre ellas. */
 .enc-item-body {
+  align-self: center;
   display: grid;
   grid-template-columns: minmax(0, 1fr) 118px 96px 150px 150px;
   align-items: start;
@@ -12721,6 +12722,27 @@ body.theme-dark .email-config-qrtext code {
 }
 .enc-item-extra .enc-item-lines {
   margin-top: 0;
+}
+/* Medicion (solo mientras se calcula): los productos y la nota en una sola linea, con su ancho natural. */
+.enc-item-body.is-measuring .enc-item-extra .enc-item-lines {
+  flex-wrap: nowrap;
+  width: max-content;
+}
+.enc-item-body.is-measuring .enc-item-extra .enc-item-note {
+  width: max-content;
+  white-space: nowrap;
+}
+/* Los productos caben bajo el nombre: total, estado y botones centrados en vertical en toda la fila. */
+.enc-item-body.side-center .enc-item-money,
+.enc-item-body.side-center .enc-item-pend,
+.enc-item-body.side-center .enc-item-chip,
+.enc-item-body.side-center .enc-item-act {
+  grid-row: 1 / span 2;
+  align-self: center;
+}
+.enc-item-body.side-center .enc-item-extra {
+  grid-column: 1;
+  grid-row: 2;
 }
 .enc-item-extra .enc-item-note {
   margin-top: 6px;

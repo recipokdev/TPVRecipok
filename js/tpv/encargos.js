@@ -2613,6 +2613,30 @@
     pop.classList.toggle("hidden", !open);
   }
 
+  // Si los productos (y la nota) caben bajo el nombre sin llegar a la columna del total, la parte derecha de la fila (total, estado y botones) se centra en vertical
+  // en toda la fila (clase side-center); si llegan hasta ahi, esa parte se queda arriba y los productos ocupan todo el ancho. Depende del ancho real de la ventana:
+  // se mide al pintar y al cambiar de tamano. Primero se miden todas las filas y despues se aplican las clases (asi no se recalcula el diseno fila a fila).
+  function fitListRows() {
+    const box = $("encListBody");
+    if (!box) return;
+    const bodies = [...box.querySelectorAll(".enc-item-body")].filter((b) => b.querySelector(":scope > .enc-item-extra"));
+    bodies.forEach((b) => b.classList.remove("side-center"));
+    bodies.forEach((b) => b.classList.add("is-measuring"));
+    const fits = bodies.map((b) => {
+      const avail = b.querySelector(":scope > .enc-item-main").getBoundingClientRect().width;
+      const need = Math.max(0, ...[...b.querySelectorAll(":scope > .enc-item-extra > *")].map((c) => c.getBoundingClientRect().width));
+      return need <= avail + 0.5;
+    });
+    bodies.forEach((b) => b.classList.remove("is-measuring"));
+    bodies.forEach((b, i) => b.classList.toggle("side-center", fits[i]));
+  }
+  let fitTimer = null;
+  window.addEventListener("resize", () => {
+    if (!list.open) return;
+    clearTimeout(fitTimer);
+    fitTimer = setTimeout(fitListRows, 120);
+  });
+
   function renderList() {
     if (drag?.active) return; // un repintado en pleno arrastre (p. ej. llega un cambio de otro terminal) lo cortaria
     document.querySelectorAll("#encListGroups button[data-group]").forEach((b) => b.classList.toggle("is-on", b.dataset.group === list.group));
@@ -2715,6 +2739,7 @@
           `</div></div>`;
       });
       box.innerHTML = html;
+      fitListRows();
     }
     const cartLines = typeof hasVisibleCartLines === "function" ? hasVisibleCartLines() : false;
     $("encListNewBtn").disabled = !!passButtonReason();
