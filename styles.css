@@ -4366,7 +4366,7 @@ body.theme-dark .enc-close-table th {
 .enc-item {
   box-sizing: border-box;
   display: grid;
-  grid-template-columns: 80px minmax(0, 1fr) 150px 120px 170px 96px;
+  grid-template-columns: 80px minmax(0, 1fr) 150px 120px 170px 156px;
   align-items: center;
   gap: 12px;
   width: 100%;
@@ -12676,6 +12676,16 @@ body.theme-dark .email-config-qrtext code {
 .enc-item-chip,
 .enc-item-act {
   align-self: center;
+}
+.enc-item-act:has(.enc-web-print) {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.enc-item-act .enc-web-print {
+  flex: 0 0 auto;
+  padding: 9px 10px;
 }
 .enc-item-x {
   border: 1px solid #fecaca;
