@@ -12688,17 +12688,46 @@ body.theme-dark .email-config-qrtext code {
   gap: 8px;
 }
 /* Productos y nota en una segunda linea a todo el ancho (debajo del nombre y los importes), no apretados en la columna del nombre. */
-.enc-item.has-extra {
+.enc-item {
   row-gap: 6px;
 }
-.enc-item.has-extra > .enc-item-time {
-  grid-row: 1 / span 2;
+.enc-item.is-web-pad {
+  padding-left: 52px;
+}
+.enc-item-main {
+  align-self: center;
+}
+/* Dos pisos: arriba lo que se lee de un vistazo (hora, nombre, importes, estado y botones); abajo lo secundario (etiqueta de la hora, flechas de ordenar, productos y nota). */
+.enc-item-floor2 {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+}
+.enc-item-sub {
+  flex: 0 0 80px;
+  padding-top: 2px;
+}
+.enc-item-moveslot {
+  flex: 0 0 78px;
+  min-height: 1px;
+}
+.enc-item-moveslot .enc-item-move {
+  margin-top: 0;
+  justify-content: flex-start;
 }
 .enc-item-extra {
-  grid-column: 2 / -1;
+  flex: 1 1 0;
   min-width: 0;
 }
 .enc-item-extra .enc-item-lines {
+  margin-top: 0;
+}
+.enc-item-extra .enc-item-note {
+  margin-top: 6px;
+}
+.enc-item-extra > :first-child {
   margin-top: 0;
 }
 .enc-item-chip {

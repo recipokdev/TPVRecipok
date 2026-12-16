@@ -117,9 +117,17 @@ function check(name, cond, extra) {
       const it = [...document.querySelectorAll("#encListBody .enc-item")].find((e) => /Vega-Hernandez/.test(e.textContent));
       if (!it) return null;
       const m = it.querySelector(".enc-item-main").getBoundingClientRect(), x = it.querySelector(".enc-item-extra")?.getBoundingClientRect(), r = it.getBoundingClientRect();
-      return x ? { extraBelow: x.top >= m.bottom - 1, extraWider: x.width > m.width * 1.8, inside: x.bottom <= r.bottom + 1, h: Math.round(r.height) } : { noExtra: true };
+      // dos pisos: arriba (hora, nombre, importes, estado y botones) a la misma altura y centrados; abajo la etiqueta de la hora, las flechas y los productos
+      const money = it.querySelector(".enc-item-money").getBoundingClientRect(), f2 = it.querySelector(".enc-item-floor2").getBoundingClientRect();
+      return x ? { extraBelow: x.top >= m.bottom - 1, extraWider: x.width > m.width * 1.8, inside: x.bottom <= r.bottom + 1, h: Math.round(r.height), floor2Below: f2.top >= money.bottom - 1 } : { noExtra: true };
     });
-    check("los productos y la nota van en una segunda linea, debajo del nombre y mas anchos que su columna", !!lay && lay.extraBelow && lay.extraWider && lay.inside, lay);
+    check("los productos y la nota van en una segunda linea, debajo del nombre y mas anchos que su columna", !!lay && lay.extraBelow && lay.extraWider && lay.inside && lay.floor2Below, lay);
+    const bal = await win.evaluate(() => [...document.querySelectorAll("#encListBody .enc-item")].filter((e) => !e.querySelector(".enc-item-extra") || e.querySelector(".enc-item-lines")).slice(0, 5).map((e) => {
+      const r = e.getBoundingClientRect(), t = e.querySelector(".enc-item-time strong").getBoundingClientRect(), m = e.querySelector(".enc-item-money").getBoundingClientRect(), c = e.querySelector(".enc-item-chip").getBoundingClientRect();
+      const cy = (b) => b.top + b.height / 2;
+      return { t: Math.round(cy(t)), m: Math.round(cy(m)), c: Math.round(cy(c)) };
+    }));
+    check("en cada fila la hora, los importes y el estado quedan centrados a la misma altura (piso 1)", bal.length > 0 && bal.every((b) => Math.abs(b.t - b.m) <= 4 && Math.abs(b.m - b.c) <= 4), bal);
     if (SHOT) {
       try { await app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]; w.setSize(900, 780); }); await win.waitForTimeout(600); } catch {}
       if (process.argv.includes("--scroll")) { await win.evaluate(() => { const it = [...document.querySelectorAll("#encListBody .enc-item")].find((e) => /Vega-Hernandez/.test(e.textContent)); it?.scrollIntoView({ block: "center" }); }); await win.waitForTimeout(400); }

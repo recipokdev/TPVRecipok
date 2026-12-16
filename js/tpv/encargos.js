@@ -2287,7 +2287,7 @@
     const q = W.norm(list.q);
     return rows.filter((r) => W.norm(`${r.webOrder.num} ${r.customerName} ${r.webOrder.codigo} web pedido ${r.lines.map((l) => l.name).join(" ")}`).includes(q));
   }
-  function webRowHtml(o, byCreation) {
+  function webRowHtml(o, byCreation, canMove) {
     const w = o.webOrder;
     const done = o.status !== "pendiente";
     const hora = String(o.pickupAt).slice(11, 16);
@@ -2297,8 +2297,8 @@
     const deliveredTxt = d ? `Entregado${whenTxt ? ` a las ${whenTxt}` : ""}${d.terminalName ? ` · ${d.terminalName}` : ""}${d.user ? ` · ${d.user}` : ""}` : "";
     const lines = (o.lines || []).map((l) => `<span class="enc-item-line">${escapeHtml(fmtQty(l.qty))} × ${escapeHtml(l.name)}</span>`).join("");
     return (
-      `<div class="enc-item is-web${lines ? " has-extra" : ""}${done ? "" : " is-today"}" data-web-id="${escapeHtml(String(w.idfactura))}">` +
-      `<div class="enc-item-time"><strong>${escapeHtml(hora)}</strong><small>${byCreation ? "hoy" : "web"}</small></div>` +
+      `<div class="enc-item is-web${canMove ? " is-web-pad" : ""}${done ? "" : " is-today"}" data-web-id="${escapeHtml(String(w.idfactura))}">` +
+      `<div class="enc-item-time"><strong>${escapeHtml(hora)}</strong></div>` +
       `<div class="enc-item-main"><strong><span class="ticket-badge parked-web-badge">WEB</span> ${escapeHtml(o.customerName)}</strong><small>Pedido web #${escapeHtml(String(w.num))}</small>` +
       `${deliveredTxt ? `<small>${escapeHtml(deliveredTxt)}</small>` : ""}</div>` +
       `<div class="enc-item-money"><span>Total ${escapeHtml(fmtMoney(o.total))}</span><small>Pagado en la web</small></div>` +
@@ -2306,7 +2306,9 @@
       `<div class="enc-item-chip ${done ? "is-done" : "is-web-wait"}">${done ? "ENTREGADO" : "POR ENTREGAR"}</div>` +
       `<div class="enc-item-act"><button type="button" class="pt-print enc-web-print" data-web-print="${escapeHtml(String(w.idfactura))}" title="Imprimir pedido web" aria-label="Imprimir">🖨</button>` +
       `<button type="button" class="parked-web-deliver-btn enc-web-deliver${done ? " is-undo" : ""}" data-web-deliver="${escapeHtml(String(w.idfactura))}">${done ? "Desmarcar" : "Entregado"}</button></div>` +
-      (lines ? `<div class="enc-item-extra"><div class="enc-item-lines">${lines}</div></div>` : "") +
+      // Piso 2: la etiqueta de debajo de la hora (en pedidos web, «web»), el hueco de las flechas (solo para que todo quede alineado) y los productos.
+      `<div class="enc-item-floor2"><div class="enc-item-sub"><small>${byCreation ? "hoy" : "web"}</small></div>${canMove ? `<div class="enc-item-moveslot"></div>` : ""}` +
+      `${lines ? `<div class="enc-item-extra"><div class="enc-item-lines">${lines}</div></div>` : ""}</div>` +
       `</div>`
     );
   }
@@ -2690,7 +2692,7 @@
         }
         if (!groupOpen) return;
         if (o.isWeb) {
-          html += webRowHtml(o, byCreation);
+          html += webRowHtml(o, byCreation, canMove);
           return;
         }
         const chip = orderChip(o, today);
@@ -2698,15 +2700,17 @@
         const isToday = o.status === "pendiente" && key === today;
         const extraHtml = orderLinesHtml(o);
         html +=
-          `<div role="button" tabindex="0" class="enc-item${extraHtml ? " has-extra" : ""}${late ? " is-late" : ""}${isToday ? " is-today" : ""}${canMove && (dayRows[gDay(o)] || []).length > 1 ? " is-sortable" : ""}" data-id="${o.id}"${canMove ? ` data-day="${escapeHtml(gDay(o))}"` : ""}>` +
+          `<div role="button" tabindex="0" class="enc-item${late ? " is-late" : ""}${isToday ? " is-today" : ""}${canMove && (dayRows[gDay(o)] || []).length > 1 ? " is-sortable" : ""}" data-id="${o.id}"${canMove ? ` data-day="${escapeHtml(gDay(o))}"` : ""}>` +
           (canMove && (dayRows[gDay(o)] || []).length > 1 ? `<div class="enc-item-grip" title="Arrastra para cambiar el orden de este encargo (su número no cambia)">⠿</div>` : "") +
-          `<div class="enc-item-time"><strong>${escapeHtml(String(o.pickupAt).slice(11, 16))}</strong><small>${byCreation ? escapeHtml(key === today ? "hoy" : dayLabelLong(key)) : late ? "vencido" : "recogida"}</small>${canMove ? moveBtns(o) : ""}</div>` +
+          `<div class="enc-item-time"><strong>${escapeHtml(String(o.pickupAt).slice(11, 16))}</strong></div>` +
           `<div class="enc-item-main"><strong${orderNoShort(o) ? ` class="enc-item-has-no" data-no="${escapeHtml(orderNoShort(o))}"` : ""}>${escapeHtml(o.customerName)}</strong>${o.customerPhone ? `<small>📞 ${escapeHtml(o.customerPhone)}</small>` : ""}${orderRouteHtml(o)}</div>` +
           `<div class="enc-item-money"><span>Total ${escapeHtml(fmtMoney(o.total))}</span><small>Anticipo ${escapeHtml(fmtMoney(o.collected))}</small></div>` +
           `<div class="enc-item-pend ${o.pending > 0 ? "is-due" : "is-ok"}">${o.status === "pendiente" ? `${o.pending > 0 ? escapeHtml(fmtMoney(o.pending)) : "Pagado"}` : ""}</div>` +
           `<div class="enc-item-chip ${chip.cls}">${chip.text}</div>` +
           `<div class="enc-item-act">${o.status === "pendiente" ? `<button type="button" class="enc-item-x" data-cancel-id="${o.id}" title="Cancelar este encargo">Cancelar</button>` : ""}</div>` +
-          (extraHtml ? `<div class="enc-item-extra">${extraHtml}</div>` : "") +
+          // Piso 2: la etiqueta de debajo de la hora, las flechas de ordenar y los productos con la nota.
+          `<div class="enc-item-floor2"><div class="enc-item-sub"><small>${byCreation ? escapeHtml(key === today ? "hoy" : dayLabelLong(key)) : late ? "vencido" : "recogida"}</small></div>` +
+          `${canMove ? `<div class="enc-item-moveslot">${moveBtns(o)}</div>` : ""}${extraHtml ? `<div class="enc-item-extra">${extraHtml}</div>` : ""}</div>` +
           `</div>`;
       });
       box.innerHTML = html;
