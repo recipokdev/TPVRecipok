@@ -2701,7 +2701,7 @@
           `<div class="enc-item-time"><strong>${escapeHtml(String(o.pickupAt).slice(11, 16))}</strong><small>${byCreation ? escapeHtml(key === today ? "hoy" : dayLabelLong(key)) : late ? "vencido" : "recogida"}</small>${canMove ? moveBtns(o) : ""}</div>` +
           `<div class="enc-item-main"><strong${orderNoShort(o) ? ` class="enc-item-has-no" data-no="${escapeHtml(orderNoShort(o))}"` : ""}>${escapeHtml(o.customerName)}</strong>${o.customerPhone ? `<small>📞 ${escapeHtml(o.customerPhone)}</small>` : ""}${orderRouteHtml(o)}${orderLinesHtml(o)}</div>` +
           `<div class="enc-item-money"><span>Total ${escapeHtml(fmtMoney(o.total))}</span><small>Anticipo ${escapeHtml(fmtMoney(o.collected))}</small></div>` +
-          `<div class="enc-item-pend ${o.pending > 0 ? "is-due" : "is-ok"}">${o.status === "pendiente" ? `${escapeHtml(fmtMoney(o.pending))}` : ""}</div>` +
+          `<div class="enc-item-pend ${o.pending > 0 ? "is-due" : "is-ok"}">${o.status === "pendiente" ? `${o.pending > 0 ? escapeHtml(fmtMoney(o.pending)) : "Pagado"}` : ""}</div>` +
           `<div class="enc-item-chip ${chip.cls}">${chip.text}</div>` +
           `<div class="enc-item-act">${o.status === "pendiente" ? `<button type="button" class="enc-item-x" data-cancel-id="${o.id}" title="Cancelar este encargo">Cancelar</button>` : ""}</div>` +
           `</div>`;

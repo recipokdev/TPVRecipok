@@ -45,7 +45,7 @@ function check(name, cond, extra) {
         pickupAt: dk(pick) + " " + hhmm, total: 10, collected: 0, pending: 10, lines, version: 1, codcliente: "1" });
       window.__fake = { rows: [
         mk(1, 0, "10:00", "Marta", [L("Pollo asado", "POLLO", 2)]),
-        mk(2, 0, "14:00", "Luis", [L("Pollo asado", "POLLO", 1)]),
+        { ...mk(2, 0, "14:00", "Luis", [L("Pollo asado", "POLLO", 1)]), collected: 10, pending: 0 },
         mk(3, 1, "12:00", "Elena", [L("Pollo asado", "POLLO", 4)]),
       ] };
       window.__dk = dk;
@@ -93,7 +93,7 @@ function check(name, cond, extra) {
       web: e.classList.contains("is-web"), id: e.dataset.id || e.dataset.webId, name: (e.querySelector(".enc-item-main strong")?.textContent || "").replace(/\s+/g, " ").trim(),
       time: e.querySelector(".enc-item-time strong")?.textContent.trim(), chip: e.querySelector(".enc-item-chip")?.textContent.trim(),
       cancel: !!e.querySelector(".enc-item-x"), grip: !!e.querySelector(".enc-item-grip"), mv: !!e.querySelector(".enc-item-mv"),
-      btn: e.querySelector(".enc-web-deliver")?.textContent.trim() || "", text: e.textContent.replace(/\s+/g, " ").trim(),
+      pend: e.querySelector(".enc-item-pend")?.textContent.trim() || "", btn: e.querySelector(".enc-web-deliver")?.textContent.trim() || "", text: e.textContent.replace(/\s+/g, " ").trim(),
     })));
     const tabLabel = () => win.evaluate(() => document.querySelector('#encListTabs button[data-tab="pendiente"]').textContent.trim());
     const gotoTab = async (t) => { await win.evaluate((x) => document.querySelector(`#encListTabs button[data-tab="${x}"]`).click(), t); await win.waitForTimeout(900); };
@@ -108,6 +108,9 @@ function check(name, cond, extra) {
     const w1 = rows.find((r) => r.web && /Carlos/.test(r.name));
     check("la fila web lleva la etiqueta WEB, el nº de pedido, lo que lleva (sin el envío) y «POR ENTREGAR»", !!w1 && /WEB/.test(w1.name) && /#7001/.test(w1.text) && /3 × Pollo asado/.test(w1.text) && !/envío|ENV/i.test(w1.text) && w1.chip === "POR ENTREGAR" && /Pagado en la web/.test(w1.text), w1);
     check("la fila web tiene «Entregado» y NO tiene Cancelar, ni asa de arrastre, ni botones de mover", !!w1 && w1.btn === "Entregado" && !w1.cancel && !w1.grip && !w1.mv, w1);
+    const luis = rows.find((r) => !r.web && /Luis/.test(r.name));
+    const marta = rows.find((r) => !r.web && /Marta/.test(r.name));
+    check("un encargo con el anticipo entero muestra «Pagado» (no «0,00 €») y uno con deuda solo el importe en rojo", !!luis && /Pagado/.test(luis.pend) && !/0,00/.test(luis.pend) && !!marta && /^10,00/.test(marta.pend) && !/Falta/.test(marta.pend), { luis: luis?.pend, marta: marta?.pend });
     check("los encargos de verdad siguen con su Cancelar", rows.filter((r) => !r.web && r.time).every((r) => r.cancel), rows.filter((r) => !r.web));
     if (SHOT) {
       if (process.argv.includes("--dark")) { await win.evaluate(() => { try { localStorage.setItem("tpv_theme_mode", "dark"); } catch {} applyThemeMode("dark", { persist: false }); }); }
