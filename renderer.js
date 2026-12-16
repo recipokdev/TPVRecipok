@@ -27694,6 +27694,10 @@ function setCurrentTerminal(terminal) {
 
   // ✅ persistir el NUEVO
   if (currentTerminal?.id) persistTerminalToCfg(currentTerminal.id);
+  // El nombre tambien (solo para los avisos de actualizacion del servidor: asi se sabe QUE equipo es cada uno).
+  try {
+    if (currentTerminal?.id) window.TPV_CFG?.set?.("tpv.idtpvName", String(currentTerminal.name || "").slice(0, 40));
+  } catch {}
 
   // fallback opcional
   try {

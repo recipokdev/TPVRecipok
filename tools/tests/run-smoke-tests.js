@@ -8807,6 +8807,16 @@ mustContain(
   "function listWebRows()",
   "The Encargos list merges today's web orders as virtual rows (not real encargos: no stock reservation, no caja, no invoice)",
 );
+mustContain(
+  fs.readFileSync(path.join(__dirname, "..", "..", "main.js"), "utf8"),
+  "...describeMachineBase(),",
+  "Every update event carries which PC / terminal it comes from (host, terminalId, terminalName, winBuild) so the server log can tell a shop's PCs apart",
+);
+mustContain(
+  renderer,
+  'window.TPV_CFG?.set?.("tpv.idtpvName"',
+  "The renderer stores the terminal NAME in the config so the main process can put it in the update events",
+);
 // Pedidos web «Entregado» (Asador, 15-dic-2026). La prueba de comportamiento es run-web-order-delivered.js (bateria, standard).
 mustContain(
   renderer,

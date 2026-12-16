@@ -23,8 +23,13 @@ foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
     if ($slug === '' || ($onlySlug !== '' && $slug !== $onlySlug)) continue;
     $ver = (string)($c['currentVersion'] ?? '');
     $ip = (string)($c['requestIp'] ?? '?');
-    $key = $slug . '|' . $ip;
-    $row = $seen[$key] ?? ['slug' => $slug, 'ip' => $ip, 'ver' => '', 'last' => '', 'retries' => 0, 'errors' => 0, 'target' => ''];
+    // Desde la 0.2.93 los eventos traen el nombre del PC y del terminal: se agrupa por equipo (la IP cambia). Los de versiones antiguas, por IP.
+    $host = trim((string)($c['host'] ?? ''));
+    $mach = $host === '' ? '' : $host . ' / ' . (trim((string)($c['terminalName'] ?? '')) ?: ('t' . trim((string)($c['terminalId'] ?? '?'))));
+    $key = $slug . '|' . ($mach !== '' ? $mach : $ip);
+    $row = $seen[$key] ?? ['slug' => $slug, 'ip' => $ip, 'mach' => '', 'ver' => '', 'last' => '', 'retries' => 0, 'errors' => 0, 'target' => ''];
+    $row['ip'] = $ip;
+    if ($mach !== '') $row['mach'] = $mach;
     if ($ver !== '') {
         $row['ver'] = $ver;
         if (version_compare($ver, $latest, '>')) $latest = $ver;
@@ -39,12 +44,12 @@ foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
     $seen[$key] = $row;
 }
 echo "Ultima version vista en estos eventos: $latest   (ultimas $hours h)\n";
-echo str_pad('empresa', 28) . str_pad('ip', 18) . str_pad('version', 10) . str_pad('visto por ultima vez (UTC)', 30) . "avisos\n";
+echo str_pad('empresa', 28) . str_pad('equipo (PC / terminal) o ip', 40) . str_pad('version', 10) . str_pad('visto por ultima vez (UTC)', 30) . "avisos\n";
 uasort($seen, fn($a, $b) => version_compare($a['ver'] ?: '0', $b['ver'] ?: '0') <=> 0 ?: strcmp($a['slug'], $b['slug']));
 foreach ($seen as $r) {
     $flags = [];
     if ($r['ver'] !== '' && version_compare($r['ver'], $latest, '<')) $flags[] = 'POR DETRAS de ' . $latest;
     if ($r['retries'] > 0) $flags[] = $r['retries'] . ' reintentos de actualizacion';
     if ($r['errors'] > 0) $flags[] = $r['errors'] . ' errores de actualizacion';
-    echo str_pad($r['slug'], 28) . str_pad($r['ip'], 18) . str_pad($r['ver'] ?: '?', 10) . str_pad(substr($r['last'], 0, 19), 30) . implode(' · ', $flags) . "\n";
+    echo str_pad($r['slug'], 28) . str_pad($r['mach'] !== '' ? $r['mach'] : 'ip ' . $r['ip'], 40) . str_pad($r['ver'] ?: '?', 10) . str_pad(substr($r['last'], 0, 19), 30) . implode(' · ', $flags) . "\n";
 }

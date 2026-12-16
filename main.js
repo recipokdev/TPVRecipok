@@ -2443,6 +2443,30 @@ function getSlugFromBaseUrl(baseUrl) {
 // retrasar ni romper el flujo real de actualizacion: fire-and-forget, nunca
 // lanza, timeout corto.
 // Igual que logUpdateEventRemote pero devolviendo el resultado ({ ok, status? , reason? }), para el boton «Enviar diagnostico».
+// Quien es este equipo, para los eventos de actualizacion (16-dic-2026): sin esto el servidor solo ve la IP (que cambia) y no se sabe cuantos equipos
+// tiene una tienda ni cual sigue desactualizado. Nombre del PC (corto), terminal del TPV (id y nombre, los guarda la pantalla en la configuracion),
+// Windows y arquitectura. Nada personal: ni usuario de Windows ni rutas. Se calcula una vez; nunca debe romper el envio del evento.
+let __machineBaseCache = null;
+function describeMachineBase() {
+  if (__machineBaseCache) return __machineBaseCache;
+  const out = {};
+  try {
+    out.host = String(os.hostname() || "").slice(0, 40);
+    out.winBuild = `${os.release()} ${os.arch()}`;
+  } catch (_) {}
+  try {
+    const cfg = readCfg();
+    const id = String(cfg["tpv.idtpv"] || "").trim();
+    const name = String(cfg["tpv.idtpvName"] || "").trim();
+    if (id) out.terminalId = id.slice(0, 20);
+    if (name) out.terminalName = name.slice(0, 40);
+  } catch (_) {}
+  // El terminal puede cambiar mientras la app esta abierta: se vuelve a leer a los 10 minutos.
+  __machineBaseCache = out;
+  setTimeout(() => { __machineBaseCache = null; }, 10 * 60 * 1000).unref?.();
+  return out;
+}
+
 function postUpdateEvent(event, extra = {}, timeoutMs = 4000) {
   return new Promise((resolve) => {
     try {
@@ -2458,6 +2482,7 @@ function postUpdateEvent(event, extra = {}, timeoutMs = 4000) {
         slug,
         event: String(event || ""),
         currentVersion: app.getVersion(),
+        ...describeMachineBase(),
         ...extra,
       });
 
