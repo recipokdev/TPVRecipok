@@ -465,6 +465,11 @@ const SUITES = [
     args: ["tools/tests/run-encargos-resumen-dia.js"], timeoutMs: 170000,
   },
   {
+    id: "encargos-pedidos-web", area: F, level: "standard", title: "Encargos: los pedidos web dentro de la lista (una sola lista por entregar)",
+    what: "Con un servidor falso de encargos y un puente de pedidos web falso: en «Falta recoger» salen mezclados por hora los encargos y los pedidos web por entregar (etiqueta WEB, nº de pedido, productos sin el envío, sin Cancelar ni mover); la pestaña los cuenta; «Entregado» marca y repinta, «Recogidos» enseña los entregados con «Desmarcar», «Cancelados» ninguno; buscar por cliente o producto; un filtro que no incluye hoy los oculta; el «Resumen por día» de hoy los suma; sin la función no sale nada.",
+    args: ["tools/tests/run-encargos-web.js"], timeoutMs: 170000,
+  },
+  {
     id: "encargos-filtro-fechas", area: F, level: "standard", title: "Encargos: filtro por fechas e impresión de hoy, mañana y lo filtrado",
     what: "Con un servidor falso que entiende from/to: Desde sin Hasta = un solo día; Desde+Hasta = rango (al revés se dan la vuelta); solo Hasta = todo hasta ese día; atajos Hoy/Mañana; Quitar filtro; imprimir hoy (con vencidos), mañana y lo filtrado (con título por día).",
     args: ["tools/tests/run-encargos-rango.js"], timeoutMs: 170000,

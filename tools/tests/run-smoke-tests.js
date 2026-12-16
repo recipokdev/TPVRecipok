@@ -8797,6 +8797,16 @@ mustContain(
   "enc = await fetchTodayEncargosForSummary();",
   "The Resumen reads today's pending encargos (and still opens, warning, if they cannot be read)",
 );
+mustContain(
+  renderer,
+  "window.TPV_WEB_ORDERS_BRIDGE = {",
+  "renderer.js offers the web-orders bridge so the Encargos list can show web orders as virtual rows (one single to-deliver list)",
+);
+mustContain(
+  fs.readFileSync(path.join(__dirname, "..", "..", "js", "tpv", "encargos.js"), "utf8"),
+  "function listWebRows()",
+  "The Encargos list merges today's web orders as virtual rows (not real encargos: no stock reservation, no caja, no invoice)",
+);
 // Pedidos web «Entregado» (Asador, 15-dic-2026). La prueba de comportamiento es run-web-order-delivered.js (bateria, standard).
 mustContain(
   renderer,

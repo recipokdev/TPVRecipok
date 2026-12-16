@@ -2198,6 +2198,7 @@
     list.from = "";
     list.to = "";
     list.toOpen = false;
+    list.webFresh = true; // al abrir la lista se vuelven a leer los pedidos web de FacturaScripts
     closeListPops();
     $("encListSearch").value = "";
     $("encargosListOverlay").classList.remove("hidden");
@@ -2233,10 +2234,121 @@
     return "pendiente";
   }
 
+  // ------------------------------------------------------------------ pedidos web dentro de la lista
+
+  // Pedidos web (16-dic-2026, respuesta del jefe: una lista unica de lo pendiente de entregar, y prefiere verlos dentro de Encargos). Solo donde esta la
+  // funcion de pedidos web (renderer.js los lee de FacturaScripts, hoy; la marca «Entregado» vive en el servidor del TPV). Son FILAS VIRTUALES de la lista:
+  // no son encargos (no tienen ficha, ni anticipo, ni cuentan en la caja ni en la reserva de stock) y no se pueden mover ni cancelar.
+  function webBridge() {
+    const b = window.TPV_WEB_ORDERS_BRIDGE;
+    return b && b.isOn() ? b : null;
+  }
+  function webPendingCount() {
+    const st = webBridge()?.state();
+    return st ? st.pending.length : 0;
+  }
+  function webOrderToRow(o, done, today) {
+    const W = window.TPV_SUMMARY_WEB;
+    const hora = String(o.hora || "").slice(0, 5);
+    return {
+      id: -Number(o.idfactura || 0), // negativo: nunca choca con el id de un encargo
+      isWeb: true,
+      webOrder: o,
+      orderCode: "WEB-" + o.num,
+      orderLabel: "",
+      customerName: o.clientName || "Cliente",
+      customerPhone: "",
+      notes: "",
+      pickupAt: `${today} ${/^\d{2}:\d{2}$/.test(hora) ? hora : "00:00"}`,
+      dayKey: today,
+      dayNo: 0,
+      sortPos: 0,
+      pickPos: 0,
+      status: done ? "recogido" : "pendiente",
+      total: Number(o.total || 0),
+      collected: Number(o.total || 0),
+      pending: 0,
+      lines: W.aggregateWebLines(o.lines).map((p) => ({ name: p.name, qty: p.qty, referencia: p.ref })),
+      version: 0,
+    };
+  }
+  // Las filas web que toca ver ahora: «Falta recoger» = por entregar; «Recogidos» = entregados hoy; «Cancelados», ninguna. Solo de HOY (si hay filtro de fechas, solo si incluye hoy).
+  function listWebRows() {
+    const b = webBridge();
+    const st = b ? b.state() : null;
+    if (!st || list.tab === "cancelado") return [];
+    const today = dateKey(new Date());
+    const rg = listRange();
+    if (rg && ((rg.from && rg.from > today) || (rg.to && rg.to < today))) return [];
+    const done = list.tab !== "pendiente";
+    const rows = (done ? st.done : st.pending).map((o) => webOrderToRow(o, done, today));
+    if (!list.q) return rows;
+    const W = window.TPV_SUMMARY_WEB;
+    const q = W.norm(list.q);
+    return rows.filter((r) => W.norm(`${r.webOrder.num} ${r.customerName} ${r.webOrder.codigo} web pedido ${r.lines.map((l) => l.name).join(" ")}`).includes(q));
+  }
+  function webRowHtml(o, byCreation) {
+    const w = o.webOrder;
+    const done = o.status !== "pendiente";
+    const hora = String(o.pickupAt).slice(11, 16);
+    const d = done ? w.delivered || null : null;
+    const when = d?.deliveredAt ? new Date(d.deliveredAt) : null;
+    const whenTxt = when && !Number.isNaN(when.getTime()) ? when.toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" }) : "";
+    const deliveredTxt = d ? `Entregado${whenTxt ? ` a las ${whenTxt}` : ""}${d.terminalName ? ` · ${d.terminalName}` : ""}${d.user ? ` · ${d.user}` : ""}` : "";
+    const lines = (o.lines || []).map((l) => `<span class="enc-item-line">${escapeHtml(fmtQty(l.qty))} × ${escapeHtml(l.name)}</span>`).join("");
+    return (
+      `<div class="enc-item is-web${done ? "" : " is-today"}" data-web-id="${escapeHtml(String(w.idfactura))}">` +
+      `<div class="enc-item-time"><strong>${escapeHtml(hora)}</strong><small>${byCreation ? "hoy" : "web"}</small></div>` +
+      `<div class="enc-item-main"><strong><span class="ticket-badge parked-web-badge">WEB</span> ${escapeHtml(o.customerName)}</strong><small>Pedido web #${escapeHtml(String(w.num))}</small>` +
+      `${deliveredTxt ? `<small>${escapeHtml(deliveredTxt)}</small>` : ""}${lines ? `<div class="enc-item-lines">${lines}</div>` : ""}</div>` +
+      `<div class="enc-item-money"><span>Total ${escapeHtml(fmtMoney(o.total))}</span><small>Pagado en la web</small></div>` +
+      `<div class="enc-item-pend is-ok">${done ? "" : "Pagado"}</div>` +
+      `<div class="enc-item-chip ${done ? "is-done" : "is-wait"}">${done ? "ENTREGADO" : "POR ENTREGAR"}</div>` +
+      `<div class="enc-item-act"><button type="button" class="pt-print enc-web-print" data-web-print="${escapeHtml(String(w.idfactura))}" title="Imprimir pedido web" aria-label="Imprimir">🖨</button>` +
+      `<button type="button" class="parked-web-deliver-btn enc-web-deliver${done ? " is-undo" : ""}" data-web-deliver="${escapeHtml(String(w.idfactura))}">${done ? "Desmarcar" : "Entregado"}</button></div>` +
+      `</div>`
+    );
+  }
+  // «Entregado» / «Desmarcar» / imprimir desde la lista. Tras marcar se vuelve a leer (sin forzar FacturaScripts) y se repinta; la lista de aparcados se pone al dia.
+  async function webRowAction(btn) {
+    const b = webBridge();
+    const st = b?.state();
+    if (!b || !st) return;
+    const print = btn.dataset.webPrint;
+    const id = Number(print || btn.dataset.webDeliver || 0);
+    const order = [...st.pending, ...st.done].find((o) => Number(o.idfactura) === id);
+    if (!order) return;
+    if (print) return b.print(order);
+    if (btn.disabled) return;
+    btn.disabled = true;
+    const ok = await b.setDelivered(order, !btn.classList.contains("is-undo"));
+    if (!ok) {
+      btn.disabled = false;
+      return;
+    }
+    try {
+      await b.load({ force: false });
+    } catch {}
+    renderList();
+    try {
+      b.refreshParked();
+    } catch {}
+  }
+
   async function loadList() {
     const mySeq = ++list.seq;
     list.loading = true;
     renderList();
+    // Pedidos web de hoy (solo donde esta la funcion): se leen aparte y la lista se repinta cuando llegan; no retrasan los encargos.
+    const wb = webBridge();
+    if (wb) {
+      const force = list.webFresh === true;
+      list.webFresh = false;
+      wb.load({ force }).then(
+        () => { if (mySeq === list.seq && list.open) renderList(); },
+        () => {},
+      );
+    }
     const query = { status: statusesForTab(list.tab), withLines: "1", limit: "500" };
     if (list.q) query.q = list.q;
     const rg = listRange();
@@ -2503,15 +2615,16 @@
     document.querySelectorAll("#encListGroups button[data-group]").forEach((b) => b.classList.toggle("is-on", b.dataset.group === list.group));
     document.querySelectorAll("#encListTabs button[data-tab]").forEach((b) => {
       b.classList.toggle("is-on", b.dataset.tab === list.tab);
-      if (b.dataset.tab === "pendiente") b.textContent = `Falta recoger${list.counts.pendiente != null ? ` (${list.counts.pendiente})` : ""}`;
+      if (b.dataset.tab === "pendiente") b.textContent = `Falta recoger${list.counts.pendiente != null ? ` (${list.counts.pendiente + webPendingCount()})` : ""}`;
     });
     syncRangeUi();
     const box = $("encListBody");
-    if (list.loading && !list.rows.length) {
+    const webRows = listWebRows();
+    if (list.loading && !list.rows.length && !webRows.length) {
       box.innerHTML = `<div class="enc-empty">Cargando…</div>`;
-    } else if (list.error && !list.rows.length) {
+    } else if (list.error && !list.rows.length && !webRows.length) {
       box.innerHTML = `<div class="enc-empty is-err">${escapeHtml(list.error)}</div>`;
-    } else if (!list.rows.length) {
+    } else if (!list.rows.length && !webRows.length) {
       box.innerHTML = `<div class="enc-empty">${list.q ? "Ningún encargo coincide con la búsqueda." : listRange() ? `Ningún encargo con recogida ${escapeHtml(rangeText(listRange()))}.` : list.tab === "pendiente" ? "No hay encargos pendientes." : "No hay encargos en esta lista (últimos 45 días)."}</div>`;
     } else {
       const today = dateKey(new Date());
@@ -2521,7 +2634,7 @@
       // Por creacion: primero los de hoy (y luego los dias anteriores), dentro de cada dia en su orden (1, 2, 3... salvo lo movido a mano); los antiguos sin numero al final de su dia.
       const moveMode = listMoveMode();
       const inDay = moveMode ? listMoveCompare(moveMode) : null;
-      const rows = [...list.rows].sort((a, b) =>
+      const rows = [...list.rows, ...webRows].sort((a, b) =>
         byCreation
           ? dayOf(b).localeCompare(dayOf(a)) || inDay(a, b)
           : list.tab === "pendiente"
@@ -2530,10 +2643,10 @@
       );
       // Mover a mano (sin busqueda y con servidor que lo sepa): a cada fila le toca su anterior, el siguiente y el primero de su dia
       // (de creacion o de recogida, segun la vista; en recogida solo en «Falta recoger»).
-      const canMove = listCanMove(moveMode, rows);
+      const canMove = listCanMove(moveMode, rows.filter((o) => !o.isWeb));
       const dayRows = {};
       const gDay = (o) => listGroupDay(moveMode, o);
-      if (canMove) rows.forEach((o) => (dayRows[gDay(o)] ||= []).push(o));
+      if (canMove) rows.forEach((o) => { if (!o.isWeb) (dayRows[gDay(o)] ||= []).push(o); });
       const moveBtns = (o) => {
         const arr = dayRows[gDay(o)] || [];
         const i = arr.indexOf(o);
@@ -2555,7 +2668,8 @@
         return { id: `h|${key}`, title: { text: dayLabelLong(key).toUpperCase(), cls: "" }, open: key === (rows[0] ? String(rows[0].pickupAt).slice(0, 10) : "") };
       };
       const groupCount = {};
-      rows.forEach((o) => { const g = groupInfo(o); groupCount[g.id] = (groupCount[g.id] || 0) + 1; });
+      const groupHasWeb = {};
+      rows.forEach((o) => { const g = groupInfo(o); groupCount[g.id] = (groupCount[g.id] || 0) + 1; if (o.isWeb) groupHasWeb[g.id] = true; });
       let html = "";
       let lastKey = "";
       let groupOpen = true;
@@ -2571,9 +2685,13 @@
           groupOpen = !!list.q || (ov === undefined ? (filtered ? true : gi.open) : ov);
           const n = groupCount[gi.id];
           html += `<div class="enc-group is-toggle ${gi.title.cls}" data-gid="${escapeHtml(gi.id)}" data-open="${groupOpen ? "1" : "0"}" role="button" tabindex="0">` +
-            `<span class="enc-group-chev">${groupOpen ? "▾" : "▸"}</span><span>${escapeHtml(gi.title.text)}</span><span class="enc-group-count">${n} ${n === 1 ? "encargo" : "encargos"}</span></div>`;
+            `<span class="enc-group-chev">${groupOpen ? "▾" : "▸"}</span><span>${escapeHtml(gi.title.text)}</span><span class="enc-group-count">${n} ${groupHasWeb[gi.id] ? (n === 1 ? "pedido" : "pedidos") : n === 1 ? "encargo" : "encargos"}</span></div>`;
         }
         if (!groupOpen) return;
+        if (o.isWeb) {
+          html += webRowHtml(o, byCreation);
+          return;
+        }
         const chip = orderChip(o, today);
         const late = o.status === "pendiente" && key < today;
         const isToday = o.status === "pendiente" && key === today;
@@ -3083,6 +3201,15 @@
       byDay.get(day).push(o);
     }
     const today = dateKey(new Date());
+    // Pedidos web por entregar de hoy (solo donde esta la funcion): cuentan en el bloque de hoy, como en el Resumen. Si no se pueden leer, salen los encargos solos.
+    const wb = webBridge();
+    if (wb) {
+      try {
+        const st = await wb.load({ force: false });
+        const webToday = (st?.pending || []).map((o) => webOrderToRow(o, false, today));
+        if (webToday.length) byDay.set(today, [...(byDay.get(today) || []), ...webToday]);
+      } catch {}
+    }
     const days = Array.from(byDay.keys())
       .sort()
       .map((day) => {
@@ -3091,6 +3218,16 @@
         return { day, late: day < today, orders, products };
       });
     return { today, days };
+  }
+
+  // «2 encargos» / «2 encargos · 1 pedido web» / «1 pedido web»
+  function daySummaryCounts(d) {
+    const nWeb = d.orders.filter((o) => o.isWeb).length;
+    const nEnc = d.orders.length - nWeb;
+    const parts = [];
+    if (nEnc || !nWeb) parts.push(`${nEnc} encargo${nEnc === 1 ? "" : "s"}`);
+    if (nWeb) parts.push(`${nWeb} pedido${nWeb === 1 ? "" : "s"} web`);
+    return parts.join(" · ");
   }
 
   function daySummaryTitle(d, today) {
@@ -3116,9 +3253,8 @@
         const rows = d.products
           .map((p) => `<div class="parked-summary-product-row"><span class="parked-summary-product-name">${esc(p.name)}</span><strong class="parked-summary-product-qty">x ${esc(q(p.qty))}</strong></div>`)
           .join("");
-        const n = d.orders.length;
         return `<div class="parked-summary-products">
-          <div class="parked-summary-products-title">${esc(daySummaryTitle(d, data.today))} · ${n} encargo${n === 1 ? "" : "s"}</div>
+          <div class="parked-summary-products-title">${esc(daySummaryTitle(d, data.today))} · ${esc(daySummaryCounts(d))}</div>
           <div class="parked-summary-products-list">${rows || '<div class="parked-summary-empty">Sin productos.</div>'}</div>
         </div>`;
       })
@@ -3137,10 +3273,9 @@
     const q = (n) => (Number.isInteger(n) ? String(n) : String(Math.round(n * 100) / 100).replace(".", ","));
     const body = data.days
       .map((d) => {
-        const n = d.orders.length;
         return (
           `<div class="sep"></div><div class="b" style="font-size:14px">${esc(daySummaryTitle(d, data.today).toUpperCase())}</div>` +
-          `<div class="s">${n} encargo${n === 1 ? "" : "s"}</div>` +
+          `<div class="s">${esc(daySummaryCounts(d))}</div>` +
           d.products.map((p) => `<div>${esc(q(p.qty))} x ${esc(p.name)}</div>`).join("")
         );
       })
@@ -3202,6 +3337,13 @@
         if (!mv.disabled) moveListOrder(mv.dataset.moveId, mv.dataset.move).catch((err) => console.warn("[ENCARGOS] no se pudo mover", err?.message || err));
         return;
       }
+      const wbtn = e.target.closest(".enc-web-deliver, .enc-web-print");
+      if (wbtn) {
+        e.stopPropagation();
+        webRowAction(wbtn).catch(() => {});
+        return;
+      }
+      if (e.target.closest(".enc-item.is-web")) return; // un pedido web no tiene ficha de encargo
       const x = e.target.closest(".enc-item-x");
       if (x) {
         e.stopPropagation();

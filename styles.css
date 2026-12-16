@@ -13859,3 +13859,11 @@ body.theme-dark .mesas-inline-panel { background: #0f172a; border-color: #1e293b
 body.theme-dark .mesas-inline-panel-frame { background: #0f172a; }
 body.theme-dark .cash-direct-total-wrap label { color: #d1d5db; }
 body.theme-dark .family-color-wrap .family-icon-btn { background: #1f2937; border-color: #4b5563; color: #e5e7eb; }
+
+/* Modo noche (16-dic-2026): asa de arrastre, flechas de mover y boton de imprimir de las filas de la lista de Encargos (los pedidos web de la lista llevan el mismo boton). */
+body.theme-dark .enc-item-grip { background: #243247; color: #94a3b8; }
+body.theme-dark .enc-item.is-dragging .enc-item-grip { background: #1e3a5f; color: #bfdbfe; }
+body.theme-dark .enc-item-mv { background: #243247; border-color: #3b4c66; color: #e2e8f0; }
+body.theme-dark .enc-item-mv:hover:not(:disabled) { background: #1e3a5f; border-color: #60a5fa; }
+body.theme-dark .enc-item .pt-print { background: #1e3a5f; color: #bfdbfe; box-shadow: 0 0 0 1px rgba(147, 197, 253, 0.3); }
+body.theme-dark .enc-item .pt-print:hover { background: #254b7a; }

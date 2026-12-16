@@ -24064,6 +24064,17 @@ async function printWebOrderTicket(order) {
   }
 }
 
+// Puente para la lista de Encargos (16-dic-2026, respuesta del jefe: los pedidos web se ven tambien dentro de Encargos, en una lista unica de lo pendiente
+// de entregar). Encargos no conoce FacturaScripts: pide los pedidos web de hoy por aqui. Solo esta encendido donde esta la funcion de pedidos web.
+window.TPV_WEB_ORDERS_BRIDGE = {
+  isOn: () => isWebOrdersFeatureOn() && !TPV_STATE?.offline,
+  state: () => __webOrdersState,
+  load: (opts) => loadWebOrdersState(opts),
+  setDelivered: (order, delivered) => setWebOrderDelivered(order, delivered),
+  print: (order) => printWebOrderTicket(order),
+  refreshParked: () => refreshWebOrdersForParkedList({ force: false }),
+};
+
 // Para el Resumen: los pedidos pendientes y sus productos sumados; `done` = los ya entregados (para poder desmarcar). Con tiempo maximo de 12 s.
 // Por defecto lee de FacturaScripts de nuevo (el cajero acaba de pulsar «Resumen»); `{ force: false }` aprovecha la lectura reciente (tras marcar un pedido).
 async function fetchTodayWebOrdersForSummary(opts = {}) {
