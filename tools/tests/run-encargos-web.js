@@ -127,9 +127,15 @@ function check(name, cond, extra) {
       const cy = (b) => b.top + b.height / 2;
       return { t: Math.round(cy(t)), m: Math.round(cy(m)), c: Math.round(cy(c)) };
     }));
+    const align = await win.evaluate(() => [...document.querySelectorAll("#encListBody .enc-item")].filter((e) => e.querySelector(".enc-item-extra")).map((e) => Math.round(e.querySelector(".enc-item-extra").getBoundingClientRect().left - e.querySelector(".enc-item-main").getBoundingClientRect().left)));
+    check("los productos empiezan siempre justo debajo del nombre (misma x) en todas las filas, con o sin flechas", align.length >= 4 && align.every((d) => Math.abs(d) <= 1), align);
+    const arrows = await win.evaluate(() => [...document.querySelectorAll("#encListBody .enc-item .enc-item-move")].map((m) => Math.round(m.getBoundingClientRect().left - m.closest(".enc-item").querySelector(".enc-item-time").getBoundingClientRect().left)));
+    check("las flechas de ordenar quedan a la izquierda, bajo la hora", arrows.length > 0 && arrows.every((d) => Math.abs(d) <= 2), arrows);
+    check("en «Por recogida» no sobra la etiqueta de debajo de la hora (recogida/vencido/web)", await win.evaluate(() => !/\b(recogida|vencido)\b/.test(document.getElementById("encListBody").textContent.replace(/FALTA RECOGER|VENCIDO|PAGADO · RECOGER/g, ""))));
     check("en cada fila la hora, los importes y el estado quedan centrados a la misma altura (piso 1)", bal.length > 0 && bal.every((b) => Math.abs(b.t - b.m) <= 4 && Math.abs(b.m - b.c) <= 4), bal);
     if (SHOT) {
       try { await app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]; w.setSize(900, 780); }); await win.waitForTimeout(600); } catch {}
+      if (process.argv.includes("--creacion")) { await win.evaluate(() => document.querySelector('#encListGroups button[data-group="creacion"]').click()); await win.waitForTimeout(1200); }
       if (process.argv.includes("--scroll")) { await win.evaluate(() => { const it = [...document.querySelectorAll("#encListBody .enc-item")].find((e) => /Vega-Hernandez/.test(e.textContent)); it?.scrollIntoView({ block: "center" }); }); await win.waitForTimeout(400); }
       if (process.argv.includes("--dark")) { await win.evaluate(() => { try { localStorage.setItem("tpv_theme_mode", "dark"); } catch {} applyThemeMode("dark", { persist: false }); }); }
       await win.waitForTimeout(400);

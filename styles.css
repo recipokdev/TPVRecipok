@@ -12700,25 +12700,22 @@ body.theme-dark .email-config-qrtext code {
 /* Dos pisos: arriba lo que se lee de un vistazo (hora, nombre, importes, estado y botones); abajo lo secundario (etiqueta de la hora, flechas de ordenar, productos y nota). */
 .enc-item-floor2 {
   grid-column: 1 / -1;
-  display: flex;
-  align-items: flex-start;
+  display: grid;
+  grid-template-columns: 80px minmax(0, 1fr);
+  align-items: start;
   gap: 12px;
   min-width: 0;
 }
-.enc-item-sub {
-  flex: 0 0 80px;
-  padding-top: 2px;
-}
 .enc-item-moveslot {
-  flex: 0 0 78px;
-  min-height: 1px;
+  grid-column: 1;
+  min-width: 0;
 }
 .enc-item-moveslot .enc-item-move {
   margin-top: 0;
   justify-content: flex-start;
 }
 .enc-item-extra {
-  flex: 1 1 0;
+  grid-column: 2;
   min-width: 0;
 }
 .enc-item-extra .enc-item-lines {
