@@ -2616,11 +2616,13 @@
   // Si los productos (y la nota) caben bajo el nombre sin llegar a la columna del total, la parte derecha de la fila (total, estado y botones) se centra en vertical
   // en toda la fila (clase side-center); si llegan hasta ahi, esa parte se queda arriba y los productos ocupan todo el ancho. Depende del ancho real de la ventana:
   // se mide al pintar y al cambiar de tamano. Primero se miden todas las filas y despues se aplican las clases (asi no se recalcula el diseno fila a fila).
+  const LIST_NARROW_PX = 900; // el mismo limite que el @container enclist de styles.css (por debajo, estado y botones pasan a una segunda linea)
   function fitListRows() {
     const box = $("encListBody");
     if (!box) return;
     const bodies = [...box.querySelectorAll(".enc-item-body")].filter((b) => b.querySelector(":scope > .enc-item-extra"));
     bodies.forEach((b) => b.classList.remove("side-center"));
+    if (box.clientWidth < LIST_NARROW_PX) return; // lista estrecha: otro diseno (sin centrado lateral)
     bodies.forEach((b) => b.classList.add("is-measuring"));
     const fits = bodies.map((b) => {
       const avail = b.querySelector(":scope > .enc-item-main").getBoundingClientRect().width;

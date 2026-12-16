@@ -219,6 +219,35 @@ function check(name, cond, extra) {
     await win.evaluate(() => document.getElementById("msgCancelBtn").click());
     await win.waitForTimeout(500);
 
+    // Otros tamanos de ventana (--sizes=1920x1080,1366x768,...): una captura de cada uno (arriba y la fila larga) y comprobaciones de que no se desborda nada.
+    const sizesArg = (process.argv.find((x) => x.startsWith("--sizes=")) || "").slice(8) || "1366x768,1024x768,800x600"; // por defecto 3 tamanos tipicos
+    {
+      for (const sz of sizesArg.split(",")) {
+        const [W, H] = sz.split("x").map(Number);
+        await app.evaluate(({ BrowserWindow }, [w, h]) => { const b = BrowserWindow.getAllWindows()[0]; b.setFullScreen(false); b.unmaximize(); b.setMinimumSize(300, 300); b.setContentSize(w + 700, h); b.center(); }, [W, H]);
+        await win.waitForTimeout(600);
+        // Tamano de VISTA exacto (la ventana de pruebas tiene un margen fijo de unos 570 px que no es de la pagina)
+        try { await win.setViewportSize({ width: W, height: H }); } catch (e) { console.log("setViewportSize:", String(e.message).slice(0, 100)); }
+        await win.waitForTimeout(900);
+        const info = await win.evaluate(() => {
+          const body = document.getElementById("encListBody");
+          const over = [...body.querySelectorAll(".enc-item")].filter((e) => e.scrollWidth > e.clientWidth + 2).length;
+          const clipped = [...body.querySelectorAll(".enc-item-chip, .enc-item-act button, .enc-item-money")].filter((e) => e.scrollWidth > e.clientWidth + 2).length;
+          const main = body.querySelector(".enc-item-main")?.getBoundingClientRect().width || 0;
+          const names = [...body.querySelectorAll(".enc-item-main strong")].map((e) => e.getBoundingClientRect().width);
+          const rows = [...body.querySelectorAll(".enc-item-body")].map((b) => { const r = b.getBoundingClientRect(); return [...b.children].filter((c) => !c.classList.contains("enc-item-extra")).every((c) => { const k = c.getBoundingClientRect(); return k.left >= r.left - 1 && k.right <= r.right + 1; }); });
+          return { vw: innerWidth, vh: innerHeight, over, clipped, mainW: Math.round(main), minName: Math.round(Math.min(...names)), inside: rows.every(Boolean), side: body.querySelectorAll(".side-center").length };
+        });
+        console.log("TAMANO", sz, JSON.stringify(info));
+        check(`${sz}: ninguna fila se desborda, nada se corta ni se sale de la fila, y el nombre tiene sitio (>= 110 px)`, info.over === 0 && info.clipped === 0 && info.minName >= 110 && info.inside, info);
+        if (SHOT && process.argv.some((x) => x.startsWith("--sizes="))) {
+          await win.evaluate(() => { document.getElementById("encListBody").parentElement.scrollTop = 0; document.querySelector("#encListBody").scrollIntoView({ block: "start" }); });
+          await win.waitForTimeout(300);
+          await win.screenshot({ path: SHOT.replace(/\.png$/, `_${sz}.png`) });
+        }
+      }
+    }
+
     // Sin la funcion (resto de clientes): ni filas ni contador
     await win.evaluate(() => { window.__webOn = false; });
     await gotoTab("recogido");

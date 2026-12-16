@@ -12750,6 +12750,80 @@ body.theme-dark .email-config-qrtext code {
 .enc-item-extra > :first-child {
   margin-top: 0;
 }
+/* Lista estrecha (ventana pequena, tablet, escala grande): las columnas fijas de la derecha no caben y el nombre se quedaba sin sitio. Aqui el nombre y los importes
+   van en la primera linea; el estado y los botones, en una segunda; y los productos, debajo. (El limite, 900, tambien esta en encargos.js: LIST_NARROW_PX.) */
+#encListBody {
+  container-type: inline-size;
+  container-name: enclist;
+}
+@container enclist (max-width: 899px) {
+  .enc-item-body {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    row-gap: 8px;
+  }
+  .enc-item-body > .enc-item-main {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .enc-item-body > .enc-item-money {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .enc-item-body > .enc-item-pend {
+    grid-column: 3;
+    grid-row: 1;
+    text-align: right;
+  }
+  .enc-item-body > .enc-item-chip {
+    grid-column: 1;
+    grid-row: 2;
+    justify-self: start;
+  }
+  .enc-item-body > .enc-item-act {
+    grid-column: 2 / -1;
+    grid-row: 2;
+    justify-self: end;
+  }
+  .enc-item-body > .enc-item-extra {
+    grid-column: 1 / -1;
+    grid-row: 3;
+  }
+}
+/* Muy estrecha (menos de 700 px de lista): el nombre ocupa su linea con el pendiente a la derecha; total y estado debajo; botones en su propia linea. */
+@container enclist (max-width: 699px) {
+  .enc-item-body {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .enc-item-body > .enc-item-main {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .enc-item-body > .enc-item-pend {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .enc-item-body > .enc-item-money {
+    grid-column: 1;
+    grid-row: 2;
+    justify-self: start;
+  }
+  .enc-item-body > .enc-item-chip {
+    grid-column: 2;
+    grid-row: 2;
+    justify-self: end;
+  }
+  .enc-item-body > .enc-item-act {
+    grid-column: 1 / -1;
+    grid-row: 3;
+    justify-self: end;
+  }
+  .enc-item-body > .enc-item-extra {
+    grid-row: 4;
+  }
+}
+.enc-item-chip {
+  white-space: nowrap;
+}
 .enc-item-chip {
   font-size: 12px;
   padding: 8px 8px;

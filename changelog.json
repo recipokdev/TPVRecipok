@@ -13,6 +13,7 @@
         "NUEVO: Los pedidos web por entregar también salen dentro de la lista de Encargos, en una sola lista de lo pendiente de entregar: en «Falta recoger» mezclados por hora con los encargos del día (con la etiqueta WEB, el número de pedido y sus productos) y en «Recogidos» los ya entregados. Llevan sus botones «Entregado» / «Desmarcar» e imprimir, cuentan en el número de la pestaña y en el «Resumen por día» de hoy, y se pueden buscar por cliente o producto. No son encargos: no reservan stock ni afectan a la caja.",
         "MEJORA: Modo noche: el asa de arrastre, las flechas de mover y el botón de imprimir de la lista de Encargos ya no salen en blanco.",
         "MEJORA: Los avisos de actualización que el TPV envía al servidor ahora indican de qué equipo vienen (nombre del PC, terminal del TPV y versión de Windows), para poder saber cuántos equipos tiene cada tienda y cuál sigue sin actualizar. No incluyen usuario de Windows ni rutas."
+        "MEJORA: La lista de Encargos se ha rediseñado en dos pisos: arriba la hora, el nombre, los importes, el estado y los botones, y debajo los productos y la nota, siempre bajo el nombre; la hora queda centrada (con las flechas de ordenar justo debajo cuando se puede ordenar) y, si los productos caben, el total, el estado y los botones se centran en vertical. Se adapta al tamaño de la ventana: en ventanas estrechas (portátiles pequeños, tablets) el estado y los botones pasan a una segunda línea para que el nombre tenga sitio y no se corte nada.",
       ]
     },
     {
