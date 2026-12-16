@@ -47,6 +47,7 @@ function check(name, cond, extra) {
         mk(1, 0, "10:00", "Marta", [L("Pollo asado", "POLLO", 2)]),
         { ...mk(2, 0, "14:00", "Luis", [L("Pollo asado", "POLLO", 1)]), collected: 10, pending: 0 },
         mk(3, 1, "12:00", "Elena", [L("Pollo asado", "POLLO", 4)]),
+        { ...mk(4, 0, "16:00", "Maria del Carmen Fernandez de la Vega-Hernandez", [L("Pollo asado", "POLLO", 2), L("Patatas fritas grandes", "PAT", 3), L("Ensalada de la casa", "ENS", 1), L("Croquetas caseras", "CRO", 12), L("Tarta de queso", "TAR", 1), L("Refresco de cola 1L", "COL", 2)]), notes: "Sin sal, y la tarta con vela" },
       ] };
       window.__dk = dk;
       const realFetch = window.fetch.bind(window);
@@ -104,7 +105,7 @@ function check(name, cond, extra) {
     await win.waitForTimeout(600);
     let rows = await rowsInfo();
     check("«Falta recoger»: hoy salen 2 encargos y 2 pedidos web por entregar, mezclados por hora (09:30 web, 10:00, 12:00 web, 14:00)", rows.filter((r) => r.time).map((r) => `${r.time}${r.web ? "w" : ""}`).slice(0, 4).join(",") === "09:30w,10:00,12:00w,14:00", rows.map((r) => `${r.time}${r.web ? "w" : ""}`));
-    check("la pestaña cuenta los pedidos web: «Falta recoger (4)» (el mañana está plegado y aún no se ve)", /Falta recoger \((5|4)\)/.test(await tabLabel()), await tabLabel());
+    check("la pestaña cuenta los pedidos web: «Falta recoger (4)» (el mañana está plegado y aún no se ve)", /Falta recoger \((6|5)\)/.test(await tabLabel()), await tabLabel());
     const w1 = rows.find((r) => r.web && /Carlos/.test(r.name));
     check("la fila web lleva la etiqueta WEB, el nº de pedido, lo que lleva (sin el envío) y «POR ENTREGAR»", !!w1 && /WEB/.test(w1.name) && /#7001/.test(w1.text) && /3 × Pollo asado/.test(w1.text) && !/envío|ENV/i.test(w1.text) && w1.chip === "POR ENTREGAR" && /Pagado en la web/.test(w1.text), w1);
     check("la fila web tiene «Entregado» y NO tiene Cancelar, ni asa de arrastre, ni botones de mover", !!w1 && w1.btn === "Entregado" && !w1.cancel && !w1.grip && !w1.mv, w1);
@@ -112,7 +113,16 @@ function check(name, cond, extra) {
     const marta = rows.find((r) => !r.web && /Marta/.test(r.name));
     check("un encargo con el anticipo entero muestra «Pagado» (no «0,00 €») y uno con deuda solo el importe en rojo", !!luis && /Pagado/.test(luis.pend) && !/0,00/.test(luis.pend) && !!marta && /^10,00/.test(marta.pend) && !/Falta/.test(marta.pend), { luis: luis?.pend, marta: marta?.pend });
     check("los encargos de verdad siguen con su Cancelar", rows.filter((r) => !r.web && r.time).every((r) => r.cancel), rows.filter((r) => !r.web));
+    const lay = await win.evaluate(() => {
+      const it = [...document.querySelectorAll("#encListBody .enc-item")].find((e) => /Vega-Hernandez/.test(e.textContent));
+      if (!it) return null;
+      const m = it.querySelector(".enc-item-main").getBoundingClientRect(), x = it.querySelector(".enc-item-extra")?.getBoundingClientRect(), r = it.getBoundingClientRect();
+      return x ? { extraBelow: x.top >= m.bottom - 1, extraWider: x.width > m.width * 1.8, inside: x.bottom <= r.bottom + 1, h: Math.round(r.height) } : { noExtra: true };
+    });
+    check("los productos y la nota van en una segunda linea, debajo del nombre y mas anchos que su columna", !!lay && lay.extraBelow && lay.extraWider && lay.inside, lay);
     if (SHOT) {
+      try { await app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]; w.setSize(900, 780); }); await win.waitForTimeout(600); } catch {}
+      if (process.argv.includes("--scroll")) { await win.evaluate(() => { const it = [...document.querySelectorAll("#encListBody .enc-item")].find((e) => /Vega-Hernandez/.test(e.textContent)); it?.scrollIntoView({ block: "center" }); }); await win.waitForTimeout(400); }
       if (process.argv.includes("--dark")) { await win.evaluate(() => { try { localStorage.setItem("tpv_theme_mode", "dark"); } catch {} applyThemeMode("dark", { persist: false }); }); }
       await win.waitForTimeout(400);
       await win.screenshot({ path: SHOT });
@@ -135,7 +145,7 @@ function check(name, cond, extra) {
     rows = await rowsInfo();
     const calls = await win.evaluate(() => window.__webCalls);
     check("«Entregado» marca el pedido en el servidor (factura 501), repinta sin esa fila y avisa a la lista de aparcados", JSON.stringify(calls.deliver) === "[[501,true]]" && !rows.some((r) => r.web && /Carlos/.test(r.name)) && calls.refreshParked >= 1, { deliver: calls.deliver, refresh: calls.refreshParked });
-    check("la pestaña baja a «Falta recoger» con un pedido web menos", /Falta recoger \((4|3)\)/.test(await tabLabel()), await tabLabel());
+    check("la pestaña baja a «Falta recoger» con un pedido web menos", /Falta recoger \((5|4)\)/.test(await tabLabel()), await tabLabel());
 
     // Recogidos: los entregados hoy, con Desmarcar
     await gotoTab("recogido");
@@ -173,11 +183,11 @@ function check(name, cond, extra) {
     // Resumen por dia: hoy suma encargos + pedidos web por entregar
     const data = await win.evaluate(() => window.TPV_ENCARGOS.loadDaySummary().then((d) => ({ days: d.days.map((x) => ({ day: x.day, n: x.orders.length, web: x.orders.filter((o) => o.isWeb).length, products: x.products.map((p) => `${p.name}:${p.qty}`) })) })));
     const hoy = data.days[0];
-    check("el «Resumen por día» de hoy suma los pedidos web por entregar: 2 encargos + 2 web = 3 + 3 + 1 = pollo 7 (2+1 encargos, 3+1 web) y patatas 2", hoy && hoy.n === 4 && hoy.web === 2 && hoy.products.includes("Pollo asado:7") && hoy.products.includes("Patatas:2"), hoy);
+    check("el «Resumen por día» de hoy suma los pedidos web por entregar: 3 encargos + 2 web; pollo 9 (2+1+2 de encargos y 3+1 de web) y patatas 5 (3 de encargo y 2 de web)", hoy && hoy.n === 5 && hoy.web === 2 && hoy.products.includes("Pollo asado:9") && hoy.products.includes("Patatas:5"), hoy);
     await win.evaluate(() => document.getElementById("encListDaySummaryBtn").click());
     for (let i = 0; i < 40; i++) { if (await win.evaluate(() => !!document.querySelector(".parked-summary-dialog .parked-summary-products"))) break; await win.waitForTimeout(250); }
     const txt = await win.evaluate(() => document.getElementById("msgText")?.textContent.replace(/\s+/g, " ").trim() || "");
-    check("el título de hoy dice «2 encargos · 2 pedidos web» y mañana solo «1 encargo»", /Hoy · .*2 encargos · 2 pedidos web/.test(txt) && /Mañana · .*1 encargo\b/.test(txt) && !/Mañana · .*web/.test(txt), txt.slice(0, 300));
+    check("el título de hoy dice «3 encargos · 2 pedidos web» y mañana solo «1 encargo»", /Hoy · .*3 encargos · 2 pedidos web/.test(txt) && /Mañana · .*1 encargo\b/.test(txt) && !/Mañana · .*web/.test(txt), txt.slice(0, 300));
     await win.evaluate(() => document.getElementById("msgCancelBtn").click());
     await win.waitForTimeout(500);
 
@@ -186,7 +196,7 @@ function check(name, cond, extra) {
     await gotoTab("recogido");
     await gotoTab("pendiente");
     rows = await rowsInfo();
-    check("sin la función de pedidos web no sale ninguna fila web y la pestaña cuenta solo encargos", !rows.some((r) => r.web) && /Falta recoger \(3\)/.test(await tabLabel()), { rows: rows.map((r) => r.name), tab: await tabLabel() });
+    check("sin la función de pedidos web no sale ninguna fila web y la pestaña cuenta solo encargos", !rows.some((r) => r.web) && /Falta recoger \(4\)/.test(await tabLabel()), { rows: rows.map((r) => r.name), tab: await tabLabel() });
   } catch (e) {
     bad++;
     console.log("[FAIL] error en la prueba:", String(e && e.message || e).slice(0, 400));

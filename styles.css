@@ -4366,7 +4366,7 @@ body.theme-dark .enc-close-table th {
 .enc-item {
   box-sizing: border-box;
   display: grid;
-  grid-template-columns: 80px minmax(0, 1fr) 150px 120px 170px 156px;
+  grid-template-columns: 80px minmax(0, 1fr) 118px 96px 150px 150px;
   align-items: center;
   gap: 12px;
   width: 100%;
@@ -12686,6 +12686,24 @@ body.theme-dark .email-config-qrtext code {
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
+}
+/* Productos y nota en una segunda linea a todo el ancho (debajo del nombre y los importes), no apretados en la columna del nombre. */
+.enc-item.has-extra {
+  row-gap: 6px;
+}
+.enc-item.has-extra > .enc-item-time {
+  grid-row: 1 / span 2;
+}
+.enc-item-extra {
+  grid-column: 2 / -1;
+  min-width: 0;
+}
+.enc-item-extra .enc-item-lines {
+  margin-top: 0;
+}
+.enc-item-chip {
+  font-size: 12px;
+  padding: 8px 8px;
 }
 .enc-item-act .enc-web-print {
   flex: 0 0 auto;
