@@ -4366,7 +4366,7 @@ body.theme-dark .enc-close-table th {
 .enc-item {
   box-sizing: border-box;
   display: grid;
-  grid-template-columns: 80px minmax(0, 1fr) 118px 96px 150px 150px;
+  grid-template-columns: 80px minmax(0, 1fr);
   align-items: center;
   gap: 12px;
   width: 100%;
@@ -12697,25 +12697,30 @@ body.theme-dark .email-config-qrtext code {
 .enc-item-main {
   align-self: center;
 }
-/* Dos pisos: arriba lo que se lee de un vistazo (hora, nombre, importes, estado y botones); abajo lo secundario (etiqueta de la hora, flechas de ordenar, productos y nota). */
-.enc-item-floor2 {
-  grid-column: 1 / -1;
+/* Dos pisos dentro del bloque de la derecha: arriba lo que se lee de un vistazo (nombre, importes, estado y botones); abajo los productos y la nota, empezando bajo el nombre.
+   A la izquierda, aparte, la hora: centrada en toda la fila; si hay flechas de ordenar van justo debajo y la hora queda centrada sobre ellas. */
+.enc-item-body {
   display: grid;
-  grid-template-columns: 80px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) 118px 96px 150px 150px;
   align-items: start;
-  gap: 12px;
+  column-gap: 12px;
+  row-gap: 6px;
   min-width: 0;
 }
-.enc-item-moveslot {
-  grid-column: 1;
-  min-width: 0;
+.enc-item-time {
+  text-align: center;
+  align-self: center;
 }
-.enc-item-moveslot .enc-item-move {
-  margin-top: 0;
-  justify-content: flex-start;
+.enc-item-time.has-mv {
+  align-self: start;
+  padding-top: 2px;
+}
+.enc-item-time .enc-item-move {
+  margin-top: 2px;
+  justify-content: center;
 }
 .enc-item-extra {
-  grid-column: 2;
+  grid-column: 1 / -1;
   min-width: 0;
 }
 .enc-item-extra .enc-item-lines {

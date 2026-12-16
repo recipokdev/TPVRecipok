@@ -118,21 +118,27 @@ function check(name, cond, extra) {
       if (!it) return null;
       const m = it.querySelector(".enc-item-main").getBoundingClientRect(), x = it.querySelector(".enc-item-extra")?.getBoundingClientRect(), r = it.getBoundingClientRect();
       // dos pisos: arriba (hora, nombre, importes, estado y botones) a la misma altura y centrados; abajo la etiqueta de la hora, las flechas y los productos
-      const money = it.querySelector(".enc-item-money").getBoundingClientRect(), f2 = it.querySelector(".enc-item-floor2").getBoundingClientRect();
+      const money = it.querySelector(".enc-item-money").getBoundingClientRect(), f2 = it.querySelector(".enc-item-extra").getBoundingClientRect();
       return x ? { extraBelow: x.top >= m.bottom - 1, extraWider: x.width > m.width * 1.8, inside: x.bottom <= r.bottom + 1, h: Math.round(r.height), floor2Below: f2.top >= money.bottom - 1 } : { noExtra: true };
     });
     check("los productos y la nota van en una segunda linea, debajo del nombre y mas anchos que su columna", !!lay && lay.extraBelow && lay.extraWider && lay.inside && lay.floor2Below, lay);
     const bal = await win.evaluate(() => [...document.querySelectorAll("#encListBody .enc-item")].filter((e) => !e.querySelector(".enc-item-extra") || e.querySelector(".enc-item-lines")).slice(0, 5).map((e) => {
-      const r = e.getBoundingClientRect(), t = e.querySelector(".enc-item-time strong").getBoundingClientRect(), m = e.querySelector(".enc-item-money").getBoundingClientRect(), c = e.querySelector(".enc-item-chip").getBoundingClientRect();
+      const m = e.querySelector(".enc-item-money").getBoundingClientRect(), c = e.querySelector(".enc-item-chip").getBoundingClientRect();
       const cy = (b) => b.top + b.height / 2;
-      return { t: Math.round(cy(t)), m: Math.round(cy(m)), c: Math.round(cy(c)) };
+      return { t: Math.round(cy(m)), m: Math.round(cy(m)), c: Math.round(cy(c)) };
     }));
     const align = await win.evaluate(() => [...document.querySelectorAll("#encListBody .enc-item")].filter((e) => e.querySelector(".enc-item-extra")).map((e) => Math.round(e.querySelector(".enc-item-extra").getBoundingClientRect().left - e.querySelector(".enc-item-main").getBoundingClientRect().left)));
     check("los productos empiezan siempre justo debajo del nombre (misma x) en todas las filas, con o sin flechas", align.length >= 4 && align.every((d) => Math.abs(d) <= 1), align);
-    const arrows = await win.evaluate(() => [...document.querySelectorAll("#encListBody .enc-item .enc-item-move")].map((m) => Math.round(m.getBoundingClientRect().left - m.closest(".enc-item").querySelector(".enc-item-time").getBoundingClientRect().left)));
-    check("las flechas de ordenar quedan a la izquierda, bajo la hora", arrows.length > 0 && arrows.every((d) => Math.abs(d) <= 2), arrows);
+    const tm = await win.evaluate(() => [...document.querySelectorAll("#encListBody .enc-item")].map((e) => {
+      const h = e.querySelector(".enc-item-time strong").getBoundingClientRect(), r = e.getBoundingClientRect(), mv = e.querySelectorAll(".enc-item-move .enc-item-mv");
+      const cx = (b) => b.left + b.width / 2, cy = (b) => b.top + b.height / 2;
+      if (mv.length) { const mid = mv[1].getBoundingClientRect(), top = mv[0].getBoundingClientRect(); return { kind: "mv", dx: Math.round(cx(h) - cx(mid)), gap: Math.round(top.top - h.bottom) }; }
+      return { kind: "solo", dy: Math.round(cy(h) - cy(r)) };
+    }));
+    check("sin flechas la hora queda centrada en vertical en toda la fila", tm.filter((t) => t.kind === "solo").length >= 2 && tm.filter((t) => t.kind === "solo").every((t) => Math.abs(t.dy) <= 6), tm);
+    check("con flechas la hora queda justo encima, centrada sobre la flecha del medio (los dos puntos sobre la flecha), sin hueco", tm.filter((t) => t.kind === "mv").length >= 2 && tm.filter((t) => t.kind === "mv").every((t) => Math.abs(t.dx) <= 2 && t.gap >= 0 && t.gap <= 10), tm);
     check("en «Por recogida» no sobra la etiqueta de debajo de la hora (recogida/vencido/web)", await win.evaluate(() => !/\b(recogida|vencido)\b/.test(document.getElementById("encListBody").textContent.replace(/FALTA RECOGER|VENCIDO|PAGADO · RECOGER/g, ""))));
-    check("en cada fila la hora, los importes y el estado quedan centrados a la misma altura (piso 1)", bal.length > 0 && bal.every((b) => Math.abs(b.t - b.m) <= 4 && Math.abs(b.m - b.c) <= 4), bal);
+    check("en cada fila los importes y el estado quedan centrados a la misma altura (piso 1)", bal.length > 0 && bal.every((b) => Math.abs(b.t - b.m) <= 4 && Math.abs(b.m - b.c) <= 4), bal);
     if (SHOT) {
       try { await app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]; w.setSize(900, 780); }); await win.waitForTimeout(600); } catch {}
       if (process.argv.includes("--creacion")) { await win.evaluate(() => document.querySelector('#encListGroups button[data-group="creacion"]').click()); await win.waitForTimeout(1200); }
