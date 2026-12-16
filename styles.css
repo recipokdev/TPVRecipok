@@ -4429,6 +4429,10 @@ body.theme-dark .enc-close-table th {
 .enc-item-chip.is-wait {
   background: #f59e0b;
 }
+/* Pedido web por entregar: el mismo verde azulado que su etiqueta WEB (distinto del naranja de «Falta recoger» de los encargos). */
+.enc-item-chip.is-web-wait {
+  background: #0e7490;
+}
 .enc-item-chip.is-late {
   background: #ef4444;
 }

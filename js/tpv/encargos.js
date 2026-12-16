@@ -2303,7 +2303,7 @@
       `${deliveredTxt ? `<small>${escapeHtml(deliveredTxt)}</small>` : ""}${lines ? `<div class="enc-item-lines">${lines}</div>` : ""}</div>` +
       `<div class="enc-item-money"><span>Total ${escapeHtml(fmtMoney(o.total))}</span><small>Pagado en la web</small></div>` +
       `<div class="enc-item-pend is-ok">${done ? "" : "Pagado"}</div>` +
-      `<div class="enc-item-chip ${done ? "is-done" : "is-wait"}">${done ? "ENTREGADO" : "POR ENTREGAR"}</div>` +
+      `<div class="enc-item-chip ${done ? "is-done" : "is-web-wait"}">${done ? "ENTREGADO" : "POR ENTREGAR"}</div>` +
       `<div class="enc-item-act"><button type="button" class="pt-print enc-web-print" data-web-print="${escapeHtml(String(w.idfactura))}" title="Imprimir pedido web" aria-label="Imprimir">🖨</button>` +
       `<button type="button" class="parked-web-deliver-btn enc-web-deliver${done ? " is-undo" : ""}" data-web-deliver="${escapeHtml(String(w.idfactura))}">${done ? "Desmarcar" : "Entregado"}</button></div>` +
       `</div>`
