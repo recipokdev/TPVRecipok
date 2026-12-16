@@ -68,6 +68,11 @@ const SUITES = [
     args: ["tools/tests/run-e2e-safe-checks.js"], timeoutMs: 300000,
   },
   {
+    id: "ventanas-tamanos", area: B, level: "standard", title: "Ventanas: nada se sale, se corta ni se monta en distintos tamaños de pantalla",
+    what: "Abre con datos de ejemplo y sin red la pantalla principal y las ventanas clave (cobro, aparcados, tickets, opciones, caja, encargos, login) en 1920×1080, 1366×768, 1143×857 (una pantalla física de 800×600 con el zoom automático) y 1024×600, y comprueba por cada una que ningún botón se queda fuera de la pantalla o de la ventana sin forma de llegar a él, que no hay texto cortado ni botones montados unos sobre otros y que la cabecera del carrito (con el engranaje de Opciones) cabe. Herramienta manual equivalente con capturas: tools/tests/run-size-audit.js.",
+    args: ["tools/tests/run-size-audit.js", "-", "1920x1080,1366x768,1143x857,1024x600", "principal,cobro,cobro-real,aparcados,historial-tickets,opciones,caja-abrir,caja-cerrar,encargos-lista,encargos-nuevo,encargos-detalle,login", "--assert"], timeoutMs: 240000,
+  },
+  {
     id: "billetes-cobro", area: B, level: "standard", title: "Cobro: botones de billetes rápidos (5, 10, 20 y 50 €)",
     what: "Abre el TPV en un perfil aislado, sin red, y comprueba los botones de billetes del modal de cobro: salen debajo del teclado, pulsar varios suma sus importes como entregado en efectivo (2×5 = 10; 5+10+20 = 35) con su cambio, también sobre un importe tecleado con coma o decimales, con la tarjeta seleccionada va al efectivo sin tocar la tarjeta, se recorta la tarjeta si el billete cubre el total, se ocultan si no hay efectivo y no se pueden pulsar en un ticket gratuito. No toca la demo.",
     args: ["tools/tests/run-pay-bills.js"], timeoutMs: 150000,

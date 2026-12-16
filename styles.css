@@ -2590,6 +2590,18 @@ body.mesas-inline-trans-mode .product-tile-fontsize-handle {
   white-space: nowrap;
 }
 
+/* La cabecera del carrito no se encoge: con la columna estrecha (unos 360 px a 1366) lo ultimo que entraba (Mov. y el engranaje de Opciones) quedaba cortado.
+   Si mide menos de 440 px, «Pasar a encargo» y «Mov.» enseñan solo el icono (siguen teniendo su descripcion al pasar el raton). */
+.cart-card-header {
+  container-type: inline-size;
+  container-name: carthead;
+}
+@container carthead (max-width: 440px) {
+  #passToEncargoBtn > span,
+  #cashMoveBtn > span {
+    display: none;
+  }
+}
 .cart-header-box:disabled {
   opacity: 0.45;
   cursor: not-allowed;
@@ -8069,7 +8081,7 @@ body.theme-dark .cart-batch-divider.cart-batch-divider--pending {
   border-radius: 12px;
   overflow: hidden;
   box-shadow: 0 12px 40px rgba(0, 0, 0, 0.25);
-  max-height: 90vh;
+  max-height: 94vh;
   display: flex;
   flex-direction: column;
 }
@@ -8130,6 +8142,10 @@ body.theme-dark .cart-batch-divider.cart-batch-divider--pending {
   grid-template-columns: 1.2fr 0.8fr;
   gap: 14px;
   padding: 12px;
+  /* Pantalla baja: el cuerpo se desplaza dentro de la ventana (el pie con Cancelar / Confirmar Pago queda fijo abajo, ver .pay-footer-right). */
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .pay-section-title {
@@ -8345,6 +8361,15 @@ body.theme-dark .cart-batch-divider.cart-batch-divider--pending {
   align-items: stretch;
   min-height: 68px;
   max-height: 120px;
+  /* Siempre a la vista aunque la pantalla sea baja y el cuerpo se desplace. */
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  background: #fff;
+  padding-top: 4px;
+}
+body.theme-dark .pay-footer-right {
+  background: #111827;
 }
 .pay-footer-right .pay-btn {
   flex: 0 0 auto;
@@ -8405,12 +8430,84 @@ body.theme-dark .pay-footer-right .pay-btn-green.pay-btn-waiting:disabled {
   color: #fff;
 }
 
-@media (max-width: 860px) {
+@media (max-width: 700px) {
   .pay-body {
     grid-template-columns: 1fr;
   }
   .pay-keypad {
     grid-template-columns: repeat(3, 1fr) 60px;
+  }
+}
+/* Pantallas bajas (portatiles con escala de Windows alta, TPV de 10 pulgadas con 600 px de alto): se compacta para que quepa todo sin desplazar. */
+@media (max-height: 700px) {
+  .pay-header {
+    padding: 8px 14px;
+  }
+  .pay-top-box {
+    padding: 8px 10px;
+  }
+  .pay-top-value {
+    font-size: 28px;
+  }
+  .pay-top-label {
+    margin-top: 3px;
+  }
+  .pay-body {
+    padding: 8px 12px;
+    gap: 12px;
+  }
+  .pay-section-title {
+    margin-bottom: 6px;
+  }
+  .pay-extra {
+    margin-top: 8px;
+  }
+  .pay-footer-left {
+    margin-top: 8px;
+  }
+  .pay-textarea {
+    height: 54px;
+  }
+  .pay-right {
+    gap: 8px;
+  }
+  .pay-keypad {
+    grid-auto-rows: 44px;
+    grid-template-rows: repeat(4, 44px) 50px;
+    gap: 6px;
+  }
+  .pay-bills {
+    gap: 6px;
+  }
+  .pay-key,
+  .pay-key.pay-bill {
+    font-size: 18px;
+  }
+  .pay-footer-right {
+    min-height: 52px;
+  }
+  .pay-footer-right .pay-btn-green {
+    font-size: 19px;
+  }
+}
+@media (max-height: 560px) {
+  .pay-top-value {
+    font-size: 24px;
+  }
+  .pay-keypad {
+    grid-auto-rows: 38px;
+    grid-template-rows: repeat(4, 38px) 44px;
+    gap: 5px;
+  }
+  .pay-key,
+  .pay-key.pay-bill {
+    font-size: 16px;
+  }
+  .pay-footer-right {
+    min-height: 46px;
+  }
+  .pay-textarea {
+    height: 44px;
   }
 }
 
