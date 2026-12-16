@@ -4196,7 +4196,8 @@ body.theme-dark .enc-close-table th {
 
 /* ---- Encargos: lista y detalle ---- */
 .enc-list-modal {
-  width: min(1040px, 96vw);
+  /* Crece con la pantalla (mas ancho = el nombre y los productos respiran), con un minimo de 1040 y un maximo de 1280. */
+  width: min(clamp(1040px, 66vw, 1280px), 96vw);
   height: min(86vh, 760px);
 }
 .enc-list-bar {
@@ -4534,15 +4535,6 @@ body.theme-dark .enc-close-table th {
 }
 .enc-cancel-text .enc-small {
   font-size: 12px;
-}
-@media (max-width: 860px) {
-  .enc-item {
-    grid-template-columns: 70px minmax(0, 1fr) 110px;
-  }
-  .enc-item-pend,
-  .enc-item-chip {
-    grid-column: span 1;
-  }
 }
 body.theme-dark .enc-search,
 body.theme-dark .enc-item {
@@ -12732,17 +12724,19 @@ body.theme-dark .email-config-qrtext code {
   width: max-content;
   white-space: nowrap;
 }
-/* Los productos caben bajo el nombre: total, estado y botones centrados en vertical en toda la fila. */
-.enc-item-body.side-center .enc-item-money,
-.enc-item-body.side-center .enc-item-pend,
-.enc-item-body.side-center .enc-item-chip,
-.enc-item-body.side-center .enc-item-act {
-  grid-row: 1 / span 2;
-  align-self: center;
-}
-.enc-item-body.side-center .enc-item-extra {
-  grid-column: 1;
-  grid-row: 2;
+/* Los productos caben bajo el nombre: total, estado y botones centrados en vertical en toda la fila (diseno ancho, 900 px o mas). */
+@container enclist (min-width: 900px) {
+  .enc-item-body.side-center .enc-item-money,
+  .enc-item-body.side-center .enc-item-pend,
+  .enc-item-body.side-center .enc-item-chip,
+  .enc-item-body.side-center .enc-item-act {
+    grid-row: 1 / span 2;
+    align-self: center;
+  }
+  .enc-item-body.side-center .enc-item-extra {
+    grid-column: 1;
+    grid-row: 2;
+  }
 }
 .enc-item-extra .enc-item-note {
   margin-top: 6px;
@@ -12756,9 +12750,10 @@ body.theme-dark .email-config-qrtext code {
   container-type: inline-size;
   container-name: enclist;
 }
-@container enclist (max-width: 899px) {
+@container enclist (min-width: 700px) and (max-width: 899px) {
+  /* Intermedia: nombre | total | pendiente | (estado encima de los botones). Los productos, bajo el nombre y los importes. */
   .enc-item-body {
-    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-columns: minmax(0, 1fr) 118px 96px 150px;
     row-gap: 8px;
   }
   .enc-item-body > .enc-item-main {
@@ -12772,21 +12767,27 @@ body.theme-dark .email-config-qrtext code {
   .enc-item-body > .enc-item-pend {
     grid-column: 3;
     grid-row: 1;
-    text-align: right;
+    text-align: center;
+  }
+  .enc-item-body.side-center > .enc-item-money,
+  .enc-item-body.side-center > .enc-item-pend {
+    grid-row: 1 / span 2;
+    align-self: center;
+  }
+  .enc-item-body.side-center > .enc-item-extra {
+    grid-column: 1;
   }
   .enc-item-body > .enc-item-chip {
-    grid-column: 1;
-    grid-row: 2;
-    justify-self: start;
+    grid-column: 4;
+    grid-row: 1;
   }
   .enc-item-body > .enc-item-act {
-    grid-column: 2 / -1;
+    grid-column: 4;
     grid-row: 2;
-    justify-self: end;
   }
   .enc-item-body > .enc-item-extra {
-    grid-column: 1 / -1;
-    grid-row: 3;
+    grid-column: 1 / span 3;
+    grid-row: 2;
   }
 }
 /* Muy estrecha (menos de 700 px de lista): el nombre ocupa su linea con el pendiente a la derecha; total y estado debajo; botones en su propia linea. */
@@ -12818,6 +12819,7 @@ body.theme-dark .email-config-qrtext code {
     justify-self: end;
   }
   .enc-item-body > .enc-item-extra {
+    grid-column: 1 / -1;
     grid-row: 4;
   }
 }

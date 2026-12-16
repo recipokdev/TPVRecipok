@@ -220,7 +220,7 @@ function check(name, cond, extra) {
     await win.waitForTimeout(500);
 
     // Otros tamanos de ventana (--sizes=1920x1080,1366x768,...): una captura de cada uno (arriba y la fila larga) y comprobaciones de que no se desborda nada.
-    const sizesArg = (process.argv.find((x) => x.startsWith("--sizes=")) || "").slice(8) || "1366x768,1024x768,800x600"; // por defecto 3 tamanos tipicos
+    const sizesArg = (process.argv.find((x) => x.startsWith("--sizes=")) || "").slice(8) || "1920x1080,1366x768,1024x768,900x700,800x600"; // por defecto 5 tamanos tipicos de ordenador
     {
       for (const sz of sizesArg.split(",")) {
         const [W, H] = sz.split("x").map(Number);
@@ -236,10 +236,15 @@ function check(name, cond, extra) {
           const main = body.querySelector(".enc-item-main")?.getBoundingClientRect().width || 0;
           const names = [...body.querySelectorAll(".enc-item-main strong")].map((e) => e.getBoundingClientRect().width);
           const rows = [...body.querySelectorAll(".enc-item-body")].map((b) => { const r = b.getBoundingClientRect(); return [...b.children].filter((c) => !c.classList.contains("enc-item-extra")).every((c) => { const k = c.getBoundingClientRect(); return k.left >= r.left - 1 && k.right <= r.right + 1; }); });
-          return { vw: innerWidth, vh: innerHeight, over, clipped, mainW: Math.round(main), minName: Math.round(Math.min(...names)), inside: rows.every(Boolean), side: body.querySelectorAll(".side-center").length };
+          const overlap = [...body.querySelectorAll(".enc-item-body")].reduce((n, b) => {
+            const k = [...b.children].map((c) => c.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0);
+            for (let i = 0; i < k.length; i++) for (let j = i + 1; j < k.length; j++) { const a = k[i], c = k[j]; if (a.left < c.right - 1 && c.left < a.right - 1 && a.top < c.bottom - 1 && c.top < a.bottom - 1) n++; }
+            return n;
+          }, 0);
+          return { vw: innerWidth, vh: innerHeight, listW: body.clientWidth, overlap, over, clipped, mainW: Math.round(main), minName: Math.round(Math.min(...names)), inside: rows.every(Boolean), side: body.querySelectorAll(".side-center").length };
         });
         console.log("TAMANO", sz, JSON.stringify(info));
-        check(`${sz}: ninguna fila se desborda, nada se corta ni se sale de la fila, y el nombre tiene sitio (>= 110 px)`, info.over === 0 && info.clipped === 0 && info.minName >= 110 && info.inside, info);
+        check(`${sz}: ninguna fila se desborda, nada se corta, se sale de la fila ni se monta sobre otra cosa, y el nombre tiene sitio (>= 110 px)`, info.over === 0 && info.clipped === 0 && info.minName >= 110 && info.inside && info.overlap === 0, info);
         if (SHOT && process.argv.some((x) => x.startsWith("--sizes="))) {
           await win.evaluate(() => { document.getElementById("encListBody").parentElement.scrollTop = 0; document.querySelector("#encListBody").scrollIntoView({ block: "start" }); });
           await win.waitForTimeout(300);

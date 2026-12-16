@@ -466,8 +466,8 @@ const SUITES = [
   },
   {
     id: "encargos-pedidos-web", area: F, level: "standard", title: "Encargos: los pedidos web dentro de la lista (una sola lista por entregar)",
-    what: "Con un servidor falso de encargos y un puente de pedidos web falso: en «Falta recoger» salen mezclados por hora los encargos y los pedidos web por entregar (etiqueta WEB, nº de pedido, productos sin el envío, sin Cancelar ni mover); la pestaña los cuenta; «Entregado» marca y repinta, «Recogidos» enseña los entregados con «Desmarcar», «Cancelados» ninguno; buscar por cliente o producto; un filtro que no incluye hoy los oculta; el «Resumen por día» de hoy los suma; sin la función no sale nada. Además repite la lista en 1366×768, 1024×768 y 800×600 y comprueba que no se desborda ni se corta nada y que el nombre tiene sitio.",
-    args: ["tools/tests/run-encargos-web.js"], timeoutMs: 200000,
+    what: "Con un servidor falso de encargos y un puente de pedidos web falso: en «Falta recoger» salen mezclados por hora los encargos y los pedidos web por entregar (etiqueta WEB, nº de pedido, productos sin el envío, sin Cancelar ni mover); la pestaña los cuenta; «Entregado» marca y repinta, «Recogidos» enseña los entregados con «Desmarcar», «Cancelados» ninguno; buscar por cliente o producto; un filtro que no incluye hoy los oculta; el «Resumen por día» de hoy los suma; sin la función no sale nada. Además repite la lista en 1920×1080, 1366×768, 1024×768, 900×700 y 800×600 y comprueba que no se desborda, no se corta ni se monta nada y que el nombre tiene sitio.",
+    args: ["tools/tests/run-encargos-web.js"], timeoutMs: 230000,
   },
   {
     id: "encargos-filtro-fechas", area: F, level: "standard", title: "Encargos: filtro por fechas e impresión de hoy, mañana y lo filtrado",
