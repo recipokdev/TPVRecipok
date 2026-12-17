@@ -1237,6 +1237,10 @@ async function runSaleAndPrintAssertions(win) {
   }
   ok(`Cart total after product adds is correct (${expectedTotal.toFixed(2)})`);
 
+  // Contador de aparcados ANTES de aparcar: la demo es compartida y puede tener aparcados ajenos sin cobrar (residuo de otras pruebas u otras sesiones).
+  // La prueba comprueba que el contador sube con SU ticket y que vuelve a ESTE valor al limpiar, no a 0 (17-dic-2026: un aparcado ajeno de otra prueba la tiro 4 veces seguidas).
+  const parkedBadgeBefore = await win.evaluate(() => Number(String(document.getElementById("parkedCountBadge")?.textContent || "0").trim()) || 0);
+
   // 1) Park current cart -> creates remote/local parked reservation
   await win.click("#parkBtn");
   await win.waitForSelector("#parkObsOverlay:not(.hidden)", { timeout: 10000 });
@@ -1265,7 +1269,7 @@ async function runSaleAndPrintAssertions(win) {
 
   try {
     await win.waitForFunction(
-      () => {
+      (parkedBefore) => {
         const totalEl = document.getElementById("totalAmount");
         const badge = document.getElementById("parkedCountBadge");
         const raw = String(totalEl?.textContent || "")
@@ -1274,9 +1278,9 @@ async function runSaleAndPrintAssertions(win) {
           .replace(",", ".");
         const total = Number(raw);
         const parked = Number(String(badge?.textContent || "0").trim()) || 0;
-        return Number.isFinite(total) && total <= 0.001 && parked >= 1;
+        return Number.isFinite(total) && total <= 0.001 && parked >= parkedBefore + 1;
       },
-      null,
+      parkedBadgeBefore,
       { timeout: 25000 },
     );
   } catch (e) {
@@ -1463,8 +1467,8 @@ async function runSaleAndPrintAssertions(win) {
     return Number(String(b?.textContent || "0").trim()) || 0;
   });
 
-  if (parkedBadge !== 0) {
-    fail(`Parked cleanup failed. Remaining parked badge=${parkedBadge}`);
+  if (parkedBadge !== parkedBadgeBefore) {
+    fail(`Parked cleanup failed. Remaining parked badge=${parkedBadge} (before parking: ${parkedBadgeBefore})`);
   }
   ok("Parked ticket deleted and cleaned up");
 
