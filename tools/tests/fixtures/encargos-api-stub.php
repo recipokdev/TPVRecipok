@@ -79,6 +79,7 @@ function notifyRealtimeChange(array $config, string $slug, string $topic): void
 require_once $lib . '/parked_db.php';
 require_once $lib . '/customer_orders_db.php';
 require_once $lib . '/customer_orders.php';
+require_once $lib . '/customer_orders_import.php';
 
 $config = [
     'clients_json' => '',
